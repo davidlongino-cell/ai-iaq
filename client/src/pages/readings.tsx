@@ -29,7 +29,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, Smartphone, CheckCircle2 } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import type { TestSession, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -253,6 +253,9 @@ export default function Readings() {
           </p>
         </div>
 
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm flex items-center gap-2">
@@ -275,10 +278,10 @@ export default function Readings() {
                 </AlertDescription>
               </Alert>
             )}
-            <Tabs defaultValue="mobile" className="w-full">
+            <Tabs defaultValue="quick" className="w-full">
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="mobile" data-testid="tab-import-mobile">
-                  <Smartphone className="w-3 h-3 mr-1" /> Mobile
+                <TabsTrigger value="quick" data-testid="tab-import-quick">
+                  <Gauge className="w-3 h-3 mr-1" /> Quick Entry
                 </TabsTrigger>
                 <TabsTrigger value="file" data-testid="tab-import-file">
                   <FileUp className="w-3 h-3 mr-1" /> File
@@ -288,63 +291,29 @@ export default function Readings() {
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="mobile" className="space-y-3 mt-3">
+              <TabsContent value="quick" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  On your phone with the Testo Smart app installed, follow these steps to get your measurement data into this app:
+                  Enter the readings shown on your Testo Smart app screen. The key values from your 549i and 115i probes go here — everything else is calculated automatically.
                 </p>
-                <div className="space-y-3">
-                  <div className="flex items-start gap-3 p-3 rounded-md border">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">1</span>
-                    <div>
-                      <p className="text-xs font-medium">Take measurements in the Testo Smart app</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Open the Testo Smart app, connect your probes (549i, 115i, etc.), and complete your measurements.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 p-3 rounded-md border">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">2</span>
-                    <div>
-                      <p className="text-xs font-medium">Export from Testo Smart</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        In the Testo app, tap the share/export button on your measurement. Choose <strong>CSV</strong> or <strong>JSON</strong> format and save the file, 
-                        or share it to this browser.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 p-3 rounded-md border">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">3</span>
-                    <div>
-                      <p className="text-xs font-medium">Upload the file here</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Switch to the <strong>File</strong> tab and upload the exported file. Supports .tjf, .json, and .csv formats. 
-                        Pressures are auto-converted from bar to PSIG and temps from °C to °F.
-                      </p>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {numField("lowPressure", "Low Side (PSIG)", "127", "PSIG")}
+                  {numField("highPressure", "High Side (PSIG)", "310", "PSIG")}
+                  {numField("suctionLineTemp", "Suction Line (°F)", "58", "°F")}
+                  {numField("liquidLineTemp", "Liquid Line (°F)", "90", "°F")}
+                  {numField("outdoorAirTemp", "Outdoor Temp (°F)", "80", "°F")}
+                  {numField("dischargeLineTemp", "Discharge (°F)", "175", "°F")}
                 </div>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept=".tjf,.json,.csv"
-                  onChange={handleCsvUpload}
-                  className="hidden"
-                />
-                <Button
-                  variant="default"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full"
-                  data-testid="button-upload-mobile"
-                >
-                  <FileUp className="w-4 h-4 mr-2" />
-                  Upload Testo Export File
-                </Button>
+                <Separator />
+                <p className="text-xs text-muted-foreground">Indoor readings (if available):</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {numField("returnTemp", "Return Air (°F)", "77", "°F")}
+                  {numField("supplyTemp", "Supply Air (°F)", "57", "°F")}
+                </div>
                 <Alert>
                   <Info className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    The Testo App2App callback (<code className="bg-muted px-1 rounded text-[10px]">testosmartprobes://</code>) is designed 
-                    for native mobile apps and cannot send data directly back to a web app. 
-                    Export your data from the Testo app as a file and upload it here instead.
+                    Superheat, subcooling, and compression ratio are auto-calculated from your pressures and temps when you save. 
+                    Scroll down to fill in additional fields (electrical, airflow, weather) or save with just the basics above.
                   </AlertDescription>
                 </Alert>
               </TabsContent>
@@ -362,6 +331,7 @@ export default function Readings() {
                   data-testid="input-file-upload"
                 />
                 <Button
+                  type="button"
                   variant="outline"
                   onClick={() => fileInputRef.current?.click()}
                   className="w-full"
@@ -385,7 +355,7 @@ export default function Readings() {
                     data-testid="input-testo-data"
                   />
                 </div>
-                <Button variant="outline" onClick={handleTestoImport} className="w-full" data-testid="button-import-testo">
+                <Button type="button" variant="outline" onClick={handleTestoImport} className="w-full" data-testid="button-import-testo">
                   <Upload className="w-4 h-4 mr-2" />
                   Import Data
                 </Button>
@@ -393,9 +363,6 @@ export default function Readings() {
             </Tabs>
           </CardContent>
         </Card>
-
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <Card>
               <CardContent className="p-4">
                 <FormField
