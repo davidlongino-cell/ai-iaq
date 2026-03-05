@@ -28,12 +28,14 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save } from "lucide-react";
-import { useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, Smartphone, ExternalLink, CheckCircle2 } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
 import type { TestSession, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { parseTestoJson } from "@/lib/hvac-diagnostics";
+import { parseTestoJson, parseTestoCsv, parseTestoTjf } from "@/lib/hvac-diagnostics";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export default function Readings() {
   const searchString = useSearch();
@@ -42,12 +44,27 @@ export default function Readings() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [testoData, setTestoData] = useState("");
+  const [importResult, setImportResult] = useState<{ fields: number; devices?: string[]; refrigerant?: string | null } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
   });
 
   const activeSessions = sessions?.filter((s) => s.status === "active") || [];
+
+  useEffect(() => {
+    const testoJsonParam = params.get("testo_json");
+    if (testoJsonParam) {
+      setTestoData(testoJsonParam);
+      const result = parseTestoTjf(testoJsonParam);
+      if (result) {
+        applyImportToForm(result.reading);
+        setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
+        toast({ title: "Testo Data Received", description: `Imported ${result.fieldCount} fields from Testo Smart app.` });
+      }
+    }
+  }, []);
 
   const form = useForm<InsertReading>({
     defaultValues: {
@@ -110,38 +127,83 @@ export default function Readings() {
     },
   });
 
+  const applyImportToForm = (reading: Partial<any>) => {
+    let count = 0;
+    for (const [key, val] of Object.entries(reading)) {
+      if (val != null && key !== "id" && key !== "sessionId" && key !== "timestamp") {
+        form.setValue(key as any, val as any);
+        count++;
+      }
+    }
+    return count;
+  };
+
   const handleTestoImport = () => {
     const data = testoData.trim();
     if (!data) {
-      toast({ title: "No Data", description: "Paste Testo JSON data (base64 or raw JSON).", variant: "destructive" });
+      toast({ title: "No Data", description: "Paste Testo TJF/JSON data or base64-encoded data from the Testo app.", variant: "destructive" });
       return;
     }
-    let reading = parseTestoJson(data);
-    if (!reading) {
-      try {
-        const parsed = JSON.parse(data);
-        reading = {};
-        if (parsed.lowPressure || parsed.low_pressure) reading.lowPressure = parsed.lowPressure || parsed.low_pressure;
-        if (parsed.highPressure || parsed.high_pressure) reading.highPressure = parsed.highPressure || parsed.high_pressure;
-        if (parsed.suctionLineTemp || parsed.suction_line_temp) reading.suctionLineTemp = parsed.suctionLineTemp || parsed.suction_line_temp;
-        if (parsed.liquidLineTemp || parsed.liquid_line_temp) reading.liquidLineTemp = parsed.liquidLineTemp || parsed.liquid_line_temp;
-        if (parsed.outdoorAirTemp || parsed.outdoor_air_temp) reading.outdoorAirTemp = parsed.outdoorAirTemp || parsed.outdoor_air_temp;
-        if (parsed.returnTemp || parsed.return_temp) reading.returnTemp = parsed.returnTemp || parsed.return_temp;
-        if (parsed.supplyTemp || parsed.supply_temp) reading.supplyTemp = parsed.supplyTemp || parsed.supply_temp;
-      } catch {
-        toast({ title: "Invalid Data", description: "Could not parse the data format.", variant: "destructive" });
-        return;
-      }
+
+    const tjfResult = parseTestoTjf(data);
+    if (tjfResult) {
+      applyImportToForm(tjfResult.reading);
+      setImportResult({ fields: tjfResult.fieldCount, devices: tjfResult.devices, refrigerant: tjfResult.refrigerant });
+      toast({ title: "Testo Data Imported", description: `Loaded ${tjfResult.fieldCount} measurements from TJF data.` });
+      return;
     }
+
+    const reading = parseTestoJson(data);
     if (reading) {
-      for (const [key, val] of Object.entries(reading)) {
-        if (val != null && key !== "id" && key !== "sessionId" && key !== "timestamp") {
-          form.setValue(key as any, val as any);
+      const count = applyImportToForm(reading);
+      setImportResult({ fields: count });
+      toast({ title: "Data Imported", description: `Loaded ${count} measurements into the form.` });
+      return;
+    }
+
+    toast({ title: "Invalid Data", description: "Could not parse the data. Accepts Testo TJF format (from App2App), raw JSON, or base64-encoded JSON.", variant: "destructive" });
+  };
+
+  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      if (!text) return;
+
+      if (file.name.endsWith(".tjf") || file.name.endsWith(".json")) {
+        const tjfResult = parseTestoTjf(text);
+        if (tjfResult) {
+          applyImportToForm(tjfResult.reading);
+          setImportResult({ fields: tjfResult.fieldCount, devices: tjfResult.devices, refrigerant: tjfResult.refrigerant });
+          toast({ title: "TJF File Imported", description: `Loaded ${tjfResult.fieldCount} measurements from ${file.name}` });
+          return;
+        }
+        const reading = parseTestoJson(text);
+        if (reading) {
+          const count = applyImportToForm(reading);
+          setImportResult({ fields: count });
+          toast({ title: "JSON Imported", description: `Loaded ${count} measurements from ${file.name}` });
+          return;
         }
       }
-      toast({ title: "Data Imported", description: "Testo measurement data has been loaded into the form." });
-    }
+
+      const csvReading = parseTestoCsv(text);
+      if (csvReading) {
+        const count = applyImportToForm(csvReading);
+        setImportResult({ fields: count });
+        toast({ title: "CSV Imported", description: `Loaded ${count} measurements from ${file.name}` });
+        return;
+      }
+
+      toast({ title: "Import Failed", description: `Could not parse ${file.name}. Supported: .tjf, .json, .csv`, variant: "destructive" });
+    };
+    reader.readAsText(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
+
+  const testoAppUrl = `testosmartprobes://start?bundleid=hvacpro.web&userinfo=0`;
 
   const onSubmit = (data: InsertReading) => {
     if (!data.sessionId) {
@@ -197,22 +259,105 @@ export default function Readings() {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm flex items-center gap-2">
               <Upload className="w-4 h-4 text-primary" />
-              Import Testo Data
+              Import from Testo Smart
             </CardTitle>
           </CardHeader>
-          <CardContent className="pb-4">
-            <div className="flex gap-2">
-              <Textarea
-                placeholder="Paste Testo JSON data (base64 encoded or raw JSON)..."
-                value={testoData}
-                onChange={(e) => setTestoData(e.target.value)}
-                className="min-h-[60px]"
-                data-testid="input-testo-data"
-              />
-              <Button variant="outline" onClick={handleTestoImport} className="shrink-0" data-testid="button-import-testo">
-                Import
-              </Button>
-            </div>
+          <CardContent className="pb-4 space-y-4">
+            {importResult && (
+              <Alert className="border-green-500/50 bg-green-50 dark:bg-green-950/20">
+                <CheckCircle2 className="h-4 w-4 text-green-600" />
+                <AlertDescription className="text-green-700 dark:text-green-400">
+                  Imported {importResult.fields} measurement fields
+                  {importResult.devices && importResult.devices.length > 0 && (
+                    <> from {importResult.devices.join(", ")}</>
+                  )}
+                  {importResult.refrigerant && (
+                    <> (Refrigerant: {importResult.refrigerant})</>
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
+            <Tabs defaultValue="mobile" className="w-full">
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="mobile" data-testid="tab-import-mobile">
+                  <Smartphone className="w-3 h-3 mr-1" /> Mobile
+                </TabsTrigger>
+                <TabsTrigger value="file" data-testid="tab-import-file">
+                  <FileUp className="w-3 h-3 mr-1" /> File
+                </TabsTrigger>
+                <TabsTrigger value="paste" data-testid="tab-import-paste">
+                  <Upload className="w-3 h-3 mr-1" /> Paste
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="mobile" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  On a mobile device with the Testo Smart app installed, tap the button below to launch the Testo app. 
+                  After taking measurements, the Testo app will send the data back here via the App2App interface.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    variant="default"
+                    onClick={() => window.open(testoAppUrl, "_blank")}
+                    className="flex-1"
+                    data-testid="button-launch-testo"
+                  >
+                    <ExternalLink className="w-4 h-4 mr-2" />
+                    Launch Testo Smart App
+                  </Button>
+                </div>
+                <Alert>
+                  <Info className="h-4 w-4" />
+                  <AlertDescription className="text-xs">
+                    Uses the <code className="bg-muted px-1 rounded text-[10px]">testosmartprobes://</code> URI scheme. 
+                    Compatible with testo Smart, testo 400, and SmartProbes (549i, 115i, 510i, etc.). 
+                    The Testo app returns measurement data in TJF (Testo JSON Format) via callback.
+                  </AlertDescription>
+                </Alert>
+              </TabsContent>
+
+              <TabsContent value="file" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  Upload a file exported from the Testo Smart app. Supports TJF (.tjf), JSON (.json), and CSV (.csv) files.
+                </p>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept=".tjf,.json,.csv"
+                  onChange={handleCsvUpload}
+                  className="hidden"
+                  data-testid="input-file-upload"
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full"
+                  data-testid="button-upload-file"
+                >
+                  <FileUp className="w-4 h-4 mr-2" />
+                  Choose File (.tjf, .json, .csv)
+                </Button>
+              </TabsContent>
+
+              <TabsContent value="paste" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  Paste TJF data, raw JSON, or base64-encoded measurement data from the Testo app callback.
+                </p>
+                <div className="flex gap-2">
+                  <Textarea
+                    placeholder='Paste Testo data here (TJF JSON with "channels", base64, or key-value JSON)...'
+                    value={testoData}
+                    onChange={(e) => { setTestoData(e.target.value); setImportResult(null); }}
+                    className="min-h-[80px] font-mono text-xs"
+                    data-testid="input-testo-data"
+                  />
+                </div>
+                <Button variant="outline" onClick={handleTestoImport} className="w-full" data-testid="button-import-testo">
+                  <Upload className="w-4 h-4 mr-2" />
+                  Import Data
+                </Button>
+              </TabsContent>
+            </Tabs>
           </CardContent>
         </Card>
 

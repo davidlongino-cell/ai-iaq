@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, ExternalLink } from "lucide-react";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
@@ -40,37 +40,98 @@ export default function Settings() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Testo Integration</CardTitle>
+            <CardTitle className="text-sm">Testo Smart App Integration</CardTitle>
           </CardHeader>
-          <CardContent className="pb-4 space-y-3">
+          <CardContent className="pb-4 space-y-4">
             <div className="flex items-start gap-3 p-3 rounded-md bg-muted/30">
               <Info className="w-4 h-4 text-primary mt-0.5 shrink-0" />
               <div className="text-sm">
-                <p className="font-medium">Testo Smart App Integration</p>
+                <p className="font-medium">App-to-App Interface (App2App)</p>
                 <p className="text-muted-foreground mt-1">
-                  This application supports importing data from Testo Smart instruments. The Testo Smart app
-                  uses URI scheme <code className="text-xs bg-muted px-1 py-0.5 rounded">testosmartprobes://</code> to
-                  communicate measurement data.
-                </p>
-                <p className="text-muted-foreground mt-2">
-                  To import data, paste the base64-encoded JSON payload from the Testo callback into the
-                  import field on the Live Readings page.
+                  This app integrates with Testo Smart instruments using the official App2App interface. 
+                  The Testo Smart app communicates via the <code className="text-xs bg-muted px-1 py-0.5 rounded">testosmartprobes://</code> URI 
+                  scheme and returns measurement data in TJF (Testo JSON Format).
                 </p>
               </div>
             </div>
+
+            <div className="text-sm space-y-3">
+              <p className="font-medium">How to Import Measurements:</p>
+              <div className="space-y-2">
+                <div className="flex items-start gap-3 p-3 rounded-md border">
+                  <Smartphone className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium text-xs">Mobile App2App (Recommended)</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Open this app on your phone/tablet with the Testo Smart app installed. 
+                      Tap "Launch Testo Smart App" on the Live Readings page. Take measurements, 
+                      and the Testo app sends data back automatically via callback.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 p-3 rounded-md border">
+                  <FileUp className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium text-xs">File Upload</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Export measurements from the Testo Smart app as TJF (.tjf), JSON, or CSV files. 
+                      Upload them on the Live Readings page using the File tab.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 p-3 rounded-md border">
+                  <Upload className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium text-xs">Paste Data</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Copy the base64-encoded JSON from a Testo callback URL and paste it directly 
+                      into the Paste tab on the Live Readings page.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <Separator />
+
             <div className="text-sm space-y-2">
-              <p className="font-medium">Supported Testo Apps:</p>
+              <p className="font-medium">Compatible Devices:</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
                   <Thermometer className="w-3.5 h-3.5 text-primary" />
-                  <span className="text-xs">testo Smart (<code>testosmartprobes://</code>)</span>
+                  <span className="text-xs">testo 549i (high-pressure gauge)</span>
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
+                  <Thermometer className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs">testo 115i (clamp thermometer)</span>
                 </div>
                 <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
                   <Activity className="w-3.5 h-3.5 text-primary" />
-                  <span className="text-xs">testo 400 (<code>testosmartprobes://</code>)</span>
+                  <span className="text-xs">testo 510i (differential pressure)</span>
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
+                  <Activity className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs">testo 605i (humidity/temperature)</span>
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
+                  <Thermometer className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs">testo 405i (thermal anemometer)</span>
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-md bg-muted/30">
+                  <Activity className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs">testo 400 / testo Smart</span>
                 </div>
               </div>
+            </div>
+
+            <Separator />
+            <div className="text-sm">
+              <p className="font-medium mb-1">Data Format:</p>
+              <p className="text-xs text-muted-foreground">
+                TJF (Testo JSON Format) v1.0.2 — includes channels for pressure (ND/HD in bar, auto-converted to PSIG), 
+                temperatures (°C, auto-converted to °F), superheat/subcooling, plus properties for refrigerant type, 
+                outdoor dry bulb, and return air wet bulb.
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -92,6 +153,10 @@ export default function Settings() {
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Diagnostic Algorithms</span>
                 <span className="font-medium">Superheat, Subcooling, Temp Split, Static Pressure</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Testo Integration</span>
+                <span className="font-medium">App2App (TJF v1.0.2)</span>
               </div>
             </div>
           </CardContent>

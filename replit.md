@@ -32,7 +32,12 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - Voltage range checks
 
 ## Testo Integration
-Uses URI scheme `testosmartprobes://` for mobile app integration. Web app accepts base64-encoded JSON data from Testo callback.
+Uses Testo's official App2App interface with URI scheme `testosmartprobes://start?bundleid=[bundleid]&userinfo=0`. 
+- **Mobile**: "Launch Testo Smart App" button opens the Testo app; callback returns base64 TJF JSON via `testoapp+[bundleid]://data?json=[base64]`
+- **File Upload**: Accepts TJF (.tjf), JSON, and CSV files exported from Testo Smart app
+- **Paste**: Accepts raw TJF JSON, plain JSON, or base64-encoded data
+- **TJF Parser**: Handles Testo JSON Format v1.0.2 — channels with valueType (ND=low pressure, HD=high pressure, toh=superheat temp, tcu=subcooling temp), units (bar→PSIG, °C→°F auto-conversion), device info, refrigerant type, outdoor dry bulb, return air wet bulb
+- **Backend callback**: `GET /api/testo/callback?json=[base64]` redirects to readings page with data
 
 ## File Structure
 - `shared/schema.ts` - All data models and Zod schemas

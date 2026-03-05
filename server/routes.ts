@@ -365,5 +365,14 @@ export async function registerRoutes(
     res.status(201).json(report);
   });
 
+  app.get("/api/testo/callback", (req, res) => {
+    const json = req.query.json as string;
+    if (!json) {
+      res.status(400).json({ error: "Missing json parameter" });
+      return;
+    }
+    res.redirect(`/readings?testo_json=${encodeURIComponent(json)}`);
+  });
+
   return httpServer;
 }

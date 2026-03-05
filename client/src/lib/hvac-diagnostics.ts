@@ -460,30 +460,245 @@ export function generateRecommendations(checks: DiagnosticCheck[]): string[] {
   return [...new Set(recs)];
 }
 
-export function parseTestoJson(base64Data: string): Partial<Reading> | null {
-  try {
-    const jsonStr = atob(base64Data);
-    const data = JSON.parse(jsonStr);
-    const reading: Partial<Reading> = {};
+function barToPsig(bar: number): number {
+  return Math.round((bar * 14.5038 - 14.696) * 100) / 100;
+}
 
-    if (data.measurements || data.channels) {
-      const items = data.measurements || data.channels || [];
-      for (const m of items) {
-        const val = parseFloat(m.value || (m.values && m.values[m.values.length - 1]));
-        if (isNaN(val)) continue;
-        const type = (m.type || m.name || "").toLowerCase();
-        if (type.includes("low") && type.includes("pressure")) reading.lowPressure = val;
-        else if (type.includes("high") && type.includes("pressure")) reading.highPressure = val;
-        else if (type.includes("suction") && type.includes("temp")) reading.suctionLineTemp = val;
-        else if (type.includes("liquid") && type.includes("temp")) reading.liquidLineTemp = val;
-        else if (type.includes("discharge") && type.includes("temp")) reading.dischargeLineTemp = val;
-        else if (type.includes("outdoor") && type.includes("temp")) reading.outdoorAirTemp = val;
-        else if (type.includes("supply") && type.includes("temp")) reading.supplyTemp = val;
-        else if (type.includes("return") && type.includes("temp")) reading.returnTemp = val;
+function celsiusToFahrenheit(c: number): number {
+  return Math.round((c * 9 / 5 + 32) * 100) / 100;
+}
+
+function kelvinToDeltaF(k: number): number {
+  return Math.round(k * 9 / 5 * 100) / 100;
+}
+
+export interface TestoImportResult {
+  reading: Partial<Reading>;
+  devices: string[];
+  refrigerant: string | null;
+  fieldCount: number;
+}
+
+function parseTjfFormat(parsed: any): TestoImportResult | null {
+  if (!parsed.channels || !Array.isArray(parsed.channels)) return null;
+
+  const reading: Partial<Reading> = {};
+  const devices: string[] = [];
+  let refrigerant: string | null = null;
+
+  if (parsed.device && Array.isArray(parsed.device)) {
+    for (const d of parsed.device) {
+      if (d.name) devices.push(d.name);
+    }
+  }
+
+  if (parsed.properties && Array.isArray(parsed.properties)) {
+    for (const prop of parsed.properties) {
+      if (prop.name === "refrigerant" && prop.values?.[0]?.value) {
+        refrigerant = prop.values[0].value;
+      }
+      if (prop.name === "outdoorDryBulb" && prop.values?.[0]?.value != null) {
+        const val = parseFloat(prop.values[0].value);
+        if (!isNaN(val)) {
+          const desc = prop.values?.[0]?.description || "";
+          reading.outdoorAirTemp = desc.includes("°F") ? val : celsiusToFahrenheit(val);
+        }
+      }
+      if (prop.name === "returnAirWetBulb" && prop.values?.[0]?.value != null) {
+        const val = parseFloat(prop.values[0].value);
+        if (!isNaN(val)) {
+          const desc = prop.values?.[0]?.description || "";
+          reading.returnWetBulb = desc.includes("°F") ? val : celsiusToFahrenheit(val);
+        }
       }
     }
-    return reading;
-  } catch {
-    return null;
   }
+
+  for (const channel of parsed.channels) {
+    const lastValue = channel.values?.[channel.values.length - 1];
+    if (!lastValue) continue;
+
+    const val = parseFloat(lastValue.value);
+    if (isNaN(val)) continue;
+
+    const unitName = (channel.unit?.name || "").toLowerCase();
+    const valueType = lastValue.additionalData?.find((d: any) => d.name === "valueType")?.description || "";
+    const isBar = unitName.includes("bar");
+    const isPsi = unitName.includes("psi");
+    const isCelsius = unitName === "°c";
+    const isFahrenheit = unitName === "°f";
+    const isKelvin = unitName === "k";
+
+    switch (valueType) {
+      case "ND":
+        reading.lowPressure = isBar ? barToPsig(val) : isPsi ? val : barToPsig(val);
+        break;
+      case "HD":
+        reading.highPressure = isBar ? barToPsig(val) : isPsi ? val : barToPsig(val);
+        break;
+      case "to":
+        break;
+      case "tc":
+        break;
+      case "toh":
+        if (isCelsius) reading.suctionLineTemp = celsiusToFahrenheit(val);
+        else if (isFahrenheit) reading.suctionLineTemp = val;
+        break;
+      case "tcu":
+        if (isCelsius) reading.liquidLineTemp = celsiusToFahrenheit(val);
+        else if (isFahrenheit) reading.liquidLineTemp = val;
+        break;
+      default: {
+        if (isKelvin && valueType === "") {
+          if (!reading.superheat) {
+            reading.superheat = kelvinToDeltaF(val);
+          } else if (!reading.subcooling) {
+            reading.subcooling = kelvinToDeltaF(Math.abs(val));
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  const fieldCount = Object.keys(reading).length;
+  return fieldCount > 0 ? { reading, devices, refrigerant, fieldCount } : null;
+}
+
+export function parseTestoJson(data: string): Partial<Reading> | null {
+  let parsed: any = null;
+
+  try {
+    const jsonStr = atob(data);
+    parsed = JSON.parse(jsonStr);
+  } catch {}
+
+  if (!parsed) {
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+
+  const tjfResult = parseTjfFormat(parsed);
+  if (tjfResult) return tjfResult.reading;
+
+  const reading: Partial<Reading> = {};
+  const fieldMap: Record<string, keyof Reading> = {
+    lowPressure: "lowPressure", low_pressure: "lowPressure",
+    highPressure: "highPressure", high_pressure: "highPressure",
+    suctionLineTemp: "suctionLineTemp", suction_line_temp: "suctionLineTemp",
+    liquidLineTemp: "liquidLineTemp", liquid_line_temp: "liquidLineTemp",
+    dischargeLineTemp: "dischargeLineTemp", discharge_line_temp: "dischargeLineTemp",
+    outdoorAirTemp: "outdoorAirTemp", outdoor_air_temp: "outdoorAirTemp",
+    returnTemp: "returnTemp", return_temp: "returnTemp",
+    returnRh: "returnRh", return_rh: "returnRh",
+    returnWetBulb: "returnWetBulb", return_wet_bulb: "returnWetBulb",
+    supplyTemp: "supplyTemp", supply_temp: "supplyTemp",
+    supplyRh: "supplyRh", supply_rh: "supplyRh",
+    supplyWetBulb: "supplyWetBulb", supply_wet_bulb: "supplyWetBulb",
+    condenserVoltage: "condenserVoltage", condenser_voltage: "condenserVoltage",
+    condenserAmperage: "condenserAmperage", condenser_amperage: "condenserAmperage",
+    ahuVoltage: "ahuVoltage", ahu_voltage: "ahuVoltage",
+    ahuAmperage: "ahuAmperage", ahu_amperage: "ahuAmperage",
+    atmosphericPressure: "atmosphericPressure", atmospheric_pressure: "atmosphericPressure",
+    elevation: "elevation",
+    weatherTemp: "weatherTemp", weather_temp: "weatherTemp",
+    weatherHumidity: "weatherHumidity", weather_humidity: "weatherHumidity",
+    dewPoint: "dewPoint", dew_point: "dewPoint",
+    totalExternalStaticPressure: "totalExternalStaticPressure",
+    airflowEstimated: "airflowEstimated", airflow_estimated: "airflowEstimated",
+  };
+  for (const [jsonKey, schemaKey] of Object.entries(fieldMap)) {
+    if (parsed[jsonKey] != null) {
+      const val = parseFloat(parsed[jsonKey]);
+      if (!isNaN(val)) (reading as any)[schemaKey] = val;
+    }
+  }
+
+  return Object.keys(reading).length > 0 ? reading : null;
+}
+
+export function parseTestoTjf(data: string): TestoImportResult | null {
+  let parsed: any = null;
+
+  try {
+    const jsonStr = atob(data);
+    parsed = JSON.parse(jsonStr);
+  } catch {}
+
+  if (!parsed) {
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+
+  return parseTjfFormat(parsed);
+}
+
+export function parseTestoCsv(csvText: string): Partial<Reading> | null {
+  const lines = csvText.trim().split(/\r?\n/);
+  if (lines.length < 2) return null;
+
+  const reading: Partial<Reading> = {};
+  const headerLine = lines[0];
+  const sep = headerLine.includes("\t") ? "\t" : headerLine.includes(";") ? ";" : ",";
+  const headers = headerLine.split(sep).map(h => h.trim().replace(/^"|"$/g, "").toLowerCase());
+
+  const lastDataLine = lines[lines.length - 1];
+  const values = lastDataLine.split(sep).map(v => v.trim().replace(/^"|"$/g, ""));
+
+  const colMap: Record<string, keyof Reading> = {};
+
+  for (let i = 0; i < headers.length; i++) {
+    const h = headers[i];
+    if ((h.includes("low") || h.includes("lp") || h.includes("suction")) && h.includes("press"))
+      colMap[String(i)] = "lowPressure";
+    else if ((h.includes("high") || h.includes("hp") || h.includes("discharge") || h.includes("liquid")) && h.includes("press"))
+      colMap[String(i)] = "highPressure";
+    else if (h.includes("suction") && h.includes("temp"))
+      colMap[String(i)] = "suctionLineTemp";
+    else if (h.includes("liquid") && h.includes("temp"))
+      colMap[String(i)] = "liquidLineTemp";
+    else if (h.includes("discharge") && h.includes("temp"))
+      colMap[String(i)] = "dischargeLineTemp";
+    else if ((h.includes("outdoor") || h.includes("ambient") || h.includes("oat")) && h.includes("temp"))
+      colMap[String(i)] = "outdoorAirTemp";
+    else if (h.includes("supply") && h.includes("temp"))
+      colMap[String(i)] = "supplyTemp";
+    else if (h.includes("return") && h.includes("temp"))
+      colMap[String(i)] = "returnTemp";
+    else if (h.includes("return") && (h.includes("rh") || h.includes("humid")))
+      colMap[String(i)] = "returnRh";
+    else if (h.includes("supply") && (h.includes("rh") || h.includes("humid")))
+      colMap[String(i)] = "supplyRh";
+    else if (h.includes("dew") && h.includes("point"))
+      colMap[String(i)] = "dewPoint";
+    else if (h.includes("static") && h.includes("press"))
+      colMap[String(i)] = "totalExternalStaticPressure";
+    else if (h.includes("airflow") || h.includes("cfm") || h.includes("scfm"))
+      colMap[String(i)] = "airflowEstimated";
+    else if (h.includes("volt") && !h.includes("ahu") && !h.includes("air handler"))
+      colMap[String(i)] = "condenserVoltage";
+    else if (h.includes("amp") && !h.includes("ahu") && !h.includes("air handler"))
+      colMap[String(i)] = "condenserAmperage";
+    else if (h.match(/^temp/))
+      colMap[String(i)] = colMap[String(i)] || "outdoorAirTemp";
+    else if (h.includes("humidity") && !h.includes("return") && !h.includes("supply"))
+      colMap[String(i)] = "weatherHumidity";
+    else if (h.includes("elevation") || h.includes("altitude"))
+      colMap[String(i)] = "elevation";
+    else if ((h.includes("atm") || h.includes("baro")) && h.includes("press"))
+      colMap[String(i)] = "atmosphericPressure";
+  }
+
+  for (const [idx, field] of Object.entries(colMap)) {
+    const val = parseFloat(values[parseInt(idx)]);
+    if (!isNaN(val)) (reading as any)[field] = val;
+  }
+
+  return Object.keys(reading).length > 0 ? reading : null;
 }
