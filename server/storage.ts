@@ -1,38 +1,139 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import {
+  type User,
+  type InsertUser,
+  type TestSession,
+  type InsertTestSession,
+  type Reading,
+  type InsertReading,
+  type DiagnosticResult,
+  type InsertDiagnosticResult,
+  type Report,
+  type InsertReport,
+  users,
+  testSessions,
+  readings,
+  diagnosticResults,
+  reports,
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  getSessions(): Promise<TestSession[]>;
+  getSession(id: string): Promise<TestSession | undefined>;
+  createSession(session: InsertTestSession): Promise<TestSession>;
+  updateSession(id: string, data: Partial<InsertTestSession>): Promise<TestSession | undefined>;
+  getReadingsBySession(sessionId: string): Promise<Reading[]>;
+  getLatestReading(sessionId: string): Promise<Reading | undefined>;
+  createReading(reading: InsertReading): Promise<Reading>;
+  getDiagnosticsBySession(sessionId: string): Promise<DiagnosticResult[]>;
+  getRecentDiagnostics(limit?: number): Promise<DiagnosticResult[]>;
+  createDiagnosticResult(result: InsertDiagnosticResult): Promise<DiagnosticResult>;
+  deleteDiagnosticsBySession(sessionId: string): Promise<void>;
+  getReports(): Promise<Report[]>;
+  getReport(id: string): Promise<Report | undefined>;
+  createReport(report: InsertReport): Promise<Report>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
     return user;
+  }
+
+  async getSessions(): Promise<TestSession[]> {
+    return db.select().from(testSessions).orderBy(desc(testSessions.createdAt));
+  }
+
+  async getSession(id: string): Promise<TestSession | undefined> {
+    const [session] = await db.select().from(testSessions).where(eq(testSessions.id, id));
+    return session;
+  }
+
+  async createSession(session: InsertTestSession): Promise<TestSession> {
+    const [created] = await db.insert(testSessions).values(session).returning();
+    return created;
+  }
+
+  async updateSession(id: string, data: Partial<InsertTestSession>): Promise<TestSession | undefined> {
+    const updateData: any = { ...data };
+    if (data.status === "completed") {
+      updateData.completedAt = new Date();
+    }
+    const [updated] = await db.update(testSessions).set(updateData).where(eq(testSessions.id, id)).returning();
+    return updated;
+  }
+
+  async getReadingsBySession(sessionId: string): Promise<Reading[]> {
+    return db.select().from(readings).where(eq(readings.sessionId, sessionId)).orderBy(readings.timestamp);
+  }
+
+  async getLatestReading(sessionId: string): Promise<Reading | undefined> {
+    const [reading] = await db
+      .select()
+      .from(readings)
+      .where(eq(readings.sessionId, sessionId))
+      .orderBy(desc(readings.timestamp))
+      .limit(1);
+    return reading;
+  }
+
+  async createReading(reading: InsertReading): Promise<Reading> {
+    const [created] = await db.insert(readings).values(reading).returning();
+    return created;
+  }
+
+  async getDiagnosticsBySession(sessionId: string): Promise<DiagnosticResult[]> {
+    return db
+      .select()
+      .from(diagnosticResults)
+      .where(eq(diagnosticResults.sessionId, sessionId))
+      .orderBy(diagnosticResults.createdAt);
+  }
+
+  async getRecentDiagnostics(limit: number = 50): Promise<DiagnosticResult[]> {
+    return db
+      .select()
+      .from(diagnosticResults)
+      .orderBy(desc(diagnosticResults.createdAt))
+      .limit(limit);
+  }
+
+  async createDiagnosticResult(result: InsertDiagnosticResult): Promise<DiagnosticResult> {
+    const [created] = await db.insert(diagnosticResults).values(result).returning();
+    return created;
+  }
+
+  async deleteDiagnosticsBySession(sessionId: string): Promise<void> {
+    await db.delete(diagnosticResults).where(eq(diagnosticResults.sessionId, sessionId));
+  }
+
+  async getReports(): Promise<Report[]> {
+    return db.select().from(reports).orderBy(desc(reports.createdAt));
+  }
+
+  async getReport(id: string): Promise<Report | undefined> {
+    const [report] = await db.select().from(reports).where(eq(reports.id, id));
+    return report;
+  }
+
+  async createReport(report: InsertReport): Promise<Report> {
+    const [created] = await db.insert(reports).values(report).returning();
+    return created;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

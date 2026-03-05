@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, real, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -16,3 +16,152 @@ export const insertUserSchema = createInsertSchema(users).pick({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+export const testSessions = pgTable("test_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  systemType: text("system_type").notNull(),
+  refrigerantType: text("refrigerant_type").notNull(),
+  nominalTonnage: real("nominal_tonnage"),
+  nominalAirflow: real("nominal_airflow"),
+  seerRating: text("seer_rating"),
+  meteringDevice: text("metering_device"),
+  customerName: text("customer_name"),
+  customerAddress: text("customer_address"),
+  technicianName: text("technician_name"),
+  equipmentInfo: text("equipment_info"),
+  notes: text("notes"),
+  status: text("status").notNull().default("active"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const insertTestSessionSchema = createInsertSchema(testSessions).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+
+export type InsertTestSession = z.infer<typeof insertTestSessionSchema>;
+export type TestSession = typeof testSessions.$inferSelect;
+
+export const readings = pgTable("readings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  timestamp: timestamp("timestamp").defaultNow().notNull(),
+  lowPressure: real("low_pressure"),
+  highPressure: real("high_pressure"),
+  suctionLineTemp: real("suction_line_temp"),
+  liquidLineTemp: real("liquid_line_temp"),
+  dischargeLineTemp: real("discharge_line_temp"),
+  outdoorAirTemp: real("outdoor_air_temp"),
+  returnTemp: real("return_temp"),
+  returnRh: real("return_rh"),
+  returnWetBulb: real("return_wet_bulb"),
+  supplyTemp: real("supply_temp"),
+  supplyRh: real("supply_rh"),
+  supplyWetBulb: real("supply_wet_bulb"),
+  indoorHumidity: real("indoor_humidity"),
+  outdoorHumidity: real("outdoor_humidity"),
+  superheat: real("superheat"),
+  subcooling: real("subcooling"),
+  compressionRatio: real("compression_ratio"),
+  totalExternalStaticPressure: real("total_external_static_pressure"),
+  airflowEstimated: real("airflow_estimated"),
+  condenserVoltage: real("condenser_voltage"),
+  condenserAmperage: real("condenser_amperage"),
+  condenserPowerFactor: real("condenser_power_factor"),
+  condenserPower: real("condenser_power"),
+  ahuVoltage: real("ahu_voltage"),
+  ahuAmperage: real("ahu_amperage"),
+  ahuPowerFactor: real("ahu_power_factor"),
+  ahuPower: real("ahu_power"),
+  atmosphericPressure: real("atmospheric_pressure"),
+  elevation: real("elevation"),
+  weatherTemp: real("weather_temp"),
+  weatherHumidity: real("weather_humidity"),
+  dewPoint: real("dew_point"),
+});
+
+export const insertReadingSchema = createInsertSchema(readings).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertReading = z.infer<typeof insertReadingSchema>;
+export type Reading = typeof readings.$inferSelect;
+
+export const diagnosticResults = pgTable("diagnostic_results", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  readingId: varchar("reading_id"),
+  category: text("category").notNull(),
+  parameter: text("parameter").notNull(),
+  value: real("value"),
+  unit: text("unit"),
+  status: text("status").notNull(),
+  targetMin: real("target_min"),
+  targetMax: real("target_max"),
+  message: text("message"),
+  severity: text("severity").notNull().default("info"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertDiagnosticResultSchema = createInsertSchema(diagnosticResults).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertDiagnosticResult = z.infer<typeof insertDiagnosticResultSchema>;
+export type DiagnosticResult = typeof diagnosticResults.$inferSelect;
+
+export const reports = pgTable("reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  title: text("title").notNull(),
+  summary: text("summary"),
+  overallStatus: text("overall_status").notNull(),
+  diagnosticData: jsonb("diagnostic_data"),
+  readingsSummary: jsonb("readings_summary"),
+  recommendations: jsonb("recommendations"),
+  performanceCalcs: jsonb("performance_calcs"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertReportSchema = createInsertSchema(reports).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertReport = z.infer<typeof insertReportSchema>;
+export type Report = typeof reports.$inferSelect;
+
+export const SYSTEM_TYPES = [
+  "Split",
+  "Heat Pump",
+  "Package Unit",
+  "Mini Split",
+  "Rooftop Unit",
+  "Chiller",
+] as const;
+
+export const REFRIGERANT_TYPES = [
+  "R-22",
+  "R-32",
+  "R-134a",
+  "R-404A",
+  "R-407C",
+  "R-410A",
+  "R-448A",
+  "R-449A",
+  "R-454B",
+  "R-507A",
+  "R-513A",
+  "R-1234yf",
+  "R-1234ze",
+] as const;
+
+export const METERING_DEVICES = ["TXV", "Piston", "EEV", "Capillary Tube"] as const;
+
+export const DIAGNOSTIC_STATUSES = ["pass", "warning", "fail", "info"] as const;
+export const SESSION_STATUSES = ["active", "completed", "archived"] as const;

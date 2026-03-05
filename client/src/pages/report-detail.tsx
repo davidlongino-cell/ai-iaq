@@ -1,0 +1,340 @@
+import { useQuery } from "@tanstack/react-query";
+import { useParams, Link } from "wouter";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/status-badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
+import {
+  ArrowLeft,
+  Printer,
+  FileText,
+  Thermometer,
+  Gauge,
+  Wind,
+  Zap,
+  Cloud,
+  AlertTriangle,
+  CheckCircle,
+  XCircle,
+} from "lucide-react";
+import type { Report, TestSession } from "@shared/schema";
+
+export default function ReportDetail() {
+  const { id } = useParams<{ id: string }>();
+
+  const { data: report, isLoading } = useQuery<Report>({
+    queryKey: ["/api/reports", id],
+  });
+
+  const { data: session } = useQuery<TestSession>({
+    queryKey: ["/api/sessions", report?.sessionId],
+    enabled: !!report?.sessionId,
+  });
+
+  const handlePrint = () => window.print();
+
+  if (isLoading) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
+  if (!report) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto">
+        <p className="text-muted-foreground">Report not found.</p>
+      </div>
+    );
+  }
+
+  const diagnosticData = (report.diagnosticData as any[]) || [];
+  const readingsSummary = (report.readingsSummary as any) || {};
+  const recommendations = (report.recommendations as string[]) || [];
+  const performanceCalcs = (report.performanceCalcs as any) || {};
+
+  const categoryOrder = ["Refrigerant Charge", "Compressor", "Air Distribution", "Electrical System", "Environment"];
+  const groupedDiagnostics: Record<string, any[]> = {};
+  for (const d of diagnosticData) {
+    if (!groupedDiagnostics[d.category]) groupedDiagnostics[d.category] = [];
+    groupedDiagnostics[d.category].push(d);
+  }
+
+  return (
+    <div className="h-full overflow-auto">
+      <div className="p-6 max-w-5xl mx-auto space-y-6 print:p-0">
+        <div className="flex items-center justify-between gap-4 flex-wrap print:hidden">
+          <div className="flex items-center gap-3">
+            <Link href="/reports">
+              <Button variant="ghost" size="icon" data-testid="button-back">
+                <ArrowLeft className="w-4 h-4" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight" data-testid="text-report-title">
+                {report.title}
+              </h1>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Generated {new Date(report.createdAt).toLocaleString()}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge status={report.overallStatus as any} />
+            <Button variant="outline" onClick={handlePrint} data-testid="button-print">
+              <Printer className="w-4 h-4 mr-2" />
+              Print Report
+            </Button>
+          </div>
+        </div>
+
+        <div className="print:block">
+          <div className="hidden print:flex print:items-center print:justify-between print:mb-6 print:border-b print:pb-4">
+            <div className="flex items-center gap-3">
+              <Thermometer className="w-8 h-8" />
+              <div>
+                <h1 className="text-xl font-bold">HVAC Pro Diagnostic Report</h1>
+                <p className="text-sm text-gray-600">A/C System Test {new Date(report.createdAt).toLocaleString()}</p>
+              </div>
+            </div>
+          </div>
+
+          {session && (
+            <Card className="print:border print:shadow-none">
+              <CardContent className="p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">System Type:</span>
+                    <span className="font-medium">{session.systemType}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Refrigerant:</span>
+                    <span className="font-medium">{session.refrigerantType}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Nominal Tonnage:</span>
+                    <span className="font-medium">{session.nominalTonnage ?? "--"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Metering Device:</span>
+                    <span className="font-medium">{session.meteringDevice ?? "--"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">SEER:</span>
+                    <span className="font-medium">{session.seerRating ?? "--"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Nom. Airflow:</span>
+                    <span className="font-medium">{session.nominalAirflow ?? "400"} SCFM/Ton</span>
+                  </div>
+                  {session.customerName && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Customer:</span>
+                      <span className="font-medium">{session.customerName}</span>
+                    </div>
+                  )}
+                  {session.technicianName && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Technician:</span>
+                      <span className="font-medium">{session.technicianName}</span>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {Object.keys(readingsSummary).length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+              <Card className="print:border print:shadow-none">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Gauge className="w-4 h-4 text-primary print:text-black" />
+                    Outdoor Measurements
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pb-4">
+                  <div className="space-y-1.5 text-sm">
+                    <DataRow label="Low Pressure (PSIG/°F)" value={
+                      readingsSummary.lowPressure != null
+                        ? `${readingsSummary.lowPressure} / ${readingsSummary.lowSatTemp ?? "--"}`
+                        : "--"
+                    } />
+                    <DataRow label="High Pressure (PSIG/°F)" value={
+                      readingsSummary.highPressure != null
+                        ? `${readingsSummary.highPressure} / ${readingsSummary.highSatTemp ?? "--"}`
+                        : "--"
+                    } />
+                    <DataRow label="Suction Line Temp (°F)" value={readingsSummary.suctionLineTemp} />
+                    <DataRow label="Liquid Line Temp (°F)" value={readingsSummary.liquidLineTemp} />
+                    <DataRow label="Discharge Line Temp (°F)" value={readingsSummary.dischargeLineTemp} />
+                    <DataRow label="Outdoor Air Temp (°F)" value={readingsSummary.outdoorAirTemp} />
+                    <Separator className="my-2" />
+                    <DataRow label="Superheat (°F)" value={readingsSummary.superheat} highlight />
+                    <DataRow label="Subcooling (°F)" value={readingsSummary.subcooling} highlight />
+                    <DataRow label="Compression Ratio" value={readingsSummary.compressionRatio} />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="print:border print:shadow-none">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Thermometer className="w-4 h-4 text-primary print:text-black" />
+                    Indoor Measurements
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pb-4">
+                  <div className="space-y-1.5 text-sm">
+                    <DataRow label="Return Temp (°F)" value={readingsSummary.returnTemp} />
+                    <DataRow label="Return %RH" value={readingsSummary.returnRh} />
+                    <DataRow label="Return Wet Bulb (°F)" value={readingsSummary.returnWetBulb} />
+                    <DataRow label="Supply Temp (°F)" value={readingsSummary.supplyTemp} />
+                    <DataRow label="Supply %RH" value={readingsSummary.supplyRh} />
+                    <DataRow label="Supply Wet Bulb (°F)" value={readingsSummary.supplyWetBulb} />
+                    <Separator className="my-2" />
+                    <DataRow label="Airflow, Estimated (SCFM)" value={readingsSummary.airflowEstimated ? readingsSummary.airflowEstimated.toLocaleString() : null} />
+                    <DataRow label="Total Ext. Static Press (inH2O)" value={readingsSummary.totalExternalStaticPressure} />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="print:border print:shadow-none">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Cloud className="w-4 h-4 text-primary print:text-black" />
+                    Weather & Environment
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pb-4">
+                  <div className="space-y-1.5 text-sm">
+                    <DataRow label="Atmospheric Pressure (PSIA)" value={readingsSummary.atmosphericPressure} />
+                    <DataRow label="Elevation (ft)" value={readingsSummary.elevation} />
+                    <DataRow label="Temperature (°F)" value={readingsSummary.weatherTemp} />
+                    <DataRow label="Humidity (%)" value={readingsSummary.weatherHumidity} />
+                    <DataRow label="Dew Point (°F)" value={readingsSummary.dewPoint} />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {performanceCalcs && Object.keys(performanceCalcs).length > 0 && (
+            <Card className="mt-4 print:border print:shadow-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Performance Calculations</CardTitle>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
+                  <div>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Capacity</p>
+                    <DataRow label="Nominal" value={
+                      performanceCalcs.nominalCapacityTons
+                        ? `${performanceCalcs.nominalCapacityTons} Tons / ${performanceCalcs.nominalCapacityBtu?.toLocaleString()} Btu/h`
+                        : "--"
+                    } />
+                  </div>
+                  <div>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Air-side</p>
+                    <DataRow label="Temp Split Target" value={performanceCalcs.tempSplitTarget ? `${performanceCalcs.tempSplitTarget}°F` : "--"} />
+                    <DataRow label="Temp Split Actual" value={performanceCalcs.tempSplitActual ? `${performanceCalcs.tempSplitActual}°F` : "--"} highlight />
+                  </div>
+                  <div>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Efficiency</p>
+                    <DataRow label="Total Power" value={performanceCalcs.totalPower ? `${performanceCalcs.totalPower} W` : "--"} />
+                    <DataRow label="EER" value={performanceCalcs.eer} />
+                    <DataRow label="~SEER" value={performanceCalcs.approxSeer} />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {diagnosticData.length > 0 && (
+            <Card className="mt-4 print:border print:shadow-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Diagnostic Results</CardTitle>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <div className="space-y-4">
+                  {categoryOrder.map((cat) => {
+                    const items = groupedDiagnostics[cat];
+                    if (!items || items.length === 0) return null;
+                    return (
+                      <div key={cat}>
+                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{cat}</p>
+                        <div className="space-y-2">
+                          {items.map((d: any, i: number) => (
+                            <div key={i} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/30 last:border-0">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {d.status === "pass" && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                                {d.status === "warning" && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
+                                {d.status === "fail" && <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />}
+                                <span className="text-sm">{d.parameter}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {d.value != null && (
+                                  <span className="text-sm font-semibold tabular-nums">
+                                    {d.value} {d.unit}
+                                  </span>
+                                )}
+                                <StatusBadge status={d.status} size="sm" />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {recommendations.length > 0 && (
+            <Card className="mt-4 print:border print:shadow-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  Recommendations
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <ul className="space-y-2">
+                  {recommendations.map((rec, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm">
+                      <span className="text-muted-foreground mt-1 shrink-0">-</span>
+                      <span>{rec}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="mt-6 text-center text-[10px] text-muted-foreground border-t pt-4 print:border-t print:mt-4">
+            <p>
+              DISCLAIMER: THIS REPORT WAS PREPARED BY YOUR SERVICE TECHNICIAN WHO IS SOLELY
+              RESPONSIBLE FOR ITS CONTENT. THIS REPORT IS PROVIDED "AS-IS" EXCLUDING ALL WARRANTIES
+              EXPRESSED OR IMPLIED INCLUDING WITHOUT LIMITATION THE WARRANTY OF MERCHANTABILITY.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DataRow({ label, value, highlight }: { label: string; value: any; highlight?: boolean }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <span className="text-muted-foreground truncate">{label}:</span>
+      <span className={highlight ? "font-semibold" : "font-medium"}>
+        {value ?? "--"}
+      </span>
+    </div>
+  );
+}

@@ -1,16 +1,369 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { insertTestSessionSchema, insertReadingSchema } from "@shared/schema";
+
+function calculateSuperheat(lowPressure: number, suctionLineTemp: number, refrigerant: string): number | null {
+  const satTemp = getSatTemp(lowPressure, refrigerant);
+  if (satTemp === null) return null;
+  return Math.round((suctionLineTemp - satTemp) * 10) / 10;
+}
+
+function calculateSubcooling(highPressure: number, liquidLineTemp: number, refrigerant: string): number | null {
+  const satTemp = getSatTemp(highPressure, refrigerant);
+  if (satTemp === null) return null;
+  return Math.round((satTemp - liquidLineTemp) * 10) / 10;
+}
+
+function getSatTemp(pressure: number, refrigerant: string): number | null {
+  const tables: Record<string, { p: number; t: number }[]> = {
+    "R-410A": [
+      { p: 50, t: -10 }, { p: 75, t: 8 }, { p: 100, t: 21 }, { p: 118, t: 30 },
+      { p: 127, t: 33.4 }, { p: 130, t: 34 }, { p: 150, t: 40 }, { p: 175, t: 48 },
+      { p: 200, t: 55 }, { p: 250, t: 67 }, { p: 300, t: 77 }, { p: 310, t: 78.5 },
+      { p: 350, t: 86 }, { p: 400, t: 94 }, { p: 450, t: 101 }, { p: 500, t: 108 },
+    ],
+    "R-22": [
+      { p: 30, t: -5 }, { p: 40, t: 8 }, { p: 50, t: 18 }, { p: 60, t: 26 },
+      { p: 69, t: 33 }, { p: 80, t: 40 }, { p: 100, t: 51 }, { p: 120, t: 61 },
+      { p: 150, t: 73 }, { p: 175, t: 82 }, { p: 200, t: 90 }, { p: 250, t: 104 },
+      { p: 300, t: 116 },
+    ],
+    "R-407C": [
+      { p: 30, t: -8 }, { p: 50, t: 12 }, { p: 70, t: 28 }, { p: 90, t: 40 },
+      { p: 110, t: 50 }, { p: 130, t: 58 }, { p: 160, t: 68 }, { p: 200, t: 80 },
+      { p: 250, t: 93 }, { p: 300, t: 104 },
+    ],
+    "R-134a": [
+      { p: 10, t: -10 }, { p: 20, t: 15 }, { p: 30, t: 32 }, { p: 40, t: 45 },
+      { p: 50, t: 55 }, { p: 60, t: 64 }, { p: 80, t: 78 }, { p: 100, t: 90 },
+      { p: 120, t: 100 }, { p: 150, t: 113 },
+    ],
+  };
+  const table = tables[refrigerant];
+  if (!table) return null;
+  if (pressure <= table[0].p) return table[0].t;
+  if (pressure >= table[table.length - 1].p) return table[table.length - 1].t;
+  for (let i = 0; i < table.length - 1; i++) {
+    if (pressure >= table[i].p && pressure <= table[i + 1].p) {
+      const r = (pressure - table[i].p) / (table[i + 1].p - table[i].p);
+      return Math.round((table[i].t + r * (table[i + 1].t - table[i].t)) * 10) / 10;
+    }
+  }
+  return null;
+}
+
+function runServerDiagnostics(reading: any, refrigerant: string, systemType: string, session: any) {
+  const checks: any[] = [];
+  const isTXV = session.meteringDevice === "TXV" || session.meteringDevice === "EEV";
+
+  if (reading.lowPressure != null && reading.suctionLineTemp != null) {
+    const sh = calculateSuperheat(reading.lowPressure, reading.suctionLineTemp, refrigerant);
+    if (sh !== null) {
+      const targetMin = isTXV ? 5 : 8;
+      const targetMax = isTXV ? 15 : 20;
+      let status = "pass", message = "Superheat is within normal range", severity = "info";
+      if (sh < 3) { status = "fail"; severity = "critical"; message = "Superheat dangerously low - risk of liquid slugging compressor."; }
+      else if (sh < targetMin) { status = "warning"; severity = "warning"; message = "Superheat slightly low."; }
+      else if (sh > targetMax + 5) { status = "fail"; severity = "critical"; message = "Superheat too high - possible undercharge."; }
+      else if (sh > targetMax) { status = "warning"; severity = "warning"; message = "Superheat slightly high."; }
+      checks.push({ category: "Refrigerant Charge", parameter: "Superheat", value: sh, unit: "°F", status, targetMin, targetMax, message, severity });
+    }
+  }
+
+  if (reading.highPressure != null && reading.liquidLineTemp != null) {
+    const sc = calculateSubcooling(reading.highPressure, reading.liquidLineTemp, refrigerant);
+    if (sc !== null) {
+      let status = "pass", message = "Subcooling is within normal range", severity = "info";
+      if (sc < 3) { status = "fail"; severity = "critical"; message = "Subcooling too low - possible undercharge."; }
+      else if (sc < 5) { status = "warning"; severity = "warning"; message = "Subcooling slightly low."; }
+      else if (sc > 18) { status = "fail"; severity = "critical"; message = "Subcooling too high - possible overcharge."; }
+      else if (sc > 14) { status = "warning"; severity = "warning"; message = "Subcooling slightly high."; }
+      checks.push({ category: "Refrigerant Charge", parameter: "Subcooling", value: sc, unit: "°F", status, targetMin: 5, targetMax: 14, message, severity });
+    }
+  }
+
+  if (reading.lowPressure != null && reading.highPressure != null) {
+    const atm = reading.atmosphericPressure || 14.696;
+    const cr = Math.round(((reading.highPressure + atm) / (reading.lowPressure + atm)) * 10) / 10;
+    let status = "pass", message = "Compression ratio is within normal range", severity = "info";
+    if (cr > 4.0) { status = "fail"; severity = "critical"; message = "Compression ratio too high."; }
+    else if (cr > 3.5) { status = "warning"; severity = "warning"; message = "Compression ratio elevated."; }
+    checks.push({ category: "Compressor", parameter: "Compression Ratio", value: cr, unit: ":1", status, targetMin: 2.0, targetMax: 3.5, message, severity });
+  }
+
+  if (reading.returnTemp != null && reading.supplyTemp != null) {
+    const dt = Math.round((reading.returnTemp - reading.supplyTemp) * 10) / 10;
+    let status = "pass", message = "Temperature split is within normal range", severity = "info";
+    if (dt < 14) { status = "fail"; severity = "critical"; message = "Temperature split too low."; }
+    else if (dt > 22) { status = "fail"; severity = "critical"; message = "Temperature split too high."; }
+    else if (dt < 16 || dt > 20) { status = "warning"; severity = "warning"; message = dt < 16 ? "Temp split slightly low." : "Temp split slightly high."; }
+    checks.push({ category: "Air Distribution", parameter: "Temperature Split", value: dt, unit: "°F", status, targetMin: 16, targetMax: 20, message, severity });
+  }
+
+  if (reading.totalExternalStaticPressure != null) {
+    const sp = reading.totalExternalStaticPressure;
+    let status = "pass", message = "Static pressure is within normal range", severity = "info";
+    if (sp > 0.8) { status = "fail"; severity = "critical"; message = "Static pressure too high."; }
+    else if (sp > 0.5) { status = "warning"; severity = "warning"; message = "Static pressure elevated."; }
+    checks.push({ category: "Air Distribution", parameter: "Total External Static Pressure", value: sp, unit: "inH2O", status, targetMin: 0.2, targetMax: 0.5, message, severity });
+  }
+
+  if (reading.dischargeLineTemp != null) {
+    let status = "pass", message = "Discharge temperature is normal", severity = "info";
+    if (reading.dischargeLineTemp > 250) { status = "fail"; severity = "critical"; message = "Discharge temp dangerously high."; }
+    else if (reading.dischargeLineTemp > 225) { status = "warning"; severity = "warning"; message = "Discharge temp elevated."; }
+    checks.push({ category: "Compressor", parameter: "Discharge Line Temp", value: reading.dischargeLineTemp, unit: "°F", status, targetMin: 140, targetMax: 225, message, severity });
+  }
+
+  if (reading.condenserVoltage != null) {
+    let status = "pass", message = "Condenser voltage in range", severity = "info";
+    if (reading.condenserVoltage < 207 || reading.condenserVoltage > 253) { status = "fail"; severity = "critical"; message = "Voltage out of range."; }
+    else if (reading.condenserVoltage < 215 || reading.condenserVoltage > 245) { status = "warning"; severity = "warning"; message = "Voltage approaching limits."; }
+    checks.push({ category: "Electrical System", parameter: "Condenser Voltage", value: reading.condenserVoltage, unit: "V", status, targetMin: 207, targetMax: 253, message, severity });
+  }
+
+  if (reading.airflowEstimated != null && session.nominalTonnage) {
+    const cfmPerTon = reading.airflowEstimated / session.nominalTonnage;
+    let status = "pass", message = `Airflow: ${Math.round(cfmPerTon)} CFM/ton`, severity = "info";
+    if (cfmPerTon < 300) { status = "fail"; severity = "critical"; message = `Low airflow: ${Math.round(cfmPerTon)} CFM/ton.`; }
+    else if (cfmPerTon < 350) { status = "warning"; severity = "warning"; message = `Airflow slightly low: ${Math.round(cfmPerTon)} CFM/ton.`; }
+    checks.push({ category: "Air Distribution", parameter: "Estimated Airflow", value: reading.airflowEstimated, unit: "SCFM", status, targetMin: 350 * session.nominalTonnage, targetMax: 400 * session.nominalTonnage, message, severity });
+  }
+
+  return checks;
+}
+
+function generateRecommendations(checks: any[]): string[] {
+  const recs: string[] = [];
+  for (const c of checks) {
+    if (c.status !== "fail" && c.status !== "warning") continue;
+    if (c.parameter === "Superheat" && c.value < 5) {
+      recs.push("Check refrigerant charge - system may be overcharged");
+      recs.push("Verify metering device operation");
+    }
+    if (c.parameter === "Superheat" && c.value > 20) {
+      recs.push("Check refrigerant charge - system may be undercharged");
+      recs.push("Inspect for refrigerant leaks");
+    }
+    if (c.parameter === "Subcooling" && c.value < 5) {
+      recs.push("System likely low on refrigerant");
+      recs.push("Check condenser coil for restrictions");
+    }
+    if (c.parameter === "Subcooling" && c.value > 14) {
+      recs.push("System may be overcharged");
+      recs.push("Check for liquid line restriction");
+    }
+    if (c.parameter === "Temperature Split") {
+      recs.push("Check evaporator coil condition");
+      recs.push("Verify blower speed and airflow");
+    }
+    if (c.parameter.includes("Static Pressure")) {
+      recs.push("Inspect and replace air filter");
+      recs.push("Check ductwork for restrictions");
+    }
+    if (c.parameter === "Compression Ratio") {
+      recs.push("Check condenser airflow and coil cleanliness");
+      recs.push("Verify refrigerant charge levels");
+    }
+    if (c.parameter.includes("Voltage")) {
+      recs.push("Check electrical connections and wire sizing");
+    }
+  }
+  return [...new Set(recs)];
+}
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get("/api/sessions", async (_req, res) => {
+    const sessions = await storage.getSessions();
+    res.json(sessions);
+  });
+
+  app.get("/api/sessions/:id", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+    res.json(session);
+  });
+
+  app.post("/api/sessions", async (req, res) => {
+    const parsed = insertTestSessionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    const session = await storage.createSession(parsed.data);
+    res.status(201).json(session);
+  });
+
+  app.patch("/api/sessions/:id", async (req, res) => {
+    const session = await storage.updateSession(req.params.id, req.body);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+    res.json(session);
+  });
+
+  app.get("/api/sessions/:id/readings", async (req, res) => {
+    const readings = await storage.getReadingsBySession(req.params.id);
+    res.json(readings);
+  });
+
+  app.get("/api/sessions/:id/diagnostics", async (req, res) => {
+    const diagnostics = await storage.getDiagnosticsBySession(req.params.id);
+    res.json(diagnostics);
+  });
+
+  app.post("/api/readings", async (req, res) => {
+    const body = req.body;
+    const session = await storage.getSession(body.sessionId);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+
+    if (body.lowPressure != null && body.suctionLineTemp != null && body.superheat == null) {
+      const sh = calculateSuperheat(body.lowPressure, body.suctionLineTemp, session.refrigerantType);
+      if (sh !== null) body.superheat = sh;
+    }
+    if (body.highPressure != null && body.liquidLineTemp != null && body.subcooling == null) {
+      const sc = calculateSubcooling(body.highPressure, body.liquidLineTemp, session.refrigerantType);
+      if (sc !== null) body.subcooling = sc;
+    }
+    if (body.lowPressure != null && body.highPressure != null && body.compressionRatio == null) {
+      const atm = body.atmosphericPressure || 14.696;
+      body.compressionRatio = Math.round(((body.highPressure + atm) / (body.lowPressure + atm)) * 10) / 10;
+    }
+
+    const parsed = insertReadingSchema.safeParse(body);
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+
+    const reading = await storage.createReading(parsed.data);
+
+    await storage.deleteDiagnosticsBySession(session.id);
+    const checks = runServerDiagnostics(reading, session.refrigerantType, session.systemType, session);
+    for (const check of checks) {
+      await storage.createDiagnosticResult({
+        sessionId: session.id,
+        readingId: reading.id,
+        category: check.category,
+        parameter: check.parameter,
+        value: check.value,
+        unit: check.unit,
+        status: check.status,
+        targetMin: check.targetMin,
+        targetMax: check.targetMax,
+        message: check.message,
+        severity: check.severity,
+      });
+    }
+
+    res.status(201).json(reading);
+  });
+
+  app.get("/api/diagnostics/recent", async (_req, res) => {
+    const diagnostics = await storage.getRecentDiagnostics(50);
+    res.json(diagnostics);
+  });
+
+  app.get("/api/reports", async (_req, res) => {
+    const reps = await storage.getReports();
+    res.json(reps);
+  });
+
+  app.get("/api/reports/:id", async (req, res) => {
+    const report = await storage.getReport(req.params.id);
+    if (!report) return res.status(404).json({ message: "Report not found" });
+    res.json(report);
+  });
+
+  app.post("/api/sessions/:id/report", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+
+    const latestReading = await storage.getLatestReading(session.id);
+    if (!latestReading) return res.status(400).json({ message: "No readings to generate report" });
+
+    const diagnostics = await storage.getDiagnosticsBySession(session.id);
+    const overallStatus = diagnostics.some(d => d.status === "fail") ? "fail"
+      : diagnostics.some(d => d.status === "warning") ? "warning" : "pass";
+
+    const recommendations = generateRecommendations(diagnostics);
+
+    const tons = session.nominalTonnage || 3;
+    const btu = tons * 12000;
+    let tempSplitTarget = null;
+    let tempSplitActual = null;
+    if (latestReading.returnTemp != null && latestReading.outdoorAirTemp != null) {
+      const base = 20 - (latestReading.outdoorAirTemp - 80) * 0.1;
+      tempSplitTarget = Math.round(base * 10) / 10;
+    }
+    if (latestReading.returnTemp != null && latestReading.supplyTemp != null) {
+      tempSplitActual = Math.round((latestReading.returnTemp - latestReading.supplyTemp) * 10) / 10;
+    }
+
+    let totalPower = null;
+    const cp = latestReading.condenserPower ?? (latestReading.condenserVoltage && latestReading.condenserAmperage && latestReading.condenserPowerFactor
+      ? latestReading.condenserVoltage * latestReading.condenserAmperage * latestReading.condenserPowerFactor : null);
+    const ap = latestReading.ahuPower ?? (latestReading.ahuVoltage && latestReading.ahuAmperage && latestReading.ahuPowerFactor
+      ? latestReading.ahuVoltage * latestReading.ahuAmperage * latestReading.ahuPowerFactor : null);
+    if (cp != null || ap != null) totalPower = (cp || 0) + (ap || 0);
+
+    const report = await storage.createReport({
+      sessionId: session.id,
+      title: `A/C System Test - ${session.name}`,
+      summary: `${session.systemType} system using ${session.refrigerantType}. ${diagnostics.length} diagnostic checks performed.`,
+      overallStatus,
+      diagnosticData: diagnostics.map(d => ({
+        category: d.category, parameter: d.parameter, value: d.value,
+        unit: d.unit, status: d.status, targetMin: d.targetMin, targetMax: d.targetMax,
+        message: d.message,
+      })),
+      readingsSummary: {
+        lowPressure: latestReading.lowPressure,
+        highPressure: latestReading.highPressure,
+        lowSatTemp: latestReading.lowPressure ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null,
+        highSatTemp: latestReading.highPressure ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null,
+        suctionLineTemp: latestReading.suctionLineTemp,
+        liquidLineTemp: latestReading.liquidLineTemp,
+        dischargeLineTemp: latestReading.dischargeLineTemp,
+        outdoorAirTemp: latestReading.outdoorAirTemp,
+        superheat: latestReading.superheat,
+        subcooling: latestReading.subcooling,
+        compressionRatio: latestReading.compressionRatio,
+        returnTemp: latestReading.returnTemp,
+        returnRh: latestReading.returnRh,
+        returnWetBulb: latestReading.returnWetBulb,
+        supplyTemp: latestReading.supplyTemp,
+        supplyRh: latestReading.supplyRh,
+        supplyWetBulb: latestReading.supplyWetBulb,
+        airflowEstimated: latestReading.airflowEstimated,
+        totalExternalStaticPressure: latestReading.totalExternalStaticPressure,
+        condenserVoltage: latestReading.condenserVoltage,
+        condenserAmperage: latestReading.condenserAmperage,
+        condenserPowerFactor: latestReading.condenserPowerFactor,
+        condenserPower: latestReading.condenserPower,
+        ahuVoltage: latestReading.ahuVoltage,
+        ahuAmperage: latestReading.ahuAmperage,
+        ahuPowerFactor: latestReading.ahuPowerFactor,
+        ahuPower: latestReading.ahuPower,
+        atmosphericPressure: latestReading.atmosphericPressure,
+        elevation: latestReading.elevation,
+        weatherTemp: latestReading.weatherTemp,
+        weatherHumidity: latestReading.weatherHumidity,
+        dewPoint: latestReading.dewPoint,
+      },
+      recommendations,
+      performanceCalcs: {
+        nominalCapacityTons: tons,
+        nominalCapacityBtu: btu,
+        tempSplitTarget,
+        tempSplitActual,
+        totalPower: totalPower ? Math.round(totalPower) : null,
+        eer: totalPower && totalPower > 0 ? Math.round((btu / totalPower) * 10) / 10 : null,
+        approxSeer: totalPower && totalPower > 0 ? Math.round((btu / totalPower) * 1.12 * 10) / 10 : null,
+        fanEfficacy: null,
+        filterFaceVelocity: null,
+      },
+    });
+
+    res.status(201).json(report);
+  });
 
   return httpServer;
 }

@@ -1,0 +1,606 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useParams, Link, useLocation } from "wouter";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/status-badge";
+import { GaugeDisplay } from "@/components/gauge-display";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  ArrowLeft,
+  Plus,
+  FileText,
+  CheckCircle,
+  Thermometer,
+  Gauge,
+  Wind,
+  Zap,
+  Cloud,
+  TrendingUp,
+} from "lucide-react";
+import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { calculatePerformance } from "@/lib/hvac-diagnostics";
+
+export default function SessionDetail() {
+  const { id } = useParams<{ id: string }>();
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+
+  const { data: session, isLoading: loadingSession } = useQuery<TestSession>({
+    queryKey: ["/api/sessions", id],
+  });
+
+  const { data: readings, isLoading: loadingReadings } = useQuery<Reading[]>({
+    queryKey: ["/api/sessions", id, "readings"],
+  });
+
+  const { data: diagnostics } = useQuery<DiagnosticResult[]>({
+    queryKey: ["/api/sessions", id, "diagnostics"],
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/sessions/${id}`, { status: "completed" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+      toast({ title: "Session Completed", description: "Session has been marked as completed." });
+    },
+  });
+
+  const generateReportMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/sessions/${id}/report`);
+      return res.json();
+    },
+    onSuccess: (report) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/reports"] });
+      toast({ title: "Report Generated", description: "Diagnostic report has been created." });
+      navigate(`/reports/${report.id}`);
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const latestReading = readings && readings.length > 0 ? readings[readings.length - 1] : null;
+
+  const performance = latestReading && session
+    ? calculatePerformance(latestReading, session.nominalTonnage, session.nominalAirflow)
+    : null;
+
+  if (loadingSession) {
+    return (
+      <div className="p-6 max-w-6xl mx-auto space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="p-6 max-w-6xl mx-auto">
+        <p className="text-muted-foreground">Session not found.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full overflow-auto">
+      <div className="p-6 max-w-6xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-3">
+            <Link href="/sessions">
+              <Button variant="ghost" size="icon" data-testid="button-back">
+                <ArrowLeft className="w-4 h-4" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight" data-testid="text-session-name">
+                {session.name}
+              </h1>
+              <div className="flex items-center gap-2 mt-0.5 text-sm text-muted-foreground flex-wrap">
+                <span>{session.systemType}</span>
+                <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                <span>{session.refrigerantType}</span>
+                {session.meteringDevice && (
+                  <>
+                    <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                    <span>{session.meteringDevice}</span>
+                  </>
+                )}
+                {session.nominalTonnage && (
+                  <>
+                    <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                    <span>{session.nominalTonnage} Ton</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <StatusBadge
+              status={session.status === "active" ? "info" : session.status === "completed" ? "pass" : "warning"}
+              label={session.status}
+            />
+            <Link href={`/readings?session=${id}`}>
+              <Button variant="outline" data-testid="button-add-reading">
+                <Plus className="w-4 h-4 mr-2" />
+                Add Reading
+              </Button>
+            </Link>
+            {session.status === "active" && (
+              <Button
+                variant="outline"
+                onClick={() => completeMutation.mutate()}
+                disabled={completeMutation.isPending}
+                data-testid="button-complete-session"
+              >
+                <CheckCircle className="w-4 h-4 mr-2" />
+                Complete
+              </Button>
+            )}
+            <Button
+              onClick={() => generateReportMutation.mutate()}
+              disabled={generateReportMutation.isPending || !readings?.length}
+              data-testid="button-generate-report"
+            >
+              <FileText className="w-4 h-4 mr-2" />
+              {generateReportMutation.isPending ? "Generating..." : "Generate Report"}
+            </Button>
+          </div>
+        </div>
+
+        {session.customerName && (
+          <Card>
+            <CardContent className="p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground font-medium">Customer</p>
+                  <p className="font-medium mt-0.5">{session.customerName}</p>
+                </div>
+                {session.customerAddress && (
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Address</p>
+                    <p className="font-medium mt-0.5">{session.customerAddress}</p>
+                  </div>
+                )}
+                {session.technicianName && (
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Technician</p>
+                    <p className="font-medium mt-0.5">{session.technicianName}</p>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Tabs defaultValue="readings">
+          <TabsList data-testid="tabs-session">
+            <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
+            <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
+            <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="readings" className="mt-4 space-y-4">
+            {loadingReadings ? (
+              <Skeleton className="h-48 w-full" />
+            ) : latestReading ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <Gauge className="w-4 h-4 text-primary" />
+                        Outdoor Measurements
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <div className="flex flex-wrap gap-4 justify-center">
+                        <GaugeDisplay
+                          value={latestReading.lowPressure}
+                          unit="PSIG"
+                          label="Low Pressure"
+                          status={latestReading.superheat != null && latestReading.superheat < 5 ? "fail" : "info"}
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.highPressure}
+                          unit="PSIG"
+                          label="High Pressure"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.suctionLineTemp}
+                          unit="°F"
+                          label="Suction Line"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.liquidLineTemp}
+                          unit="°F"
+                          label="Liquid Line"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.outdoorAirTemp}
+                          unit="°F"
+                          label="Outdoor Air"
+                          size="sm"
+                        />
+                      </div>
+                      <Separator className="my-3" />
+                      <div className="flex flex-wrap gap-4 justify-center">
+                        <GaugeDisplay
+                          value={latestReading.superheat}
+                          unit="°F"
+                          label="Superheat"
+                          status={
+                            latestReading.superheat != null
+                              ? latestReading.superheat < 5 || latestReading.superheat > 20 ? "fail"
+                              : latestReading.superheat < 8 || latestReading.superheat > 15 ? "warning"
+                              : "pass"
+                              : "info"
+                          }
+                        />
+                        <GaugeDisplay
+                          value={latestReading.subcooling}
+                          unit="°F"
+                          label="Subcooling"
+                          status={
+                            latestReading.subcooling != null
+                              ? latestReading.subcooling < 3 || latestReading.subcooling > 18 ? "fail"
+                              : latestReading.subcooling < 5 || latestReading.subcooling > 14 ? "warning"
+                              : "pass"
+                              : "info"
+                          }
+                        />
+                        <GaugeDisplay
+                          value={latestReading.compressionRatio}
+                          unit=":1"
+                          label="Compression Ratio"
+                          status={
+                            latestReading.compressionRatio != null
+                              ? latestReading.compressionRatio > 4 ? "fail"
+                              : latestReading.compressionRatio > 3.5 ? "warning"
+                              : "pass"
+                              : "info"
+                          }
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <Thermometer className="w-4 h-4 text-primary" />
+                        Indoor Measurements
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <div className="flex flex-wrap gap-4 justify-center">
+                        <GaugeDisplay
+                          value={latestReading.returnTemp}
+                          unit="°F"
+                          label="Return Temp"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.supplyTemp}
+                          unit="°F"
+                          label="Supply Temp"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.returnRh}
+                          unit="%"
+                          label="Return %RH"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.airflowEstimated}
+                          unit="SCFM"
+                          label="Airflow Est."
+                          size="sm"
+                        />
+                      </div>
+                      <Separator className="my-3" />
+                      <div className="flex flex-wrap gap-4 justify-center">
+                        <GaugeDisplay
+                          value={latestReading.totalExternalStaticPressure}
+                          unit="inH2O"
+                          label="Static Press."
+                          status={
+                            latestReading.totalExternalStaticPressure != null
+                              ? latestReading.totalExternalStaticPressure > 0.8 ? "fail"
+                              : latestReading.totalExternalStaticPressure > 0.5 ? "warning"
+                              : "pass"
+                              : "info"
+                          }
+                        />
+                        <GaugeDisplay
+                          value={
+                            latestReading.returnTemp != null && latestReading.supplyTemp != null
+                              ? Math.round((latestReading.returnTemp - latestReading.supplyTemp) * 10) / 10
+                              : null
+                          }
+                          unit="°F"
+                          label="Temp Split"
+                          status={
+                            latestReading.returnTemp != null && latestReading.supplyTemp != null
+                              ? (() => {
+                                  const dt = latestReading.returnTemp! - latestReading.supplyTemp!;
+                                  return dt < 14 || dt > 22 ? "fail" : dt < 16 || dt > 20 ? "warning" : "pass";
+                                })()
+                              : "info"
+                          }
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {(latestReading.condenserVoltage != null || latestReading.ahuVoltage != null) && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-primary" />
+                        Electrical Measurements
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                        <div>
+                          <p className="text-xs text-muted-foreground">Condenser Voltage</p>
+                          <p className="font-semibold">{latestReading.condenserVoltage ?? "--"} V</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Condenser Amps</p>
+                          <p className="font-semibold">{latestReading.condenserAmperage ?? "--"} A</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">AHU Voltage</p>
+                          <p className="font-semibold">{latestReading.ahuVoltage ?? "--"} V</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">AHU Amps</p>
+                          <p className="font-semibold">{latestReading.ahuAmperage ?? "--"} A</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {(latestReading.weatherTemp != null || latestReading.atmosphericPressure != null) && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <Cloud className="w-4 h-4 text-primary" />
+                        Weather & Environment
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+                        <div>
+                          <p className="text-xs text-muted-foreground">Atmospheric Pressure</p>
+                          <p className="font-semibold">{latestReading.atmosphericPressure ?? "--"} PSIA</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Elevation</p>
+                          <p className="font-semibold">{latestReading.elevation ?? "--"} ft</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Temperature</p>
+                          <p className="font-semibold">{latestReading.weatherTemp ?? "--"} °F</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Humidity</p>
+                          <p className="font-semibold">{latestReading.weatherHumidity ?? "--"} %</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Dew Point</p>
+                          <p className="font-semibold">{latestReading.dewPoint ?? "--"} °F</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {readings && readings.length > 1 && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm">Reading History ({readings.length} readings)</CardTitle>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b text-muted-foreground">
+                              <th className="text-left py-2 pr-3">Time</th>
+                              <th className="text-right py-2 px-2">Low P</th>
+                              <th className="text-right py-2 px-2">High P</th>
+                              <th className="text-right py-2 px-2">SH</th>
+                              <th className="text-right py-2 px-2">SC</th>
+                              <th className="text-right py-2 px-2">Supply</th>
+                              <th className="text-right py-2 px-2">Return</th>
+                              <th className="text-right py-2 pl-2">Split</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {readings.map((r) => (
+                              <tr key={r.id} className="border-b border-border/50">
+                                <td className="py-2 pr-3">{new Date(r.timestamp).toLocaleTimeString()}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.lowPressure ?? "--"}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.highPressure ?? "--"}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.superheat ?? "--"}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.subcooling ?? "--"}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.supplyTemp ?? "--"}</td>
+                                <td className="text-right py-2 px-2 tabular-nums">{r.returnTemp ?? "--"}</td>
+                                <td className="text-right py-2 pl-2 tabular-nums">
+                                  {r.returnTemp != null && r.supplyTemp != null
+                                    ? (r.returnTemp - r.supplyTemp).toFixed(1)
+                                    : "--"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </>
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <Gauge className="w-10 h-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No readings recorded yet</p>
+                  <Link href={`/readings?session=${id}`}>
+                    <Button className="mt-3" data-testid="button-add-first-reading">
+                      <Plus className="w-4 h-4 mr-2" />
+                      Add First Reading
+                    </Button>
+                  </Link>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="diagnostics" className="mt-4 space-y-3">
+            {diagnostics && diagnostics.length > 0 ? (
+              diagnostics.map((diag) => (
+                <Card key={diag.id} data-testid={`card-diag-${diag.id}`}>
+                  <CardContent className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-semibold">{diag.parameter}</p>
+                          <StatusBadge status={diag.status as any} size="sm" />
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">{diag.category}</p>
+                        {diag.message && (
+                          <p className="text-sm mt-2 text-muted-foreground">{diag.message}</p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        {diag.value != null && (
+                          <p className="text-lg font-bold tabular-nums">
+                            {diag.value} <span className="text-xs text-muted-foreground">{diag.unit}</span>
+                          </p>
+                        )}
+                        {(diag.targetMin != null || diag.targetMax != null) && (
+                          <p className="text-[10px] text-muted-foreground">
+                            Target: {diag.targetMin ?? "--"} - {diag.targetMax ?? "--"} {diag.unit}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <TrendingUp className="w-10 h-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No diagnostics available</p>
+                  <p className="text-sm text-muted-foreground/70 mt-1">Add readings to generate diagnostics</p>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="performance" className="mt-4">
+            {performance ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Capacity Calculations</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pb-4">
+                    <div className="space-y-3 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Nominal</span>
+                        <span className="font-semibold">
+                          {performance.nominalCapacityTons} Tons / {performance.nominalCapacityBtu?.toLocaleString()} Btu/h
+                        </span>
+                      </div>
+                      <Separator />
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Sensible Heat Ratio</span>
+                        <span className="font-semibold">{performance.sensibleHeatRatio ?? "--"}</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Air-side Performance</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pb-4">
+                    <div className="space-y-3 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Temp Split Target</span>
+                        <span className="font-semibold">{performance.tempSplitTarget ?? "--"}°F</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Temp Split Actual</span>
+                        <span className="font-semibold">{performance.tempSplitActual ?? "--"}°F</span>
+                      </div>
+                      <Separator />
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Filter Face Velocity</span>
+                        <span className="font-semibold">{performance.filterFaceVelocity ?? "--"} FPM</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">System Efficiency</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pb-4">
+                    <div className="space-y-3 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Total Power</span>
+                        <span className="font-semibold">{performance.totalPower ?? "--"} W</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">EER</span>
+                        <span className="font-semibold">{performance.eer ?? "--"}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">~SEER</span>
+                        <span className="font-semibold">{performance.approxSeer ?? "--"}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Fan Efficacy</span>
+                        <span className="font-semibold">{performance.fanEfficacy ?? "--"}</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <TrendingUp className="w-10 h-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No performance data available</p>
+                  <p className="text-sm text-muted-foreground/70 mt-1">Add readings to calculate performance</p>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}
