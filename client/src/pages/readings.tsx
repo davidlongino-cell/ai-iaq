@@ -29,7 +29,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, Smartphone, ExternalLink, CheckCircle2 } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, Smartphone, CheckCircle2 } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import type { TestSession, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -203,8 +203,6 @@ export default function Readings() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const testoAppUrl = `testosmartprobes://start?bundleid=hvacpro.web&userinfo=0`;
-
   const onSubmit = (data: InsertReading) => {
     if (!data.sessionId) {
       toast({ title: "Select Session", description: "Please select a test session first.", variant: "destructive" });
@@ -292,26 +290,61 @@ export default function Readings() {
 
               <TabsContent value="mobile" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  On a mobile device with the Testo Smart app installed, tap the button below to launch the Testo app. 
-                  After taking measurements, the Testo app will send the data back here via the App2App interface.
+                  On your phone with the Testo Smart app installed, follow these steps to get your measurement data into this app:
                 </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="default"
-                    onClick={() => window.open(testoAppUrl, "_blank")}
-                    className="flex-1"
-                    data-testid="button-launch-testo"
-                  >
-                    <ExternalLink className="w-4 h-4 mr-2" />
-                    Launch Testo Smart App
-                  </Button>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3 p-3 rounded-md border">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">1</span>
+                    <div>
+                      <p className="text-xs font-medium">Take measurements in the Testo Smart app</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Open the Testo Smart app, connect your probes (549i, 115i, etc.), and complete your measurements.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 p-3 rounded-md border">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">2</span>
+                    <div>
+                      <p className="text-xs font-medium">Export from Testo Smart</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        In the Testo app, tap the share/export button on your measurement. Choose <strong>CSV</strong> or <strong>JSON</strong> format and save the file, 
+                        or share it to this browser.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 p-3 rounded-md border">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">3</span>
+                    <div>
+                      <p className="text-xs font-medium">Upload the file here</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Switch to the <strong>File</strong> tab and upload the exported file. Supports .tjf, .json, and .csv formats. 
+                        Pressures are auto-converted from bar to PSIG and temps from °C to °F.
+                      </p>
+                    </div>
+                  </div>
                 </div>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept=".tjf,.json,.csv"
+                  onChange={handleCsvUpload}
+                  className="hidden"
+                />
+                <Button
+                  variant="default"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full"
+                  data-testid="button-upload-mobile"
+                >
+                  <FileUp className="w-4 h-4 mr-2" />
+                  Upload Testo Export File
+                </Button>
                 <Alert>
                   <Info className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    Uses the <code className="bg-muted px-1 rounded text-[10px]">testosmartprobes://</code> URI scheme. 
-                    Compatible with testo Smart, testo 400, and SmartProbes (549i, 115i, 510i, etc.). 
-                    The Testo app returns measurement data in TJF (Testo JSON Format) via callback.
+                    The Testo App2App callback (<code className="bg-muted px-1 rounded text-[10px]">testosmartprobes://</code>) is designed 
+                    for native mobile apps and cannot send data directly back to a web app. 
+                    Export your data from the Testo app as a file and upload it here instead.
                   </AlertDescription>
                 </Alert>
               </TabsContent>
