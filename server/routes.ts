@@ -334,6 +334,27 @@ export async function registerRoutes(
     res.json(report);
   });
 
+  app.patch("/api/reports/:id", async (req, res) => {
+    const report = await storage.getReport(req.params.id);
+    if (!report) return res.status(404).json({ message: "Report not found" });
+
+    const { title, summary, readingsSummary, performanceCalcs, recommendations } = req.body;
+    const updateData: any = {};
+    if (title !== undefined) updateData.title = title;
+    if (summary !== undefined) updateData.summary = summary;
+    if (readingsSummary !== undefined) updateData.readingsSummary = readingsSummary;
+    if (performanceCalcs !== undefined) updateData.performanceCalcs = performanceCalcs;
+    if (recommendations !== undefined) updateData.recommendations = recommendations;
+
+    const updated = await storage.updateReport(req.params.id, updateData);
+    res.json(updated);
+  });
+
+  app.delete("/api/reports/:id", async (req, res) => {
+    await storage.deleteReport(req.params.id);
+    res.json({ message: "Report deleted" });
+  });
+
   app.post("/api/sessions/:id/report", async (req, res) => {
     const session = await storage.getSession(req.params.id);
     if (!session) return res.status(404).json({ message: "Session not found" });

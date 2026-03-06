@@ -40,6 +40,8 @@ export interface IStorage {
   getReports(): Promise<Report[]>;
   getReport(id: string): Promise<Report | undefined>;
   createReport(report: InsertReport): Promise<Report>;
+  updateReport(id: string, data: Partial<InsertReport>): Promise<Report | undefined>;
+  deleteReport(id: string): Promise<void>;
   getImagesBySession(sessionId: string): Promise<SessionImage[]>;
   createImage(image: InsertSessionImage): Promise<SessionImage>;
   deleteImage(id: string): Promise<void>;
@@ -145,6 +147,15 @@ export class DatabaseStorage implements IStorage {
   async createReport(report: InsertReport): Promise<Report> {
     const [created] = await db.insert(reports).values(report).returning();
     return created;
+  }
+
+  async updateReport(id: string, data: Partial<InsertReport>): Promise<Report | undefined> {
+    const [updated] = await db.update(reports).set(data).where(eq(reports.id, id)).returning();
+    return updated;
+  }
+
+  async deleteReport(id: string): Promise<void> {
+    await db.delete(reports).where(eq(reports.id, id));
   }
 
   async getImagesBySession(sessionId: string): Promise<SessionImage[]> {

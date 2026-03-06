@@ -16,6 +16,7 @@ import Readings from "@/pages/readings";
 import Diagnostics from "@/pages/diagnostics";
 import Reports from "@/pages/reports";
 import ReportDetail from "@/pages/report-detail";
+import ReportEdit from "@/pages/report-edit";
 import Settings from "@/pages/settings";
 import Gauges from "@/pages/gauges";
 import LiveView from "@/pages/live-view";
@@ -40,6 +41,7 @@ function Router() {
       <Route path="/diagnostics" component={Diagnostics} />
       <Route path="/reports" component={Reports} />
       <Route path="/reports/:id" component={ReportDetail} />
+      <Route path="/reports/:id/edit" component={ReportEdit} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
     </Switch>

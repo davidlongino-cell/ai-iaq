@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Download,
   FileText,
+  Pencil,
   Thermometer,
   Gauge,
   Wind,
@@ -123,6 +124,12 @@ export default function ReportDetail() {
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={report.overallStatus as any} />
+            <Link href={`/reports/${report.id}/edit`}>
+              <Button variant="outline" data-testid="button-edit-report">
+                <Pencil className="w-4 h-4 mr-2" />
+                Edit
+              </Button>
+            </Link>
             <Button variant="outline" onClick={handleDownloadPdf} disabled={downloading} data-testid="button-download-pdf">
               <Download className="w-4 h-4 mr-2" />
               {downloading ? "Generating..." : "Download PDF"}
