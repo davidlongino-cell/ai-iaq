@@ -463,7 +463,6 @@ export async function registerRoutes(
   app.get("/api/download/android-project", (_req, res) => {
     try {
       const androidDir = path.resolve(process.cwd(), "android");
-      const capsConfigPath = path.resolve(process.cwd(), "capacitor.config.ts");
       if (!fs.existsSync(androidDir)) {
         return res.status(404).json({ error: "Android project not found" });
       }
@@ -471,6 +470,38 @@ export async function registerRoutes(
       execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ capacitor.config.ts 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} android/`);
       res.setHeader("Content-Type", "application/gzip");
       res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-android-project.tar.gz");
+      const stream = fs.createReadStream(tarPath);
+      stream.pipe(res);
+      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+    } catch (e: any) {
+      res.status(500).json({ error: "Failed to create download: " + e.message });
+    }
+  });
+
+  app.get("/api/download/ios-project", (_req, res) => {
+    try {
+      const iosDir = path.resolve(process.cwd(), "ios");
+      if (!fs.existsSync(iosDir)) {
+        return res.status(404).json({ error: "iOS project not found" });
+      }
+      const tarPath = "/tmp/hvac-pro-ios-project.tar.gz";
+      execSync(`tar czf ${tarPath} -C ${process.cwd()} ios/ capacitor.config.ts 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} ios/`);
+      res.setHeader("Content-Type", "application/gzip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-ios-project.tar.gz");
+      const stream = fs.createReadStream(tarPath);
+      stream.pipe(res);
+      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+    } catch (e: any) {
+      res.status(500).json({ error: "Failed to create download: " + e.message });
+    }
+  });
+
+  app.get("/api/download/full-project", (_req, res) => {
+    try {
+      const tarPath = "/tmp/hvac-pro-full-project.tar.gz";
+      execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ ios/ capacitor.config.ts package.json client/ server/ shared/ dist/ 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} android/ ios/ capacitor.config.ts`);
+      res.setHeader("Content-Type", "application/gzip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-full-project.tar.gz");
       const stream = fs.createReadStream(tarPath);
       stream.pipe(res);
       stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });

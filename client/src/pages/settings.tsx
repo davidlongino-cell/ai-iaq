@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Apple, TabletSmartphone } from "lucide-react";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
@@ -140,26 +140,67 @@ export default function Settings() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Native App Download</CardTitle>
           </CardHeader>
-          <CardContent className="pb-4 space-y-3">
+          <CardContent className="pb-4 space-y-4">
             <p className="text-xs text-muted-foreground">
-              Download the Android project to build a native APK. The native app enables fully automatic 
+              Download the native project to build an app for your phone. The native app enables fully automatic 
               data transfer from the Testo Smart app — no manual export steps needed.
             </p>
-            <Button
-              variant="default"
-              className="w-full"
-              data-testid="button-download-android"
-              onClick={() => {
-                window.open("/api/download/android-project", "_blank");
-              }}
-            >
-              <Download className="w-4 h-4 mr-2" />
-              Download Android Project (.tar.gz)
-            </Button>
-            <p className="text-[11px] text-muted-foreground">
-              Open the downloaded <code className="bg-muted px-1 rounded">android/</code> folder in Android Studio, 
-              then Build → Build APK. Install the APK on your phone.
-            </p>
+
+            <div className="space-y-2">
+              <Button
+                variant="default"
+                className="w-full"
+                data-testid="button-download-ios"
+                onClick={() => {
+                  window.open("/api/download/ios-project", "_blank");
+                }}
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Download iOS Project (.tar.gz)
+              </Button>
+              <p className="text-[11px] text-muted-foreground">
+                For iPhone/iPad. Open in <strong>Xcode</strong> on your Mac, then run on your device. 
+                Requires an Apple Developer account.
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <Button
+                variant="outline"
+                className="w-full"
+                data-testid="button-download-android"
+                onClick={() => {
+                  window.open("/api/download/android-project", "_blank");
+                }}
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Download Android Project (.tar.gz)
+              </Button>
+              <p className="text-[11px] text-muted-foreground">
+                For Android phones. Open in <strong>Android Studio</strong>, then Build → Build APK.
+              </p>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <Button
+                variant="outline"
+                className="w-full"
+                data-testid="button-download-full"
+                onClick={() => {
+                  window.open("/api/download/full-project", "_blank");
+                }}
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Download Full Project (.tar.gz)
+              </Button>
+              <p className="text-[11px] text-muted-foreground">
+                Complete project with both iOS and Android, plus all web app source code.
+              </p>
+            </div>
           </CardContent>
         </Card>
 
