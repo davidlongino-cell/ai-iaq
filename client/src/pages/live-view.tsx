@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,12 @@ import {
   Users,
   Radio,
   Video,
-  VideoOff,
   Maximize2,
   Minimize2,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
 import { getSatTemp } from "@/lib/hvac-diagnostics";
-import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
+import { subscribeToSession, onSessionMessage, disconnectWs } from "@/lib/websocket";
 
 function AnalogGauge({
   value,
@@ -114,50 +113,7 @@ export default function LiveView() {
   const [activeTab, setActiveTab] = useState<TabId>("outdoor");
   const [cameraAvailable, setCameraAvailable] = useState(false);
   const [videoExpanded, setVideoExpanded] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
-  const broadcasterIdRef = useRef<string | null>(null);
-
-  const handleWebRTCOffer = (offer: RTCSessionDescriptionInit, fromId: string) => {
-    (async () => {
-      try {
-        if (peerConnectionRef.current) {
-          peerConnectionRef.current.close();
-        }
-        broadcasterIdRef.current = fromId;
-
-        const pc = new RTCPeerConnection({
-          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-        });
-        peerConnectionRef.current = pc;
-
-        pc.ontrack = (event) => {
-          if (videoRef.current && event.streams[0]) {
-            videoRef.current.srcObject = event.streams[0];
-          }
-        };
-
-        pc.onicecandidate = (e) => {
-          if (e.candidate) {
-            sendWsMessage({ type: "webrtc_ice", candidate: e.candidate, targetId: fromId });
-          }
-        };
-
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
-            if (videoRef.current) videoRef.current.srcObject = null;
-          }
-        };
-
-        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        sendWsMessage({ type: "webrtc_answer", answer, targetId: fromId });
-      } catch (err) {
-        console.error("WebRTC answer error:", err);
-      }
-    })();
-  };
+  const [currentFrame, setCurrentFrame] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/shared/${params.token}`)
@@ -193,24 +149,16 @@ export default function LiveView() {
       } else if (msg.type === "camera_available") {
         setCameraAvailable(msg.available);
         if (!msg.available) {
-          peerConnectionRef.current?.close();
-          peerConnectionRef.current = null;
-          broadcasterIdRef.current = null;
-          if (videoRef.current) videoRef.current.srcObject = null;
+          setCurrentFrame(null);
         }
-      } else if (msg.type === "webrtc_offer" && msg.fromId) {
-        handleWebRTCOffer(msg.offer, msg.fromId);
-      } else if (msg.type === "webrtc_ice" && msg.fromId) {
-        if (peerConnectionRef.current && msg.candidate) {
-          peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
-        }
+      } else if (msg.type === "camera_frame" && msg.frame) {
+        setCameraAvailable(true);
+        setCurrentFrame(msg.frame);
       }
     });
 
     return () => {
       unsub();
-      peerConnectionRef.current?.close();
-      peerConnectionRef.current = null;
       disconnectWs();
     };
   }, [params.token]);
@@ -252,8 +200,6 @@ export default function LiveView() {
     { id: "environment", icon: CloudSun, label: "Weather" },
   ];
 
-  const hasVideo = cameraAvailable && videoRef.current?.srcObject;
-
   return (
     <div className="min-h-screen bg-background">
       <div className="max-w-lg mx-auto p-4 space-y-3">
@@ -282,15 +228,14 @@ export default function LiveView() {
           </div>
         </div>
 
-        {cameraAvailable && (
+        {cameraAvailable && currentFrame && (
           <div
             className={`relative rounded-lg overflow-hidden bg-black ${videoExpanded ? "aspect-video" : "h-48"}`}
             data-testid="live-camera-feed"
           >
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
+            <img
+              src={currentFrame}
+              alt="Live camera feed"
               className="w-full h-full object-contain"
             />
             <div className="absolute top-2 left-2">
@@ -308,14 +253,6 @@ export default function LiveView() {
             >
               {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </Button>
-            {!videoRef.current?.srcObject && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-center text-white/60">
-                  <Video className="w-8 h-8 mx-auto mb-1 animate-pulse" />
-                  <p className="text-xs">Connecting to camera...</p>
-                </div>
-              </div>
-            )}
           </div>
         )}
 

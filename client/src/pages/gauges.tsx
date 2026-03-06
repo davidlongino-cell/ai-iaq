@@ -261,40 +261,17 @@ export default function Gauges() {
   const [copied, setCopied] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
-
-  const createPeerForViewer = useCallback((viewerId: string) => {
-    const stream = streamRef.current;
-    if (!stream) return;
-
-    const existing = peerConnectionsRef.current.get(viewerId);
-    if (existing) existing.close();
-
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-    });
-    peerConnectionsRef.current.set(viewerId, pc);
-
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-    pc.onicecandidate = (e) => {
-      if (e.candidate) {
-        sendWsMessage({ type: "webrtc_ice", candidate: e.candidate, targetId: viewerId });
-      }
-    };
-
-    pc.createOffer().then((offer) => {
-      pc.setLocalDescription(offer);
-      sendWsMessage({ type: "webrtc_offer", offer, targetId: viewerId });
-    }).catch(() => {});
-  }, []);
+  const frameIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopCamera = useCallback(() => {
+    if (frameIntervalRef.current) {
+      clearInterval(frameIntervalRef.current);
+      frameIntervalRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    peerConnectionsRef.current.forEach((pc) => pc.close());
-    peerConnectionsRef.current.clear();
     sendWsMessage({ type: "camera_stopped" });
     setCameraOn(false);
   }, []);
@@ -302,7 +279,7 @@ export default function Gauges() {
   const startCamera = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        video: { facingMode: "environment", width: { ideal: 320 }, height: { ideal: 240 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -311,6 +288,22 @@ export default function Gauges() {
       }
       setCameraOn(true);
       subscribeToSession(selectedSessionId, "broadcaster");
+
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (canvas && video) {
+        frameIntervalRef.current = setInterval(() => {
+          if (!video.videoWidth) return;
+          canvas.width = 320;
+          canvas.height = Math.round(320 * (video.videoHeight / video.videoWidth));
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const frame = canvas.toDataURL("image/jpeg", 0.5);
+            sendWsMessage({ type: "camera_frame", frame });
+          }
+        }, 200);
+      }
     } catch (err: any) {
       toast({ title: "Camera Error", description: err.message || "Could not access camera", variant: "destructive" });
     }
@@ -326,18 +319,6 @@ export default function Gauges() {
         queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       } else if (msg.type === "viewers") {
         setViewerCount(msg.count);
-      } else if (msg.type === "viewer_joined" && msg.viewerId) {
-        createPeerForViewer(msg.viewerId);
-      } else if (msg.type === "webrtc_answer" && msg.fromId) {
-        const pc = peerConnectionsRef.current.get(msg.fromId);
-        if (pc && msg.answer) {
-          pc.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(() => {});
-        }
-      } else if (msg.type === "webrtc_ice" && msg.fromId) {
-        const pc = peerConnectionsRef.current.get(msg.fromId);
-        if (pc && msg.candidate) {
-          pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
-        }
       }
     });
     return () => {
@@ -694,6 +675,7 @@ export default function Gauges() {
               muted
               className="w-full h-32 object-cover"
             />
+            <canvas ref={canvasRef} className="hidden" />
             <div className="absolute top-2 left-2 flex items-center gap-1">
               <Badge variant="destructive" className="gap-1 text-[10px]">
                 <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />

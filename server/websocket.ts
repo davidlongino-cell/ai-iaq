@@ -4,9 +4,6 @@ import type { Server } from "http";
 const sessionViewers = new Map<string, Set<WebSocket>>();
 const authorizedSessions = new Set<string>();
 const sessionBroadcasters = new Map<string, WebSocket>();
-const wsClientIds = new Map<WebSocket, string>();
-
-let clientIdCounter = 0;
 
 let wss: WebSocketServer;
 
@@ -24,8 +21,6 @@ export function setupWebSocket(httpServer: Server) {
   wss.on("connection", (ws) => {
     let subscribedSession: string | null = null;
     let role: "viewer" | "broadcaster" = "viewer";
-    const clientId = `c${++clientIdCounter}`;
-    wsClientIds.set(ws, clientId);
 
     ws.on("message", (raw) => {
       try {
@@ -61,51 +56,26 @@ export function setupWebSocket(httpServer: Server) {
 
           if (role === "broadcaster") {
             sessionBroadcasters.set(msg.sessionId, ws);
+            broadcastToSession(msg.sessionId, { type: "camera_available", available: true });
           }
 
           const viewerCount = sessionViewers.get(msg.sessionId)!.size;
           broadcastToSession(msg.sessionId, { type: "viewers", count: viewerCount });
 
-          ws.send(JSON.stringify({ type: "your_id", clientId }));
-
-          if (role === "broadcaster") {
-            broadcastToSession(msg.sessionId, { type: "camera_available", available: true });
-          } else if (sessionBroadcasters.has(msg.sessionId)) {
+          if (role === "viewer" && sessionBroadcasters.has(msg.sessionId)) {
             ws.send(JSON.stringify({ type: "camera_available", available: true }));
-            const broadcaster = sessionBroadcasters.get(msg.sessionId)!;
-            if (broadcaster.readyState === WebSocket.OPEN) {
-              broadcaster.send(JSON.stringify({ type: "viewer_joined", viewerId: clientId }));
-            }
           }
         }
 
-        if (msg.type === "webrtc_offer" && subscribedSession && msg.targetId) {
+        if (msg.type === "camera_frame" && subscribedSession && role === "broadcaster") {
           const viewers = sessionViewers.get(subscribedSession);
           if (viewers) {
-            const target = findClientById(viewers, msg.targetId);
-            if (target && target.readyState === WebSocket.OPEN) {
-              target.send(JSON.stringify({ type: "webrtc_offer", offer: msg.offer, fromId: clientId }));
-            }
-          }
-        }
-
-        if (msg.type === "webrtc_answer" && subscribedSession && msg.targetId) {
-          const viewers = sessionViewers.get(subscribedSession);
-          if (viewers) {
-            const target = findClientById(viewers, msg.targetId);
-            if (target && target.readyState === WebSocket.OPEN) {
-              target.send(JSON.stringify({ type: "webrtc_answer", answer: msg.answer, fromId: clientId }));
-            }
-          }
-        }
-
-        if (msg.type === "webrtc_ice" && subscribedSession && msg.targetId) {
-          const viewers = sessionViewers.get(subscribedSession);
-          if (viewers) {
-            const target = findClientById(viewers, msg.targetId);
-            if (target && target.readyState === WebSocket.OPEN) {
-              target.send(JSON.stringify({ type: "webrtc_ice", candidate: msg.candidate, fromId: clientId }));
-            }
+            const payload = JSON.stringify({ type: "camera_frame", frame: msg.frame });
+            viewers.forEach((v) => {
+              if (v !== ws && v.readyState === WebSocket.OPEN) {
+                v.send(payload);
+              }
+            });
           }
         }
 
@@ -120,7 +90,6 @@ export function setupWebSocket(httpServer: Server) {
     });
 
     ws.on("close", () => {
-      wsClientIds.delete(ws);
       if (subscribedSession) {
         if (role === "broadcaster") {
           sessionBroadcasters.delete(subscribedSession);
@@ -139,14 +108,6 @@ export function setupWebSocket(httpServer: Server) {
       }
     });
   });
-}
-
-function findClientById(viewers: Set<WebSocket>, id: string): WebSocket | undefined {
-  let found: WebSocket | undefined;
-  viewers.forEach((ws) => {
-    if (wsClientIds.get(ws) === id) found = ws;
-  });
-  return found;
 }
 
 export function broadcastToSession(sessionId: string, data: any) {
