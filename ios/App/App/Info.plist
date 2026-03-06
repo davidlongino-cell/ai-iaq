@@ -65,7 +65,7 @@
         <array>
                 <dict>
                         <key>CFBundleTypeName</key>
-                        <string>Testo TJF Data</string>
+                        <string>Testo Data</string>
                         <key>CFBundleTypeRole</key>
                         <string>Viewer</string>
                         <key>LSHandlerRank</key>
@@ -73,18 +73,26 @@
                         <key>LSItemContentTypes</key>
                         <array>
                                 <string>com.testo.tjf</string>
+                                <string>com.testo.bmt</string>
                                 <string>public.json</string>
                                 <string>public.comma-separated-values-text</string>
                                 <string>public.plain-text</string>
                                 <string>public.text</string>
                                 <string>public.data</string>
                                 <string>public.content</string>
+                                <string>public.image</string>
+                                <string>public.jpeg</string>
+                                <string>public.item</string>
                         </array>
                         <key>CFBundleTypeExtensions</key>
                         <array>
                                 <string>tjf</string>
                                 <string>json</string>
                                 <string>csv</string>
+                                <string>bmt</string>
+                                <string>jpg</string>
+                                <string>jpeg</string>
+                                <string>txt</string>
                         </array>
                 </dict>
         </array>
@@ -108,6 +116,23 @@
                                 </array>
                                 <key>public.mime-type</key>
                                 <string>application/json</string>
+                        </dict>
+                </dict>
+                <dict>
+                        <key>UTTypeIdentifier</key>
+                        <string>com.testo.bmt</string>
+                        <key>UTTypeDescription</key>
+                        <string>Testo BMT IRSoft File</string>
+                        <key>UTTypeConformsTo</key>
+                        <array>
+                                <string>public.data</string>
+                        </array>
+                        <key>UTTypeTagSpecification</key>
+                        <dict>
+                                <key>public.filename-extension</key>
+                                <array>
+                                        <string>bmt</string>
+                                </array>
                         </dict>
                 </dict>
         </array>

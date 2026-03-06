@@ -97,7 +97,7 @@ export default function Readings() {
             return;
           }
         }
-        if (detail.fileType === "csv") {
+        if (detail.fileType === "csv" || detail.fileType === "txt") {
           const csvReading = parseTestoCsv(content);
           if (csvReading) {
             applyImportToFormRef.current?.(csvReading);
@@ -112,6 +112,16 @@ export default function Readings() {
           setImportResult({ fields: jsonResult.fieldCount, devices: jsonResult.devices, refrigerant: jsonResult.refrigerant });
           setA2aStatus("success");
           toast({ title: "Data Imported!", description: `Loaded ${jsonResult.fieldCount} measurements from ${detail.fileName}` });
+          return;
+        }
+        if (detail.fileType === "jpg" || detail.fileType === "jpeg" || detail.fileType === "png") {
+          toast({ title: "Thermal Image Received", description: `${detail.fileName} saved. Thermal images can be viewed in the session gallery.` });
+          setA2aStatus("success");
+          return;
+        }
+        if (detail.fileType === "bmt") {
+          toast({ title: "BMT File Received", description: `${detail.fileName} saved for IRSoft analysis.` });
+          setA2aStatus("success");
           return;
         }
         toast({ title: "Import Failed", description: `Could not parse ${detail.fileName}`, variant: "destructive" });

@@ -85,10 +85,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let ext = url.pathExtension.lowercased()
         NSLog("[HVAC Pro] Opening file: %@ (ext: %@)", url.lastPathComponent, ext)
 
-        guard ext == "tjf" || ext == "json" || ext == "csv" else {
-            return false
-        }
-
         let accessing = url.startAccessingSecurityScopedResource()
         defer {
             if accessing { url.stopAccessingSecurityScopedResource() }
@@ -96,11 +92,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         do {
             let fileData = try Data(contentsOf: url)
-            let fileString = String(data: fileData, encoding: .utf8) ?? ""
-            NSLog("[HVAC Pro] File read OK, length: %d", fileString.count)
-
             let base64 = fileData.base64EncodedString()
             let fileType = ext
+
+            if ext == "jpg" || ext == "jpeg" || ext == "png" {
+                NSLog("[HVAC Pro] Image file, size: %d bytes", fileData.count)
+                DispatchQueue.main.async { [weak self] in
+                    self?.deliverFileData(base64, fileName: url.lastPathComponent, fileType: fileType, rawContent: "")
+                }
+                return true
+            }
+
+            let fileString = String(data: fileData, encoding: .utf8) ?? ""
+            NSLog("[HVAC Pro] Text file read OK, length: %d", fileString.count)
 
             DispatchQueue.main.async { [weak self] in
                 self?.deliverFileData(base64, fileName: url.lastPathComponent, fileType: fileType, rawContent: fileString)
