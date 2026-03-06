@@ -104,10 +104,11 @@ Multiple data import methods using official Testo protocols:
 
 ## File Structure
 - `shared/schema.ts` - All data models and Zod schemas
-- `server/routes.ts` - API endpoints
+- `shared/hvac-calculations.ts` - Consolidated PT tables (23 refrigerants), getSatTemp, calculateSuperheat, calculateSubcooling, psychrometric functions (wet bulb, dew point, enthalpy, humidity ratio, specific volume), isPrivateIp/isPrivateSubnet, SUPPORTED_REFRIGERANTS
+- `server/routes.ts` - API endpoints (imports calculation functions from shared module)
 - `server/storage.ts` - Database CRUD via Drizzle
 - `server/db.ts` - Database connection
 - `server/seed.ts` - Seed data for demo
-- `client/src/lib/hvac-diagnostics.ts` - Frontend diagnostic engine
+- `client/src/lib/hvac-diagnostics.ts` - Frontend diagnostic engine (re-exports shared calculations, plus performance calcs, diagnostics, Testo parsers)
 - `client/src/pages/` - Dashboard, Sessions, Readings, Diagnostics, Reports, Settings
 - `client/src/components/` - Reusable components (StatusBadge, GaugeDisplay, AppSidebar, ThemeProvider)
