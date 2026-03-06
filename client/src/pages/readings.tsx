@@ -29,7 +29,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2 } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2, Bluetooth, BluetoothSearching, BluetoothConnected, BluetoothOff, Signal, X } from "lucide-react";
 import { getLocationWeather } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,16 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { parseTestoJson, parseTestoCsv, parseTestoTjf } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  scanForDevices,
+  stopScan,
+  connectToProbe,
+  disconnectProbe,
+  discoverServices,
+  identifyTestoModel,
+  isCapacitorNative,
+  type TestoProbe,
+} from "@/lib/testo-ble";
 
 export default function Readings() {
   const searchString = useSearch();
@@ -63,6 +73,11 @@ export default function Readings() {
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
   const [fetchingWeather, setFetchingWeather] = useState(false);
+  const [bleScanning, setBleScanning] = useState(false);
+  const [bleDevices, setBleDevices] = useState<TestoProbe[]>([]);
+  const [bleConnecting, setBleConnecting] = useState<string | null>(null);
+  const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
+  const [bleError, setBleError] = useState("");
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -612,6 +627,58 @@ export default function Readings() {
     setScanning(false);
   }, [applyLiveData, toast, tryLocalhost]);
 
+  const startBleScan = useCallback(async () => {
+    setBleScanning(true);
+    setBleDevices([]);
+    setBleError("");
+    try {
+      await scanForDevices((probe) => {
+        setBleDevices((prev) => {
+          if (prev.find((p) => p.deviceId === probe.deviceId)) return prev;
+          return [...prev, probe];
+        });
+      }, 10000);
+      setTimeout(() => setBleScanning(false), 10000);
+    } catch (err: any) {
+      setBleError(err.message || "Bluetooth scan failed");
+      setBleScanning(false);
+    }
+  }, []);
+
+  const stopBleScan = useCallback(async () => {
+    await stopScan();
+    setBleScanning(false);
+  }, []);
+
+  const handleBleConnect = useCallback(async (probe: TestoProbe) => {
+    setBleConnecting(probe.deviceId);
+    setBleError("");
+    try {
+      const success = await connectToProbe(probe.deviceId);
+      if (success) {
+        const connectedProbe = { ...probe, connected: true };
+        setBleConnected((prev) => [...prev.filter((p) => p.deviceId !== probe.deviceId), connectedProbe]);
+        const services = await discoverServices(probe.deviceId);
+        connectedProbe.readings = { services: services.length };
+        toast({
+          title: "Probe Connected!",
+          description: `Connected to ${probe.name}. Found ${services.length} BLE services.`,
+        });
+      } else {
+        setBleError(`Could not connect to ${probe.name}. Make sure the probe is on and nearby.`);
+      }
+    } catch (err: any) {
+      setBleError(err.message || `Connection to ${probe.name} failed`);
+    }
+    setBleConnecting(null);
+  }, [toast]);
+
+  const handleBleDisconnect = useCallback(async (deviceId: string) => {
+    await disconnectProbe(deviceId);
+    setBleConnected((prev) => prev.filter((p) => p.deviceId !== deviceId));
+    toast({ title: "Probe Disconnected" });
+  }, [toast]);
+
   useEffect(() => {
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
@@ -759,9 +826,12 @@ export default function Readings() {
               </Alert>
             )}
             <Tabs defaultValue="testo" className="w-full">
-              <TabsList className="grid w-full grid-cols-4">
+              <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="testo" data-testid="tab-import-testo">
                   <ArrowLeftRight className="w-3 h-3 mr-1" /> Testo
+                </TabsTrigger>
+                <TabsTrigger value="ble" data-testid="tab-import-ble">
+                  <Bluetooth className="w-3 h-3 mr-1" /> BLE
                 </TabsTrigger>
                 <TabsTrigger value="quick" data-testid="tab-import-quick">
                   <Gauge className="w-3 h-3 mr-1" /> Manual
@@ -949,6 +1019,152 @@ export default function Readings() {
                     All readings auto-convert from metric to imperial.
                   </AlertDescription>
                 </Alert>
+              </TabsContent>
+
+              <TabsContent value="ble" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  Connect directly to Testo Smart Probes via Bluetooth Low Energy. Scan for nearby probes and connect.
+                </p>
+
+                {!isCapacitorNative() && (
+                  <Alert>
+                    <BluetoothOff className="h-4 w-4" />
+                    <AlertDescription className="text-xs">
+                      Direct Bluetooth requires the native iOS app. Use the <strong>Testo</strong> tab for App-to-App integration when running in a browser.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {isCapacitorNative() && (
+                  <div className="space-y-3">
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant={bleScanning ? "destructive" : "outline"}
+                        className="flex-1"
+                        onClick={bleScanning ? stopBleScan : startBleScan}
+                        data-testid="button-ble-scan"
+                      >
+                        {bleScanning ? (
+                          <>
+                            <BluetoothSearching className="w-4 h-4 mr-2 animate-pulse" />
+                            Scanning... Tap to Stop
+                          </>
+                        ) : (
+                          <>
+                            <BluetoothSearching className="w-4 h-4 mr-2" />
+                            Scan for Probes
+                          </>
+                        )}
+                      </Button>
+                    </div>
+
+                    {bleError && (
+                      <Alert variant="destructive">
+                        <BluetoothOff className="h-4 w-4" />
+                        <AlertDescription className="text-xs">{bleError}</AlertDescription>
+                      </Alert>
+                    )}
+
+                    {bleConnected.length > 0 && (
+                      <div className="rounded-md border border-green-500/50 bg-green-50 dark:bg-green-950/20 p-3 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <BluetoothConnected className="w-4 h-4 text-green-600" />
+                          <p className="text-xs font-semibold text-green-700 dark:text-green-400">Connected Probes</p>
+                        </div>
+                        {bleConnected.map((probe) => {
+                          const info = identifyTestoModel(probe.name);
+                          return (
+                            <div key={probe.deviceId} className="flex items-center justify-between gap-2 p-2 rounded bg-white dark:bg-black/20" data-testid={`ble-connected-${probe.deviceId}`}>
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium truncate">{probe.name}</p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {info?.label || "Testo Probe"} {probe.readings?.services ? `• ${probe.readings.services} services` : ""}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleBleDisconnect(probe.deviceId)}
+                                data-testid={`button-ble-disconnect-${probe.deviceId}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {bleDevices.length > 0 && (
+                      <div className="rounded-md border p-3 space-y-2">
+                        <p className="text-xs font-semibold flex items-center gap-2">
+                          <Signal className="w-3 h-3" />
+                          Discovered Devices ({bleDevices.length})
+                        </p>
+                        {bleDevices.map((probe) => {
+                          const info = identifyTestoModel(probe.name);
+                          const isConnected = bleConnected.some((c) => c.deviceId === probe.deviceId);
+                          const isConnecting = bleConnecting === probe.deviceId;
+                          return (
+                            <div
+                              key={probe.deviceId}
+                              className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/30"
+                              data-testid={`ble-device-${probe.deviceId}`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-blue-500/10 shrink-0">
+                                  <Bluetooth className="w-4 h-4 text-blue-500" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium truncate">{probe.name}</p>
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {info?.label || "Unknown Device"} • Signal: {probe.rssi} dBm
+                                  </p>
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                variant={isConnected ? "secondary" : "outline"}
+                                size="sm"
+                                disabled={isConnected || isConnecting}
+                                onClick={() => handleBleConnect(probe)}
+                                data-testid={`button-ble-connect-${probe.deviceId}`}
+                              >
+                                {isConnecting ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : isConnected ? (
+                                  <CheckCircle2 className="w-3 h-3 text-green-500" />
+                                ) : (
+                                  "Connect"
+                                )}
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {!bleScanning && bleDevices.length === 0 && bleConnected.length === 0 && (
+                      <div className="flex flex-col items-center justify-center py-6 text-center">
+                        <Bluetooth className="w-8 h-8 text-muted-foreground/30 mb-2" />
+                        <p className="text-xs text-muted-foreground">No probes found yet</p>
+                        <p className="text-[10px] text-muted-foreground/70 mt-1">
+                          Turn on your Testo probes and tap "Scan for Probes"
+                        </p>
+                      </div>
+                    )}
+
+                    <Alert>
+                      <Info className="h-4 w-4" />
+                      <AlertDescription className="text-xs">
+                        Direct BLE connects to Testo Smart Probes without the Testo app. Make sure Bluetooth is enabled and probes are powered on.
+                        Supported: 549i, 550i, 115i, 605i, 510i, 405i, 770-3, 760-3.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                )}
               </TabsContent>
 
               <TabsContent value="quick" className="space-y-3 mt-3">

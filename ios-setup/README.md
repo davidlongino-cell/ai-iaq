@@ -40,7 +40,10 @@ Open `ios/App/App/Info.plist` in a text editor and add all the entries from `ios
 - Testo URL scheme (`testoapp+com.absolutebestair.hvacpro`)
 - Camera permission (nameplate scanning + live video)
 - Photo library permission (upload nameplate photos)
+- Microphone permission (WebRTC audio)
 - Location permission (weather data)
+- Bluetooth permission (direct connection to Testo probes)
+- Local Network permission (instrument discovery)
 - App Transport Security (allow Replit server connection)
 
 ### 7. Open in Xcode

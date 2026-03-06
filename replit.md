@@ -59,6 +59,14 @@ Multiple data import methods using official Testo protocols:
 - **Paste**: Accepts raw TJF JSON, plain JSON, or base64-encoded data
 - **TJF Parser**: Handles Testo JSON Format v1.0.2 — channels with valueType (ND=low pressure, HD=high pressure, toh=superheat temp, tcu=subcooling temp), units (bar→PSIG, °C→°F auto-conversion)
 
+### Direct Bluetooth (BLE Tab)
+- Uses `@capacitor-community/bluetooth-le` Capacitor plugin for direct BLE communication
+- Scans for nearby Testo Smart Probes (549i, 550i, 115i, 605i, 510i, 405i, 770-3, 760-3)
+- Connect/disconnect individual probes; discovers GATT services
+- Only available in native iOS/Android app (Capacitor); shows fallback message in browser
+- iOS permissions: `NSBluetoothAlwaysUsageDescription`, `NSBluetoothPeripheralUsageDescription`, `NSLocalNetworkUsageDescription`
+- Key file: `client/src/lib/testo-ble.ts` (BLE scan, connect, service discovery, data parsing)
+
 ### Manual Quick Entry
 - Direct numeric input for key probe readings (Low/High PSIG, Suction/Liquid Line °F, etc.)
 

@@ -17,6 +17,14 @@ const config: CapacitorConfig = {
   plugins: {
     Camera: {
       permissions: ['camera', 'photos']
+    },
+    BluetoothLe: {
+      displayStrings: {
+        scanning: 'Scanning for Testo Smart Probes...',
+        cancel: 'Stop Scanning',
+        availableDevices: 'Available Probes',
+        noDeviceFound: 'No probes found'
+      }
     }
   }
 };
