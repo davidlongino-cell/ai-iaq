@@ -7,6 +7,8 @@ import { GaugeDisplay } from "@/components/gauge-display";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { getPotentialCauses } from "@/lib/hvac-diagnostics";
+import type { PotentialCause } from "@/lib/hvac-diagnostics";
 import {
   ArrowLeft,
   Plus,
@@ -500,36 +502,85 @@ export default function SessionDetail() {
 
           <TabsContent value="diagnostics" className="mt-4 space-y-3">
             {diagnostics && diagnostics.length > 0 ? (
-              diagnostics.map((diag) => (
-                <Card key={diag.id} data-testid={`card-diag-${diag.id}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold">{diag.parameter}</p>
-                          <StatusBadge status={diag.status as any} size="sm" />
+              diagnostics.map((diag) => {
+                const diagAsCheck = {
+                  category: diag.category,
+                  parameter: diag.parameter,
+                  value: diag.value != null ? Number(diag.value) : null,
+                  unit: diag.unit || "",
+                  status: diag.status as "pass" | "warning" | "fail" | "info",
+                  targetMin: diag.targetMin != null ? Number(diag.targetMin) : null,
+                  targetMax: diag.targetMax != null ? Number(diag.targetMax) : null,
+                  message: diag.message || "",
+                  severity: (diag.status === "fail" ? "critical" : diag.status === "warning" ? "warning" : "info") as "critical" | "warning" | "info",
+                };
+                const allChecks = diagnostics.map((d) => ({
+                  category: d.category,
+                  parameter: d.parameter,
+                  value: d.value != null ? Number(d.value) : null,
+                  unit: d.unit || "",
+                  status: d.status as "pass" | "warning" | "fail" | "info",
+                  targetMin: d.targetMin != null ? Number(d.targetMin) : null,
+                  targetMax: d.targetMax != null ? Number(d.targetMax) : null,
+                  message: d.message || "",
+                  severity: (d.status === "fail" ? "critical" : d.status === "warning" ? "warning" : "info") as "critical" | "warning" | "info",
+                }));
+                const causes = getPotentialCauses(diagAsCheck, allChecks);
+                const isFail = diag.status === "fail";
+                const isWarn = diag.status === "warning";
+                const hasIssue = isFail || isWarn;
+
+                return (
+                  <Card
+                    key={diag.id}
+                    data-testid={`card-diag-${diag.id}`}
+                    className={hasIssue ? (isFail ? "border-red-200 dark:border-red-800/40" : "border-amber-200 dark:border-amber-800/40") : ""}
+                  >
+                    <CardContent className={`p-4 ${hasIssue ? (isFail ? "bg-red-50/50 dark:bg-red-900/5" : "bg-amber-50/50 dark:bg-amber-900/5") : ""}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-semibold">{diag.parameter}</p>
+                            <StatusBadge status={diag.status as any} size="sm" />
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">{diag.category}</p>
+                          {diag.message && (
+                            <p className="text-sm mt-2 text-muted-foreground">{diag.message}</p>
+                          )}
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">{diag.category}</p>
-                        {diag.message && (
-                          <p className="text-sm mt-2 text-muted-foreground">{diag.message}</p>
-                        )}
+                        <div className="text-right shrink-0">
+                          {diag.value != null && (
+                            <p className="text-lg font-bold tabular-nums">
+                              {diag.value} <span className="text-xs text-muted-foreground">{diag.unit}</span>
+                            </p>
+                          )}
+                          {(diag.targetMin != null || diag.targetMax != null) && (
+                            <p className="text-[10px] text-muted-foreground">
+                              Target: {diag.targetMin ?? "--"} - {diag.targetMax ?? "--"} {diag.unit}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        {diag.value != null && (
-                          <p className="text-lg font-bold tabular-nums">
-                            {diag.value} <span className="text-xs text-muted-foreground">{diag.unit}</span>
-                          </p>
-                        )}
-                        {(diag.targetMin != null || diag.targetMax != null) && (
-                          <p className="text-[10px] text-muted-foreground">
-                            Target: {diag.targetMin ?? "--"} - {diag.targetMax ?? "--"} {diag.unit}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
+                      {causes.length > 0 && (
+                        <div className={`mt-3 pt-3 border-t ${isFail ? "border-red-200 dark:border-red-800/40" : "border-amber-200 dark:border-amber-800/40"}`}>
+                          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">Potential Causes</p>
+                          <div className="space-y-2">
+                            {causes.map((cause, ci) => (
+                              <div key={ci} className="flex items-start gap-2" data-testid={`cause-${diag.id}-${ci}`}>
+                                <span className={`shrink-0 flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold mt-0.5 ${isFail ? "bg-red-200 text-red-800 dark:bg-red-800/40 dark:text-red-300" : "bg-amber-200 text-amber-800 dark:bg-amber-800/40 dark:text-amber-300"}`}>{ci + 1}</span>
+                                <div>
+                                  <p className="text-xs font-medium">{cause.cause}</p>
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed">{cause.action}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })
             ) : (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
