@@ -549,6 +549,25 @@ Example response:
     }
   });
 
+  app.get("/api/geocode-weather", async (req, res) => {
+    const address = req.query.address as string;
+    if (!address) return res.status(400).json({ message: "Address required" });
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return res.status(500).json({ message: "Google Maps API not configured" });
+    try {
+      const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${apiKey}`;
+      const geoRes = await fetch(geocodeUrl);
+      const geoData = await geoRes.json() as any;
+      if (!geoData.results?.length) {
+        return res.status(404).json({ message: "Address not found" });
+      }
+      const { lat, lng } = geoData.results[0].geometry.location;
+      res.json({ latitude: lat, longitude: lng });
+    } catch {
+      res.status(500).json({ message: "Geocoding failed" });
+    }
+  });
+
   app.get("/api/reports", async (_req, res) => {
     const reps = await storage.getReports();
     res.json(reps);

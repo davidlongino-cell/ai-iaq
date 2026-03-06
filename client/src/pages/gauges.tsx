@@ -36,7 +36,7 @@ import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEE
 import { useMutation } from "@tanstack/react-query";
 import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus, getPotentialCauses } from "@/lib/hvac-diagnostics";
 import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
-import { getLocationWeather } from "@/lib/weather";
+import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -522,6 +522,20 @@ export default function Gauges() {
     ? selectedReadingIdx
     : (readings && readings.length > 0 ? readings.length - 1 : -1);
   const latestReading = readings && activeReadingIdx >= 0 ? readings[activeReadingIdx] : null;
+
+  const weatherFetchedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session?.customerAddress || liveWeather || weatherFetchedRef.current === session.customerAddress) return;
+    weatherFetchedRef.current = session.customerAddress;
+    setFetchingWeather(true);
+    getWeatherByAddress(session.customerAddress)
+      .then((w) => {
+        setLiveWeather(w);
+        toast({ title: "Weather Auto-Loaded", description: `${w.weatherTemp}°F, ${w.weatherHumidity}% RH at ${session.customerAddress}` });
+      })
+      .catch(() => {})
+      .finally(() => setFetchingWeather(false));
+  }, [session?.customerAddress]);
 
   const performance = latestReading && session
     ? calculatePerformance(latestReading, session.nominalTonnage, session.nominalAirflow)

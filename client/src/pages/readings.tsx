@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2, Bluetooth, BluetoothSearching, BluetoothConnected, BluetoothOff, Signal, X } from "lucide-react";
-import { getLocationWeather } from "@/lib/weather";
+import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { TestSession, Reading, InsertReading } from "@shared/schema";
@@ -256,6 +256,30 @@ export default function Readings() {
       dewPoint: undefined,
     },
   });
+
+  const weatherAutoRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (editReadingId) return;
+    const sessionId = form.getValues("sessionId") || preselectedSession;
+    if (!sessionId) return;
+    const selectedSession = sessions?.find(s => s.id === sessionId);
+    if (!selectedSession?.customerAddress || weatherAutoRef.current === selectedSession.customerAddress) return;
+    const hasWeather = form.getValues("atmosphericPressure") || form.getValues("weatherTemp");
+    if (hasWeather) return;
+    weatherAutoRef.current = selectedSession.customerAddress;
+    setFetchingWeather(true);
+    getWeatherByAddress(selectedSession.customerAddress)
+      .then((w) => {
+        form.setValue("atmosphericPressure", w.atmosphericPressure);
+        form.setValue("elevation", w.elevation);
+        form.setValue("weatherTemp", w.weatherTemp);
+        form.setValue("weatherHumidity", w.weatherHumidity);
+        form.setValue("dewPoint", w.dewPoint);
+        toast({ title: "Weather Auto-Loaded", description: `${w.weatherTemp}°F, ${w.weatherHumidity}% RH at ${selectedSession.customerAddress}` });
+      })
+      .catch(() => {})
+      .finally(() => setFetchingWeather(false));
+  }, [preselectedSession, sessions]);
 
   useEffect(() => {
     if (editReading && !editLoaded) {
