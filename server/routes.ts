@@ -211,6 +211,24 @@ export async function registerRoutes(
     }
   }
 
+  app.get("/api/turn-credentials", (_req, res) => {
+    const turnApiKey = process.env.METERED_TURN_API_KEY;
+    if (turnApiKey) {
+      fetch(`https://hvacpro.metered.live/api/v1/turn/credentials?apiKey=${turnApiKey}`)
+        .then(r => r.json())
+        .then(servers => res.json({ iceServers: servers }))
+        .catch(() => res.json({ iceServers: [] }));
+    } else {
+      res.json({
+        iceServers: [
+          { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+          { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+          { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+        ]
+      });
+    }
+  });
+
   app.get("/api/ios-files/:filename", (req, res) => {
     const allowed: Record<string, string> = {
       "AppDelegate.swift": path.join(process.cwd(), "ios/App/App/AppDelegate.swift"),

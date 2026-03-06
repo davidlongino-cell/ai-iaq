@@ -298,6 +298,32 @@ export default function Gauges() {
   const streamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
 
+  const iceServersRef = useRef<RTCIceServer[]>([
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" },
+    { urls: "stun:stun4.l.google.com:19302" },
+    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+  ]);
+
+  useEffect(() => {
+    fetch("/api/turn-credentials")
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.iceServers?.length) {
+          iceServersRef.current = [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" },
+            ...data.iceServers,
+          ];
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const createPeerForViewer = useCallback((viewerId: string) => {
     const stream = streamRef.current;
     if (!stream) return;
@@ -306,13 +332,8 @@ export default function Gauges() {
     if (existing) existing.close();
 
     const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-        { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-        { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-      ],
+      iceServers: iceServersRef.current,
+      iceTransportPolicy: "all",
     });
     peerConnectionsRef.current.set(viewerId, pc);
 
@@ -324,10 +345,14 @@ export default function Gauges() {
       }
     };
 
+    pc.oniceconnectionstatechange = () => {
+      console.log(`[WebRTC] ICE state for ${viewerId}: ${pc.iceConnectionState}`);
+    };
+
     pc.createOffer().then((offer) => {
       pc.setLocalDescription(offer);
       sendWsMessage({ type: "webrtc_offer", offer, targetId: viewerId });
-    }).catch(() => {});
+    }).catch((err) => console.error("[WebRTC] Offer error:", err));
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -369,7 +394,7 @@ export default function Gauges() {
       });
       streamRef.current = stream;
       setCameraOn(true);
-      subscribeToSession(selectedSessionId, "broadcaster");
+      sendWsMessage({ type: "upgrade_to_broadcaster" });
     } catch (err: any) {
       toast({ title: "Camera Error", description: err.message || "Could not access camera", variant: "destructive" });
     }
@@ -414,7 +439,7 @@ export default function Gauges() {
 
   useEffect(() => {
     if (!selectedSessionId) return;
-    subscribeToSession(selectedSessionId, cameraOn ? "broadcaster" : "viewer");
+    subscribeToSession(selectedSessionId, "viewer");
     const unsub = onSessionMessage((msg) => {
       if (msg.type === "reading_update") {
         queryClient.invalidateQueries({ queryKey: [`/api/sessions/${selectedSessionId}/readings`] });
@@ -438,11 +463,11 @@ export default function Gauges() {
     });
     return () => {
       unsub();
-      if (cameraOn) stopCamera();
+      stopCamera();
       disconnectWs();
       setViewerCount(0);
     };
-  }, [selectedSessionId, cameraOn]);
+  }, [selectedSessionId]);
 
   const handleShare = async () => {
     if (!selectedSessionId) return;

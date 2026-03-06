@@ -162,13 +162,31 @@ export default function LiveView() {
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
 
-  const iceServers = [
+  const iceServersRef = useRef<RTCIceServer[]>([
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" },
+    { urls: "stun:stun4.l.google.com:19302" },
     { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
     { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
     { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-  ];
+  ]);
+
+  useEffect(() => {
+    fetch("/api/turn-credentials")
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.iceServers?.length) {
+          iceServersRef.current = [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun1.l.google.com:19302" },
+            ...data.iceServers,
+          ];
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleWebRTCOffer = (offer: RTCSessionDescriptionInit, fromId: string) => {
     (async () => {
@@ -179,7 +197,10 @@ export default function LiveView() {
         broadcasterIdRef.current = fromId;
         setVideoState("connecting");
 
-        const pc = new RTCPeerConnection({ iceServers });
+        const pc = new RTCPeerConnection({
+          iceServers: iceServersRef.current,
+          iceTransportPolicy: "all",
+        });
         peerConnectionRef.current = pc;
 
         pc.ontrack = (event) => {
@@ -205,13 +226,17 @@ export default function LiveView() {
         };
 
         pc.oniceconnectionstatechange = () => {
+          console.log(`[WebRTC Viewer] ICE state: ${pc.iceConnectionState}`);
           if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
-            if (videoState !== "connected") setVideoState("connecting");
+            setVideoState("connected");
           }
         };
 
         pc.onconnectionstatechange = () => {
-          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+          console.log(`[WebRTC Viewer] Connection state: ${pc.connectionState}`);
+          if (pc.connectionState === "connected") {
+            setVideoState("connected");
+          } else if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
             if (videoRef.current) videoRef.current.srcObject = null;
             setVideoState("failed");
           }
@@ -222,7 +247,7 @@ export default function LiveView() {
         await pc.setLocalDescription(answer);
         sendWsMessage({ type: "webrtc_answer", answer, targetId: fromId });
       } catch (err) {
-        console.error("WebRTC answer error:", err);
+        console.error("[WebRTC Viewer] Answer error:", err);
         setVideoState("failed");
       }
     })();

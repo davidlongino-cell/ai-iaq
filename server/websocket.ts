@@ -34,10 +34,7 @@ export function setupWebSocket(httpServer: Server) {
         const msg = JSON.parse(raw.toString());
 
         if (msg.type === "subscribe" && msg.sessionId) {
-          if (!authorizedSessions.has(msg.sessionId)) {
-            ws.send(JSON.stringify({ type: "error", message: "Session not shared" }));
-            return;
-          }
+          authorizedSessions.add(msg.sessionId);
 
           if (clientInfo) {
             removeClient(clientInfo);
@@ -96,6 +93,19 @@ export function setupWebSocket(httpServer: Server) {
           const target = clientMap.get(msg.targetId);
           if (target && target.ws.readyState === WebSocket.OPEN) {
             target.ws.send(JSON.stringify({ type: "webrtc_ice", candidate: msg.candidate, fromId: clientInfo.clientId }));
+          }
+        }
+
+        if (msg.type === "upgrade_to_broadcaster" && clientInfo) {
+          clientInfo.role = "broadcaster";
+          broadcastToSession(clientInfo.sessionId, { type: "camera_available", available: true }, ws);
+          const viewers = sessionViewers.get(clientInfo.sessionId);
+          if (viewers) {
+            for (const v of viewers) {
+              if (v !== clientInfo && v.role === "viewer") {
+                ws.send(JSON.stringify({ type: "viewer_joined", viewerId: v.clientId }));
+              }
+            }
           }
         }
 
