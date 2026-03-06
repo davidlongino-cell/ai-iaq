@@ -75,6 +75,10 @@
                                 <string>com.testo.tjf</string>
                                 <string>public.json</string>
                                 <string>public.comma-separated-values-text</string>
+                                <string>public.plain-text</string>
+                                <string>public.text</string>
+                                <string>public.data</string>
+                                <string>public.content</string>
                         </array>
                         <key>CFBundleTypeExtensions</key>
                         <array>
