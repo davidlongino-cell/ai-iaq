@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   ArrowLeft,
-  Printer,
+  Download,
   FileText,
   Thermometer,
   Gauge,
@@ -19,6 +19,7 @@ import {
   XCircle,
   Camera,
 } from "lucide-react";
+import { useState } from "react";
 import type { Report, TestSession } from "@shared/schema";
 
 interface SessionImage {
@@ -48,7 +49,29 @@ export default function ReportDetail() {
     enabled: !!report?.sessionId,
   });
 
-  const handlePrint = () => window.print();
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!report) return;
+    setDownloading(true);
+    try {
+      const response = await fetch(`/api/reports/${report.id}/pdf`);
+      if (!response.ok) throw new Error("Failed to generate PDF");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("PDF download failed:", e);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -100,9 +123,9 @@ export default function ReportDetail() {
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={report.overallStatus as any} />
-            <Button variant="outline" onClick={handlePrint} data-testid="button-print">
-              <Printer className="w-4 h-4 mr-2" />
-              Print Report
+            <Button variant="outline" onClick={handleDownloadPdf} disabled={downloading} data-testid="button-download-pdf">
+              <Download className="w-4 h-4 mr-2" />
+              {downloading ? "Generating..." : "Download PDF"}
             </Button>
           </div>
         </div>

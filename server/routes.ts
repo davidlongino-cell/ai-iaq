@@ -465,6 +465,317 @@ export async function registerRoutes(
     res.status(201).json(report);
   });
 
+  app.get("/api/reports/:id/pdf", async (req, res) => {
+    const report = await storage.getReport(req.params.id);
+    if (!report) return res.status(404).json({ message: "Report not found" });
+
+    const session = await storage.getSession(report.sessionId);
+    const rs = (report.readingsSummary as any) || {};
+    const pc = (report.performanceCalcs as any) || {};
+    const diagnosticData = (report.diagnosticData as any[]) || [];
+    const recommendations = (report.recommendations as string[]) || [];
+
+    const { jsPDF } = await import("jspdf");
+    const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter" });
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const marginL = 40;
+    const marginR = 40;
+    const contentW = pw - marginL - marginR;
+    let y = 40;
+
+    const checkPage = (needed: number) => {
+      if (y + needed > ph - 50) {
+        doc.addPage();
+        y = 40;
+      }
+    };
+
+    const fmt = (v: any) => v != null && v !== "" ? String(v) : "--";
+
+    const drawSectionHeader = (title: string) => {
+      checkPage(30);
+      doc.setFillColor(30, 64, 120);
+      doc.rect(marginL, y, contentW, 20, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(255, 255, 255);
+      doc.text(title, marginL + 8, y + 14);
+      y += 26;
+      doc.setTextColor(0, 0, 0);
+    };
+
+    const drawDataRow = (label: string, value: string, indent = 0) => {
+      checkPage(14);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(80, 80, 80);
+      doc.text(label, marginL + 8 + indent, y);
+      doc.setTextColor(0, 0, 0);
+      doc.setFont("helvetica", "bold");
+      doc.text(value, marginL + contentW - 8, y, { align: "right" });
+      y += 13;
+    };
+
+    const drawSubHeader = (title: string) => {
+      checkPage(18);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(100, 100, 100);
+      doc.text(title.toUpperCase(), marginL + 8, y);
+      y += 12;
+      doc.setTextColor(0, 0, 0);
+    };
+
+    const drawSeparator = () => {
+      checkPage(8);
+      doc.setDrawColor(200, 200, 200);
+      doc.setLineWidth(0.5);
+      doc.line(marginL + 8, y, marginL + contentW - 8, y);
+      y += 6;
+    };
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(30, 64, 120);
+    doc.text("HVAC Pro Diagnostic Report", marginL, y + 5);
+    y += 10;
+    doc.setFontSize(9);
+    doc.setTextColor(100, 100, 100);
+    doc.setFont("helvetica", "normal");
+    doc.text(report.title, marginL, y + 10);
+    y += 14;
+    doc.text(new Date(report.createdAt).toLocaleString(), marginL, y + 4);
+    y += 16;
+
+    doc.setDrawColor(30, 64, 120);
+    doc.setLineWidth(2);
+    doc.line(marginL, y, marginL + contentW, y);
+    y += 12;
+
+    if (session) {
+      const infoItems: [string, string][] = [];
+      if (session.customerName) infoItems.push(["Customer", session.customerName]);
+      if (session.customerAddress) infoItems.push(["Address", session.customerAddress]);
+      if (session.technicianName) infoItems.push(["Technician", session.technicianName]);
+      if (session.equipmentInfo) infoItems.push(["Equipment", session.equipmentInfo]);
+      if (infoItems.length > 0) {
+        for (const [lbl, val] of infoItems) {
+          drawDataRow(lbl + ":", val);
+        }
+        y += 4;
+      }
+    }
+
+    const colW = (contentW - 12) / 3;
+    const colStarts = [marginL, marginL + colW + 6, marginL + colW * 2 + 12];
+
+    const drawThreeColumns = (cols: { title: string; rows: [string, string][] }[]) => {
+      const maxRows = Math.max(...cols.map(c => c.rows.length));
+      const headerH = 22;
+      const rowH = 13;
+      const neededH = headerH + maxRows * rowH + 10;
+      checkPage(neededH);
+
+      for (let ci = 0; ci < cols.length; ci++) {
+        const cx = colStarts[ci];
+        doc.setFillColor(30, 64, 120);
+        doc.rect(cx, y, colW, 18, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text(cols[ci].title, cx + 6, y + 12);
+      }
+      doc.setTextColor(0, 0, 0);
+      let ry = y + headerH;
+
+      for (let ri = 0; ri < maxRows; ri++) {
+        if (ri % 2 === 0) {
+          for (let ci = 0; ci < cols.length; ci++) {
+            doc.setFillColor(245, 247, 250);
+            doc.rect(colStarts[ci], ry - 9, colW, rowH, "F");
+          }
+        }
+        for (let ci = 0; ci < cols.length; ci++) {
+          const col = cols[ci];
+          if (ri < col.rows.length) {
+            const [lbl, val] = col.rows[ri];
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7.5);
+            doc.setTextColor(80, 80, 80);
+            doc.text(lbl, colStarts[ci] + 4, ry);
+            doc.setTextColor(0, 0, 0);
+            doc.setFont("helvetica", "bold");
+            doc.text(val, colStarts[ci] + colW - 4, ry, { align: "right" });
+          }
+        }
+        ry += rowH;
+      }
+      y = ry + 6;
+    };
+
+    drawThreeColumns([
+      {
+        title: "Outdoor Measurements",
+        rows: [
+          ["Low Pressure (PSIG/°F)", rs.lowPressure != null ? `${fmt(rs.lowPressure)} / ${fmt(rs.lowSatTemp)}` : "--"],
+          ["High Pressure (PSIG/°F)", rs.highPressure != null ? `${fmt(rs.highPressure)} / ${fmt(rs.highSatTemp)}` : "--"],
+          ["Suction Line Temp (°F)", fmt(rs.suctionLineTemp)],
+          ["Liquid Line Temp (°F)", fmt(rs.liquidLineTemp)],
+          ["Discharge Line Temp (°F)", fmt(rs.dischargeLineTemp)],
+          ["Outdoor Air Temp (°F)", fmt(rs.outdoorAirTemp)],
+          ["Superheat Target (°F)", fmt(rs.superheatTarget)],
+          ["Superheat (°F)", fmt(rs.superheat)],
+          ["Subcooling Target (°F)", fmt(rs.subcoolingTarget)],
+          ["Subcooling (°F)", fmt(rs.subcooling)],
+          ["Compression Ratio", fmt(rs.compressionRatio)],
+          ["Condenser Voltage", fmt(rs.condenserVoltage)],
+          ["Condenser Amperage", fmt(rs.condenserAmperage)],
+          ["Condenser Power Factor", fmt(rs.condenserPowerFactor)],
+          ["Condenser Power (W)", fmt(rs.condenserPower)],
+        ],
+      },
+      {
+        title: "Indoor Measurements",
+        rows: [
+          ["Return Temp (°F)", fmt(rs.returnTemp)],
+          ["Return %RH", fmt(rs.returnRh)],
+          ["Return Wet Bulb (°F)", fmt(rs.returnWetBulb)],
+          ["Supply Temp (°F)", fmt(rs.supplyTemp)],
+          ["Supply %RH", fmt(rs.supplyRh)],
+          ["Supply Wet Bulb (°F)", fmt(rs.supplyWetBulb)],
+          ["Airflow, Estimated (SCFM)", rs.airflowEstimated ? rs.airflowEstimated.toLocaleString() : "--"],
+          ["Total Ext. Static Pres (inH2O)", fmt(rs.totalExternalStaticPressure)],
+          ["AHU Voltage", fmt(rs.ahuVoltage)],
+          ["AHU Amperage", fmt(rs.ahuAmperage)],
+          ["AHU Power Factor", fmt(rs.ahuPowerFactor)],
+          ["AHU Power (W)", fmt(rs.ahuPower)],
+        ],
+      },
+      {
+        title: "System Profile & Weather Data",
+        rows: [
+          ...(session ? [
+            ["System Type", session.systemType] as [string, string],
+            ["Nominal Tonnage", fmt(session.nominalTonnage)] as [string, string],
+            ["Refrigerant", session.refrigerantType] as [string, string],
+            ["Nom. Airflow (SCFM/Ton)", fmt(session.nominalAirflow ?? 400)] as [string, string],
+            ["SEER", fmt(session.seerRating)] as [string, string],
+            ["Metering Device", fmt(session.meteringDevice)] as [string, string],
+          ] : []),
+          ["Atmospheric Pressure (PSIA)", fmt(rs.atmosphericPressure)],
+          ["Elevation (ft)", fmt(rs.elevation)],
+          ["Temperature (°F)", fmt(rs.weatherTemp)],
+          ["Humidity (%)", fmt(rs.weatherHumidity)],
+          ["Dew Point (°F)", fmt(rs.dewPoint)],
+        ],
+      },
+    ]);
+
+    drawThreeColumns([
+      {
+        title: "Capacity Calculations",
+        rows: [
+          ["Nominal", pc.nominalCapacityTons ? `${pc.nominalCapacityTons} Tons / ${pc.nominalCapacityBtu?.toLocaleString()} Btu/h` : "--"],
+          ["Normalized", pc.normalizedCapacityTons ? `${pc.normalizedCapacityTons} Tons / ${pc.normalizedCapacityBtu?.toLocaleString()} Btu/h` : "--"],
+          ["Sensible", pc.sensibleCapacity ? `${pc.sensibleCapacity.toLocaleString()} Btu/h` : "--"],
+          ["Sensible Heat Ratio", fmt(pc.sensibleHeatRatio)],
+        ],
+      },
+      {
+        title: "Air-side Performance",
+        rows: [
+          ["Temp Split Target", pc.tempSplitTarget ? `${pc.tempSplitTarget}°F` : "--"],
+          ["Temp Split", pc.tempSplitActual ? `${pc.tempSplitActual}°F` : "--"],
+          ["Dehumidification", fmt(pc.dehumidification)],
+        ],
+      },
+      {
+        title: "System Efficiency",
+        rows: [
+          ["Fan Efficacy", fmt(pc.fanEfficacy)],
+          ["Total Power", pc.totalPower ? `${pc.totalPower} W` : "--"],
+          ["EER", fmt(pc.eer)],
+          ["~SEER", fmt(pc.approxSeer)],
+          ["Fltr. Face Velocity", pc.filterFaceVelocity ? `${pc.filterFaceVelocity} FPM` : "--"],
+        ],
+      },
+    ]);
+
+    if (diagnosticData.length > 0) {
+      drawSectionHeader("Diagnostic Results");
+
+      const catOrder = ["Refrigerant Charge", "Compressor", "Air Distribution", "Electrical System", "Environment"];
+      const grouped: Record<string, any[]> = {};
+      for (const d of diagnosticData) {
+        if (!grouped[d.category]) grouped[d.category] = [];
+        grouped[d.category].push(d);
+      }
+
+      for (const cat of catOrder) {
+        const items = grouped[cat];
+        if (!items || items.length === 0) continue;
+        drawSubHeader(cat);
+        for (const d of items) {
+          checkPage(14);
+          const statusIcon = d.status === "pass" ? "✓" : d.status === "warning" ? "⚠" : "✗";
+          const statusColor: [number, number, number] = d.status === "pass" ? [34, 139, 34] : d.status === "warning" ? [200, 150, 0] : [200, 0, 0];
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(8.5);
+          doc.setTextColor(...statusColor);
+          doc.text(statusIcon, marginL + 8, y);
+          doc.setTextColor(0, 0, 0);
+          doc.text(d.parameter, marginL + 22, y);
+          const valStr = d.value != null ? `${d.value} ${d.unit || ""}`.trim() : "";
+          doc.setFont("helvetica", "bold");
+          doc.text(valStr, marginL + contentW - 8, y, { align: "right" });
+          y += 13;
+        }
+        y += 4;
+      }
+    }
+
+    if (recommendations.length > 0) {
+      drawSectionHeader("Recommendations");
+      for (const rec of recommendations) {
+        checkPage(20);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        doc.setTextColor(0, 0, 0);
+        const lines = doc.splitTextToSize(`• ${rec}`, contentW - 20);
+        for (const line of lines) {
+          checkPage(12);
+          doc.text(line, marginL + 8, y);
+          y += 12;
+        }
+        y += 2;
+      }
+    }
+
+    checkPage(40);
+    y += 10;
+    doc.setDrawColor(180, 180, 180);
+    doc.setLineWidth(0.5);
+    doc.line(marginL, y, marginL + contentW, y);
+    y += 12;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6);
+    doc.setTextColor(140, 140, 140);
+    const disclaimer = "DISCLAIMER: THIS REPORT WAS PREPARED BY YOUR SERVICE TECHNICIAN WHO IS SOLELY RESPONSIBLE FOR ITS CONTENT. THIS REPORT IS PROVIDED \"AS-IS\" EXCLUDING ALL WARRANTIES EXPRESSED OR IMPLIED INCLUDING WITHOUT LIMITATION THE WARRANTY OF MERCHANTABILITY.";
+    const discLines = doc.splitTextToSize(disclaimer, contentW - 16);
+    for (const dl of discLines) {
+      doc.text(dl, marginL + 8, y);
+      y += 8;
+    }
+
+    const pdfBuffer = doc.output("arraybuffer");
+    const fileName = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.send(Buffer.from(pdfBuffer));
+  });
+
   app.get("/api/sessions/:id/images", async (req, res) => {
     const images = await storage.getImagesBySession(req.params.id);
     const withoutData = images.map(img => ({
