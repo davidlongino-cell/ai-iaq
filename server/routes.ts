@@ -990,7 +990,7 @@ Example response:
               const logoPath = path.join(process.cwd(), "client", "public", "aba-logo.png");
               const logoBuffer = fs.readFileSync(logoPath);
               const logoBase64 = `data:image/png;base64,${logoBuffer.toString("base64")}`;
-              const logoSize = 40;
+              const logoSize = 28;
               const logoCx = marginL + (mapW / 2) - (logoSize / 2);
               const logoCy = y + (mapH / 2) - (logoSize / 2);
               doc.addImage(logoBase64, "PNG", logoCx, logoCy, logoSize, logoSize);
