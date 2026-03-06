@@ -1,21 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams, Link, useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   ArrowLeft,
   Snowflake,
-  Flame,
   Wind,
   Zap,
   Gauge,
   RefreshCw,
   Thermometer,
+  Info,
+  Sun,
+  Home,
+  Cloud,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { getSatTemp } from "@/lib/hvac-diagnostics";
 import { useEffect, useState } from "react";
+import { calculatePerformance } from "@/lib/hvac-diagnostics";
 
 function AnalogGauge({
   value,
@@ -25,7 +29,7 @@ function AnalogGauge({
   unit,
   label,
   color,
-  size = 180,
+  size = 170,
 }: {
   value: number | null | undefined;
   satTemp: number | null | undefined;
@@ -65,12 +69,13 @@ function AnalogGauge({
   const nx = cx + needleLength * Math.cos(needleAngle);
   const ny = cy + needleLength * Math.sin(needleAngle);
 
-  const gradientId = `gauge-gradient-${color}-${label.replace(/\s/g, '')}`;
-  const glowId = `gauge-glow-${color}-${label.replace(/\s/g, '')}`;
+  const uid = `${color}-${label.replace(/\s/g, '')}`;
+  const gradientId = `gg-${uid}`;
+  const glowId = `gw-${uid}`;
 
   const colors = color === "blue"
-    ? { primary: "#3b82f6", secondary: "#1d4ed8", light: "#93c5fd", glow: "#3b82f680" }
-    : { primary: "#ef4444", secondary: "#b91c1c", light: "#fca5a5", glow: "#ef444480" };
+    ? { primary: "#3b82f6", light: "#93c5fd" }
+    : { primary: "#ef4444", light: "#fca5a5" };
 
   const tickCount = 8;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
@@ -82,12 +87,9 @@ function AnalogGauge({
     const labelR = radius + strokeWidth / 2 + (size * 0.1);
     const rad = (angle * Math.PI) / 180;
     return {
-      x1: cx + innerR * Math.cos(rad),
-      y1: cy + innerR * Math.sin(rad),
-      x2: cx + outerR * Math.cos(rad),
-      y2: cy + outerR * Math.sin(rad),
-      lx: cx + labelR * Math.cos(rad),
-      ly: cy + labelR * Math.sin(rad),
+      x1: cx + innerR * Math.cos(rad), y1: cy + innerR * Math.sin(rad),
+      x2: cx + outerR * Math.cos(rad), y2: cy + outerR * Math.sin(rad),
+      lx: cx + labelR * Math.cos(rad), ly: cy + labelR * Math.sin(rad),
       val: Math.round(tickVal),
     };
   });
@@ -102,149 +104,141 @@ function AnalogGauge({
           </linearGradient>
           <filter id={glowId}>
             <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
-
-        <path
-          d={arcPath(startAngle, endAngle, radius)}
-          fill="none"
-          stroke="currentColor"
-          className="text-muted-foreground/15"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-        />
-
+        <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
         {clampedValue != null && (
-          <path
-            d={arcPath(startAngle, valueAngle, radius)}
-            fill="none"
-            stroke={`url(#${gradientId})`}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            filter={`url(#${glowId})`}
-          />
+          <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${glowId})`} />
         )}
-
         {ticks.map((t, i) => (
           <g key={i}>
-            <line
-              x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2}
-              stroke="currentColor"
-              className="text-muted-foreground/40"
-              strokeWidth={1}
-            />
-            <text
-              x={t.lx} y={t.ly}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              className="fill-muted-foreground"
-              fontSize={size * 0.055}
-            >
-              {t.val}
-            </text>
+            <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/40" strokeWidth={1} />
+            <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>{t.val}</text>
           </g>
         ))}
-
         {clampedValue != null && (
           <>
-            <line
-              x1={cx} y1={cy} x2={nx} y2={ny}
-              stroke={colors.primary}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              filter={`url(#${glowId})`}
-            />
+            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
             <circle cx={cx} cy={cy} r={size * 0.035} fill={colors.primary} />
           </>
         )}
-
         <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
-
-        <text
-          x={cx}
-          y={cy - size * 0.06}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          className="fill-foreground font-bold"
-          fontSize={size * 0.16}
-        >
+        <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.16}>
           {satTemp != null ? satTemp.toFixed(1) : "--"}
         </text>
-        <text
-          x={cx}
-          y={cy + size * 0.06}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          className="fill-muted-foreground"
-          fontSize={size * 0.065}
-        >
-          °F
-        </text>
-
-        <text
-          x={cx}
-          y={size - size * 0.06}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          className="fill-foreground font-semibold"
-          fontSize={size * 0.08}
-        >
+        <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
+        <text x={cx} y={size - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-semibold" fontSize={size * 0.08}>
           {value != null ? value.toFixed(0) : "--"}
         </text>
-        <text
-          x={cx}
-          y={size - size * 0.01}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          className="fill-muted-foreground font-medium"
-          fontSize={size * 0.065}
-        >
-          {unit}
-        </text>
+        <text x={cx} y={size - size * 0.01} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-medium" fontSize={size * 0.065}>{unit}</text>
       </svg>
     </div>
   );
 }
 
-function MiniReadout({
-  icon: Icon,
-  label,
+function MiniGauge({
   value,
+  min,
+  max,
   unit,
+  label,
   status,
+  size = 80,
 }: {
-  icon: any;
-  label: string;
   value: number | null | undefined;
+  min: number;
+  max: number;
   unit: string;
+  label: string;
   status?: "pass" | "warning" | "fail" | "info";
+  size?: number;
 }) {
-  const statusColors = {
-    pass: "text-emerald-600 dark:text-emerald-400",
-    warning: "text-amber-600 dark:text-amber-400",
-    fail: "text-red-600 dark:text-red-400",
-    info: "text-foreground",
+  const cx = size / 2;
+  const cy = size / 2 + 4;
+  const radius = size * 0.35;
+  const sw = size * 0.07;
+  const startAngle = 150;
+  const endAngle = 390;
+  const totalAngle = endAngle - startAngle;
+
+  const clampedValue = value != null ? Math.max(min, Math.min(max, value)) : null;
+  const valueAngle = clampedValue != null
+    ? startAngle + ((clampedValue - min) / (max - min)) * totalAngle
+    : null;
+
+  const arcPath = (start: number, end: number, r: number) => {
+    const s = (start * Math.PI) / 180;
+    const e = (end * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(s);
+    const y1 = cy + r * Math.sin(s);
+    const x2 = cx + r * Math.cos(e);
+    const y2 = cy + r * Math.sin(e);
+    const largeArc = end - start > 180 ? 1 : 0;
+    return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`;
   };
 
+  const greenStart = startAngle + totalAngle * 0.25;
+  const greenEnd = startAngle + totalAngle * 0.65;
+
+  const statusColor = status === "pass" ? "#22c55e" : status === "warning" ? "#f59e0b" : status === "fail" ? "#ef4444" : "#94a3b8";
+
   return (
-    <div className="flex flex-col items-center gap-0.5 min-w-[70px]" data-testid={`readout-${label.toLowerCase().replace(/\s+/g, '-')}`}>
-      <Icon className="w-4 h-4 text-muted-foreground" />
-      <span className={`text-lg font-bold tabular-nums ${statusColors[status || "info"]}`}>
+    <div className="flex flex-col items-center gap-0" data-testid={`mini-gauge-${label.toLowerCase().replace(/\s+/g, '-')}`}>
+      <svg width={size} height={size * 0.7} viewBox={`0 0 ${size} ${size * 0.7}`}>
+        <path d={arcPath(startAngle, greenStart, radius)} fill="none" stroke="#f59e0b" strokeWidth={sw} strokeLinecap="round" opacity={0.4} />
+        <path d={arcPath(greenStart, greenEnd, radius)} fill="none" stroke="#22c55e" strokeWidth={sw} strokeLinecap="round" opacity={0.4} />
+        <path d={arcPath(greenEnd, endAngle, radius)} fill="none" stroke="#ef4444" strokeWidth={sw} strokeLinecap="round" opacity={0.4} />
+        {valueAngle != null && (
+          <>
+            <line
+              x1={cx} y1={cy}
+              x2={cx + radius * 0.75 * Math.cos((valueAngle * Math.PI) / 180)}
+              y2={cy + radius * 0.75 * Math.sin((valueAngle * Math.PI) / 180)}
+              stroke={statusColor} strokeWidth={2} strokeLinecap="round"
+            />
+            <circle cx={cx} cy={cy} r={3} fill={statusColor} />
+          </>
+        )}
+        <text x={size * 0.12} y={size * 0.12} textAnchor="start" className="fill-muted-foreground" fontSize={size * 0.11}>{unit}</text>
+      </svg>
+      <span className={`text-base font-bold tabular-nums -mt-1 ${
+        status === "pass" ? "text-emerald-600 dark:text-emerald-400" :
+        status === "warning" ? "text-amber-600 dark:text-amber-400" :
+        status === "fail" ? "text-red-600 dark:text-red-400" : "text-foreground"
+      }`}>
         {value != null ? value.toFixed(1) : "--"}
       </span>
-      <span className="text-[9px] text-muted-foreground uppercase tracking-wider">{unit}</span>
-      <span className="text-[9px] text-muted-foreground text-center leading-tight">{label}</span>
+      <span className="text-[9px] text-muted-foreground uppercase tracking-wider text-center leading-tight font-medium">{label}</span>
     </div>
   );
 }
 
+function DataRow({ label, value, unit, highlight }: { label: string; value: any; unit?: string; highlight?: boolean }) {
+  return (
+    <div className="flex justify-between gap-2 py-1">
+      <span className="text-muted-foreground text-sm">{label}</span>
+      <span className={`text-sm tabular-nums ${highlight ? "font-bold" : "font-semibold"}`}>
+        {value ?? "--"}{unit ? ` ${unit}` : ""}
+      </span>
+    </div>
+  );
+}
+
+type TabId = "info" | "outdoor" | "indoor" | "electrical" | "environment";
+
+const tabIcons: { id: TabId; icon: any; label: string }[] = [
+  { id: "info", icon: Info, label: "System" },
+  { id: "outdoor", icon: Sun, label: "Outdoor" },
+  { id: "indoor", icon: Home, label: "Indoor" },
+  { id: "electrical", icon: Zap, label: "Electrical" },
+  { id: "environment", icon: Cloud, label: "Weather" },
+];
+
 export default function Gauges() {
   const [, navigate] = useLocation();
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<TabId>("info");
 
   const { data: sessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -267,31 +261,184 @@ export default function Gauges() {
   const session = sessions?.find(s => s.id === selectedSessionId);
   const latestReading = readings && readings.length > 0 ? readings[readings.length - 1] : null;
 
-  const superheatStatus = latestReading?.superheat != null
-    ? latestReading.superheat < 5 || latestReading.superheat > 20 ? "fail"
-    : latestReading.superheat < 8 || latestReading.superheat > 15 ? "warning"
-    : "pass"
-    : "info";
-
-  const subcoolingStatus = latestReading?.subcooling != null
-    ? latestReading.subcooling < 3 || latestReading.subcooling > 18 ? "fail"
-    : latestReading.subcooling < 5 || latestReading.subcooling > 14 ? "warning"
-    : "pass"
-    : "info";
-
-  const tempSplit = latestReading?.returnTemp != null && latestReading?.supplyTemp != null
-    ? latestReading.returnTemp - latestReading.supplyTemp
+  const performance = latestReading && session
+    ? calculatePerformance(latestReading, session.nominalTonnage, session.nominalAirflow)
     : null;
 
-  const tempSplitStatus = tempSplit != null
-    ? tempSplit < 14 || tempSplit > 22 ? "fail"
-    : tempSplit < 16 || tempSplit > 20 ? "warning"
-    : "pass"
-    : "info";
+  const getStatus = (val: number | null | undefined, low: number, high: number, warnLow: number, warnHigh: number): "pass" | "warning" | "fail" | "info" => {
+    if (val == null) return "info";
+    if (val < low || val > high) return "fail";
+    if (val < warnLow || val > warnHigh) return "warning";
+    return "pass";
+  };
+
+  const superheatStatus = getStatus(latestReading?.superheat, 3, 25, 5, 15);
+  const subcoolingStatus = getStatus(latestReading?.subcooling, 2, 20, 5, 14);
+  const tempSplit = latestReading?.returnTemp != null && latestReading?.supplyTemp != null
+    ? latestReading.returnTemp - latestReading.supplyTemp : null;
+  const tempSplitStatus = getStatus(tempSplit, 12, 24, 16, 20);
+
+  const lowSatTemp = latestReading?.lowPressure != null && session ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null;
+  const highSatTemp = latestReading?.highPressure != null && session ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null;
+
+  const renderTabContent = () => {
+    if (!latestReading && activeTab !== "info") {
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-8">
+            <Thermometer className="w-8 h-8 text-muted-foreground/30 mb-2" />
+            <p className="text-sm text-muted-foreground">No readings yet</p>
+          </CardContent>
+        </Card>
+      );
+    }
+
+    switch (activeTab) {
+      case "info":
+        return (
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">System Configuration</p>
+              <DataRow label="System Type" value={session?.systemType} />
+              <DataRow label="Refrigerant" value={session?.refrigerantType} />
+              <DataRow label="Nominal Tonnage" value={session?.nominalTonnage} unit="Ton" />
+              <DataRow label="Airflow per Ton" value={session?.nominalAirflow || 400} unit="SCFM/Ton" />
+              <DataRow label="SEER Rating" value={session?.seerRating || "--"} />
+              <DataRow label="Metering Device" value={session?.meteringDevice || "--"} />
+              <div className="border-t pt-3 mt-3">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Job Info</p>
+                <DataRow label="Customer" value={session?.customerName} />
+                <DataRow label="Address" value={session?.customerAddress} />
+                <DataRow label="Technician" value={session?.technicianName} />
+              </div>
+              {session?.equipmentInfo && (
+                <div className="border-t pt-3 mt-3">
+                  <DataRow label="Equipment" value={session.equipmentInfo} />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        );
+
+      case "outdoor":
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-1 px-2">
+              <MiniGauge value={latestReading?.suctionLineTemp} min={20} max={80} unit="°F" label="Suction Line" status={getStatus(latestReading?.suctionLineTemp, 20, 70, 35, 65)} />
+              <MiniGauge value={latestReading?.superheat} min={0} max={30} unit="°F" label="Superheat" status={superheatStatus} />
+              <MiniGauge value={latestReading?.subcooling} min={0} max={25} unit="°F" label="Subcooling" status={subcoolingStatus} />
+              <MiniGauge value={latestReading?.liquidLineTemp} min={60} max={120} unit="°F" label="Liquid Line" status={getStatus(latestReading?.liquidLineTemp, 60, 110, 70, 100)} />
+            </div>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Outdoor Measurements</p>
+                <DataRow label="Low Pressure" value={latestReading?.lowPressure?.toFixed(0)} unit="PSIG" />
+                <DataRow label="Low Sat Temp" value={lowSatTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Suction Line Temp" value={latestReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Superheat" value={latestReading?.superheat?.toFixed(1)} unit="°F" highlight />
+                <div className="border-t my-2" />
+                <DataRow label="High Pressure" value={latestReading?.highPressure?.toFixed(0)} unit="PSIG" />
+                <DataRow label="High Sat Temp" value={highSatTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Liquid Line Temp" value={latestReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Subcooling" value={latestReading?.subcooling?.toFixed(1)} unit="°F" highlight />
+                <div className="border-t my-2" />
+                <DataRow label="Discharge Line Temp" value={latestReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Compression Ratio" value={latestReading?.compressionRatio?.toFixed(2)} unit=":1" />
+                <DataRow label="Outdoor Air Temp" value={latestReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
+              </CardContent>
+            </Card>
+          </>
+        );
+
+      case "indoor":
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-1 px-2">
+              <MiniGauge value={latestReading?.returnTemp} min={60} max={90} unit="°F" label="Return" status="info" />
+              <MiniGauge value={latestReading?.supplyTemp} min={40} max={80} unit="°F" label="Supply" status="info" />
+              <MiniGauge value={tempSplit} min={0} max={30} unit="°F" label="Temp Split" status={tempSplitStatus} />
+              <MiniGauge value={latestReading?.returnRh} min={0} max={100} unit="%" label="Return RH" status="info" />
+            </div>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Indoor Measurements</p>
+                <DataRow label="Return Air Temp" value={latestReading?.returnTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Return RH" value={latestReading?.returnRh?.toFixed(1)} unit="%" />
+                <DataRow label="Return Wet Bulb" value={latestReading?.returnWetBulb?.toFixed(1)} unit="°F" />
+                <div className="border-t my-2" />
+                <DataRow label="Supply Air Temp" value={latestReading?.supplyTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Supply RH" value={latestReading?.supplyRh?.toFixed(1)} unit="%" />
+                <DataRow label="Supply Wet Bulb" value={latestReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
+                <div className="border-t my-2" />
+                <DataRow label="Temperature Split" value={tempSplit?.toFixed(1)} unit="°F" highlight />
+                <DataRow label="Airflow Estimated" value={latestReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
+                <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
+              </CardContent>
+            </Card>
+          </>
+        );
+
+      case "electrical":
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-1 px-2">
+              <MiniGauge value={performance?.totalPower} min={0} max={5000} unit="W" label="Total" status="info" />
+              <MiniGauge value={performance?.eer} min={0} max={20} unit="" label="EER" status={getStatus(performance?.eer, 5, 25, 8, 20)} />
+              <MiniGauge value={performance?.approxSeer} min={0} max={25} unit="" label="~SEER" status="info" />
+              <MiniGauge value={performance?.tempSplitActual} min={0} max={30} unit="°F" label="Split" status={tempSplitStatus} />
+            </div>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Condensing Unit</p>
+                <DataRow label="Voltage" value={latestReading?.condenserVoltage?.toFixed(0)} unit="V" />
+                <DataRow label="Amperage" value={latestReading?.condenserAmperage?.toFixed(1)} unit="A" />
+                <DataRow label="Power Factor" value={latestReading?.condenserPowerFactor?.toFixed(2)} />
+                <DataRow label="Power" value={latestReading?.condenserPower?.toFixed(0)} unit="W" />
+                <div className="border-t my-2" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Air Handler</p>
+                <DataRow label="Voltage" value={latestReading?.ahuVoltage?.toFixed(0)} unit="V" />
+                <DataRow label="Amperage" value={latestReading?.ahuAmperage?.toFixed(1)} unit="A" />
+                <DataRow label="Power Factor" value={latestReading?.ahuPowerFactor?.toFixed(2)} />
+                <DataRow label="Power" value={latestReading?.ahuPower?.toFixed(0)} unit="W" />
+                <div className="border-t my-2" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Performance</p>
+                <DataRow label="Total Power" value={performance?.totalPower?.toFixed(0)} unit="W" highlight />
+                <DataRow label="EER" value={performance?.eer?.toFixed(1)} highlight />
+                <DataRow label="~SEER" value={performance?.approxSeer?.toFixed(1)} />
+                <DataRow label="Capacity" value={performance?.nominalCapacityBtu?.toLocaleString()} unit="Btu/h" />
+              </CardContent>
+            </Card>
+          </>
+        );
+
+      case "environment":
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-1 px-2">
+              <MiniGauge value={latestReading?.weatherTemp} min={0} max={120} unit="°F" label="Temp" status="info" />
+              <MiniGauge value={latestReading?.weatherHumidity} min={0} max={100} unit="%" label="Humidity" status="info" />
+              <MiniGauge value={latestReading?.dewPoint} min={30} max={80} unit="°F" label="Dew Point" status="info" />
+              <MiniGauge value={latestReading?.atmosphericPressure} min={13} max={15.5} unit="psi" label="Atm Press" status="info" />
+            </div>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Weather & Environment</p>
+                <DataRow label="Temperature" value={latestReading?.weatherTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Humidity" value={latestReading?.weatherHumidity?.toFixed(0)} unit="%" />
+                <DataRow label="Dew Point" value={latestReading?.dewPoint?.toFixed(1)} unit="°F" />
+                <div className="border-t my-2" />
+                <DataRow label="Atmospheric Pressure" value={latestReading?.atmosphericPressure?.toFixed(2)} unit="PSIA" />
+                <DataRow label="Elevation" value={latestReading?.elevation?.toFixed(0)} unit="ft" />
+              </CardContent>
+            </Card>
+          </>
+        );
+    }
+  };
 
   return (
     <div className="h-full overflow-auto bg-background">
-      <div className="p-4 max-w-lg mx-auto space-y-4">
+      <div className="p-4 max-w-lg mx-auto space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Link href="/">
@@ -301,13 +448,7 @@ export default function Gauges() {
             </Link>
             <h1 className="text-lg font-bold tracking-tight" data-testid="text-gauges-title">Gauges</h1>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => refetch()}
-            disabled={isRefetching}
-            data-testid="button-refresh-gauges"
-          >
+          <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={isRefetching} data-testid="button-refresh-gauges">
             <RefreshCw className={`w-4 h-4 ${isRefetching ? "animate-spin" : ""}`} />
           </Button>
         </div>
@@ -318,143 +459,56 @@ export default function Gauges() {
           </SelectTrigger>
           <SelectContent>
             {activeSessions.map((s) => (
-              <SelectItem key={s.id} value={s.id}>
-                {s.name} ({s.systemType})
-              </SelectItem>
+              <SelectItem key={s.id} value={s.id}>{s.name} ({s.systemType})</SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         {session && (
           <>
-            <div className="flex items-center justify-center gap-1 text-sm">
+            <div className="flex items-center justify-center gap-1.5 text-sm">
               <Snowflake className="w-4 h-4 text-blue-500" />
               <span className="font-bold">{session.refrigerantType}</span>
+              {session.status === "active" && (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  ACTIVE
+                </span>
+              )}
             </div>
 
             <div className="flex justify-center gap-2">
               <AnalogGauge
                 value={latestReading?.lowPressure}
-                satTemp={latestReading?.lowPressure != null && session ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null}
-                min={0}
-                max={300}
-                unit="PSIG"
-                label="Low Side"
-                color="blue"
-                size={170}
+                satTemp={lowSatTemp}
+                min={0} max={300} unit="PSIG" label="Low Side" color="blue" size={165}
               />
               <AnalogGauge
                 value={latestReading?.highPressure}
-                satTemp={latestReading?.highPressure != null && session ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null}
-                min={0}
-                max={600}
-                unit="PSIG"
-                label="High Side"
-                color="red"
-                size={170}
+                satTemp={highSatTemp}
+                min={0} max={600} unit="PSIG" label="High Side" color="red" size={165}
               />
             </div>
 
-            <div className="flex items-center justify-center gap-6 py-2 border rounded-lg bg-card">
-              <div className="flex flex-col items-center gap-0.5">
-                <Snowflake className="w-4 h-4 text-blue-500" />
-                <span className="text-xs font-bold">{session.refrigerantType}</span>
-              </div>
-              <div className="flex flex-col items-center gap-0.5">
-                <Wind className="w-4 h-4 text-muted-foreground" />
-                <span className="text-xs font-bold">{session.nominalAirflow || 400} <span className="text-[9px] font-normal text-muted-foreground">SCFM/Ton</span></span>
-              </div>
-              <div className="flex flex-col items-center gap-0.5">
-                <Zap className="w-4 h-4 text-muted-foreground" />
-                <span className="text-xs font-bold">{session.seerRating || "--"} <span className="text-[9px] font-normal text-muted-foreground">SEER</span></span>
-              </div>
-              <div className="flex flex-col items-center gap-0.5">
-                <Gauge className="w-4 h-4 text-muted-foreground" />
-                <span className="text-xs font-bold">{session.meteringDevice || "--"}</span>
-              </div>
+            {renderTabContent()}
+
+            <div className="flex items-center justify-center gap-1 py-2">
+              {tabIcons.map(({ id, icon: Icon, label }) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex items-center justify-center w-11 h-11 rounded-full transition-all ${
+                    activeTab === id
+                      ? "bg-foreground text-background shadow-lg scale-110"
+                      : "bg-muted text-muted-foreground hover:bg-muted-foreground/20"
+                  }`}
+                  data-testid={`tab-icon-${id}`}
+                  title={label}
+                >
+                  <Icon className="w-5 h-5" />
+                </button>
+              ))}
             </div>
-
-            <Card>
-              <CardContent className="p-3">
-                <div className="grid grid-cols-4 gap-2">
-                  <MiniReadout
-                    icon={Thermometer}
-                    label="Superheat"
-                    value={latestReading?.superheat}
-                    unit="°F"
-                    status={superheatStatus as any}
-                  />
-                  <MiniReadout
-                    icon={Thermometer}
-                    label="Subcooling"
-                    value={latestReading?.subcooling}
-                    unit="°F"
-                    status={subcoolingStatus as any}
-                  />
-                  <MiniReadout
-                    icon={Thermometer}
-                    label="Temp Split"
-                    value={tempSplit}
-                    unit="°F"
-                    status={tempSplitStatus as any}
-                  />
-                  <MiniReadout
-                    icon={Thermometer}
-                    label="Outdoor"
-                    value={latestReading?.outdoorAirTemp}
-                    unit="°F"
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="p-3">
-                <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Suction Line</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.suctionLineTemp?.toFixed(1) ?? "--"} °F</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Liquid Line</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.liquidLineTemp?.toFixed(1) ?? "--"} °F</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Return Air</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.returnTemp?.toFixed(1) ?? "--"} °F</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Supply Air</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.supplyTemp?.toFixed(1) ?? "--"} °F</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Discharge</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.dischargeLineTemp?.toFixed(1) ?? "--"} °F</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Comp. Ratio</span>
-                    <span className="font-semibold tabular-nums">{latestReading?.compressionRatio?.toFixed(1) ?? "--"} :1</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {latestReading?.condenserVoltage != null && (
-              <Card>
-                <CardContent className="p-3">
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Voltage</span>
-                      <span className="font-semibold tabular-nums">{latestReading.condenserVoltage?.toFixed(0) ?? "--"} V</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Amperage</span>
-                      <span className="font-semibold tabular-nums">{latestReading.condenserAmperage?.toFixed(1) ?? "--"} A</span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
 
             <div className="text-center text-[10px] text-muted-foreground">
               {latestReading ? (
@@ -462,8 +516,8 @@ export default function Gauges() {
               ) : (
                 <span>No readings yet — add one from Testo Smart</span>
               )}
-              <span className="mx-2">•</span>
-              <span>Auto-refresh every 5s</span>
+              <span className="mx-2">·</span>
+              <span>Auto-refresh 5s</span>
             </div>
           </>
         )}
@@ -475,9 +529,7 @@ export default function Gauges() {
               <p className="text-muted-foreground">No active sessions</p>
               <p className="text-sm text-muted-foreground/70 mt-1">Create a test session to view gauges</p>
               <Link href="/sessions">
-                <Button variant="outline" className="mt-4" data-testid="button-go-sessions">
-                  Go to Sessions
-                </Button>
+                <Button variant="outline" className="mt-4" data-testid="button-go-sessions">Go to Sessions</Button>
               </Link>
             </CardContent>
           </Card>
