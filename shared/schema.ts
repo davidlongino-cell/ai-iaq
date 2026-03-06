@@ -156,31 +156,67 @@ export type InsertSessionImage = z.infer<typeof insertSessionImageSchema>;
 export type SessionImage = typeof sessionImages.$inferSelect;
 
 export const SYSTEM_TYPES = [
-  "Split",
-  "Heat Pump",
-  "Package Unit",
-  "Mini Split",
-  "Rooftop Unit",
-  "Chiller",
+  "Air Conditioner - Split System",
+  "Air Conditioner - Package Unit",
+  "Heat Pump - Split System",
+  "Heat Pump - Package Unit",
+  "Heat Pump - Mini Split / Ductless",
+  "Heat Pump - Multi-Zone Mini Split",
+  "Heat Pump - Geothermal / Water Source",
+  "Heat Pump - Dual Fuel",
+  "Furnace - Gas",
+  "Furnace - Electric",
+  "Furnace - Oil",
+  "Rooftop Unit (RTU)",
+  "Chiller - Air Cooled",
+  "Chiller - Water Cooled",
+  "PTAC / PTHP",
+  "Window Unit",
+  "Evaporative Cooler",
 ] as const;
 
 export const REFRIGERANT_TYPES = [
   "R-22",
   "R-32",
+  "R-123",
   "R-134a",
+  "R-290",
   "R-404A",
+  "R-407A",
   "R-407C",
   "R-410A",
+  "R-422D",
+  "R-427A",
+  "R-438A",
   "R-448A",
   "R-449A",
+  "R-452B",
   "R-454B",
   "R-507A",
   "R-513A",
   "R-1234yf",
   "R-1234ze",
+  "R-744 (CO2)",
 ] as const;
 
-export const METERING_DEVICES = ["TXV", "Piston", "EEV", "Capillary Tube"] as const;
+export const METERING_DEVICES = [
+  "TXV (Thermostatic Expansion Valve)",
+  "Piston / Fixed Orifice",
+  "EEV (Electronic Expansion Valve)",
+  "Capillary Tube",
+] as const;
+
+export const NOMINAL_TONNAGES = [
+  1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7.5, 8, 10, 12.5, 15, 20, 25,
+] as const;
+
+export const AIRFLOW_PER_TON = [
+  300, 325, 350, 375, 400, 425, 450, 475, 500,
+] as const;
+
+export const SEER_RATINGS = [
+  "8", "9", "10", "12", "13", "14", "14.3", "15", "15.2", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25",
+] as const;
 
 export const DIAGNOSTIC_STATUSES = ["pass", "warning", "fail", "info"] as const;
 export const SESSION_STATUSES = ["active", "completed", "archived"] as const;

@@ -32,7 +32,7 @@ import {
 import { Link } from "wouter";
 import { Plus, ClipboardList, ArrowRight, Calendar } from "lucide-react";
 import { useState } from "react";
-import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES } from "@shared/schema";
+import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
 import type { TestSession, InsertTestSession } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -168,20 +168,53 @@ export default function Sessions() {
                       )}
                     />
                   </div>
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
                       name="nominalTonnage"
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Nominal Tonnage</FormLabel>
-                          <FormControl>
-                            <Input type="text" inputMode="decimal" placeholder="3.0" {...field} value={field.value ?? ""} onChange={(e) => { const v = e.target.value; if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) field.onChange(v === "" ? undefined : parseFloat(v) || undefined); }} data-testid="input-tonnage" />
-                          </FormControl>
+                          <Select onValueChange={(v) => field.onChange(parseFloat(v))} value={field.value ? String(field.value) : ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-tonnage">
+                                <SelectValue placeholder="Select tonnage" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {NOMINAL_TONNAGES.map((t) => (
+                                <SelectItem key={t} value={String(t)}>{t} Ton</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
+                    <FormField
+                      control={form.control}
+                      name="nominalAirflow"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Airflow / Ton (CFM)</FormLabel>
+                          <Select onValueChange={(v) => field.onChange(parseFloat(v))} value={field.value ? String(field.value) : ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-airflow">
+                                <SelectValue placeholder="400 CFM/ton" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {AIRFLOW_PER_TON.map((a) => (
+                                <SelectItem key={a} value={String(a)}>{a} CFM/ton</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
                       name="meteringDevice"
@@ -210,9 +243,18 @@ export default function Sessions() {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>SEER Rating</FormLabel>
-                          <FormControl>
-                            <Input placeholder="13-16" {...field} value={field.value || ""} data-testid="input-seer" />
-                          </FormControl>
+                          <Select onValueChange={field.onChange} value={field.value || ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-seer">
+                                <SelectValue placeholder="Select SEER" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {SEER_RATINGS.map((s) => (
+                                <SelectItem key={s} value={s}>SEER {s}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                           <FormMessage />
                         </FormItem>
                       )}
