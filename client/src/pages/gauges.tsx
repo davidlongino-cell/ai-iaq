@@ -284,6 +284,7 @@ export default function Gauges() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
+  const [selectedReadingIdx, setSelectedReadingIdx] = useState<number>(-1);
   const [activeTab, setActiveTab] = useState<TabId>("info");
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [liveWeather, setLiveWeather] = useState<{ atmosphericPressure: number; elevation: number; weatherTemp: number; weatherHumidity: number; dewPoint: number } | null>(null);
@@ -492,7 +493,10 @@ export default function Gauges() {
   });
 
   const session = sessions?.find(s => s.id === selectedSessionId);
-  const latestReading = readings && readings.length > 0 ? readings[readings.length - 1] : null;
+  const activeReadingIdx = selectedReadingIdx >= 0 && readings && selectedReadingIdx < readings.length
+    ? selectedReadingIdx
+    : (readings && readings.length > 0 ? readings.length - 1 : -1);
+  const latestReading = readings && activeReadingIdx >= 0 ? readings[activeReadingIdx] : null;
 
   const performance = latestReading && session
     ? calculatePerformance(latestReading, session.nominalTonnage, session.nominalAirflow)
@@ -994,7 +998,7 @@ export default function Gauges() {
           </div>
         </div>
 
-        <Select value={selectedSessionId} onValueChange={setSelectedSessionId}>
+        <Select value={selectedSessionId} onValueChange={(v) => { setSelectedSessionId(v); setSelectedReadingIdx(-1); }}>
           <SelectTrigger className="w-full" data-testid="select-gauge-session">
             <SelectValue placeholder="Select active session..." />
           </SelectTrigger>
@@ -1004,6 +1008,31 @@ export default function Gauges() {
             ))}
           </SelectContent>
         </Select>
+
+        {readings && readings.length > 0 && (
+          <Select
+            value={String(activeReadingIdx)}
+            onValueChange={(v) => setSelectedReadingIdx(parseInt(v))}
+          >
+            <SelectTrigger className="w-full" data-testid="select-reading">
+              <SelectValue placeholder="Select reading..." />
+            </SelectTrigger>
+            <SelectContent>
+              {readings.map((r, idx) => {
+                const dt = new Date(r.timestamp);
+                const label = dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " " + dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                const isLatest = idx === readings.length - 1;
+                return (
+                  <SelectItem key={r.id} value={String(idx)} data-testid={`reading-option-${idx}`}>
+                    {label}{isLatest ? " (Latest)" : ""}
+                    {r.superheat != null ? ` · SH ${r.superheat}` : ""}
+                    {r.subcooling != null ? ` · SC ${r.subcooling}` : ""}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        )}
 
         {cameraOn && (
           <div className="relative rounded-lg overflow-hidden bg-black" data-testid="camera-preview">

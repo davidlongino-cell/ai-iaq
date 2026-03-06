@@ -1588,6 +1588,102 @@ Example response:
       }
     }
 
+    const allReadings = await storage.getReadingsBySession(report.sessionId);
+    if (allReadings.length >= 1) {
+      checkPage(80);
+      y += 6;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(0, 0, 0);
+      doc.text("READING HISTORY", marginL, y);
+      y += 4;
+      doc.setDrawColor(59, 130, 246);
+      doc.setLineWidth(1.5);
+      doc.line(marginL, y, marginL + contentW, y);
+      y += 10;
+
+      doc.setFontSize(6);
+      doc.setTextColor(100, 100, 100);
+      doc.text(`${allReadings.length} ${allReadings.length === 1 ? "reading" : "readings"} recorded for this location${allReadings.length > 1 ? " — showing trends over time" : ""}`, marginL, y);
+      y += 12;
+
+      const hxCols = [
+        { label: "Date & Time", w: 95 },
+        { label: "Low P", w: 40 },
+        { label: "High P", w: 40 },
+        { label: "SH", w: 32 },
+        { label: "SC", w: 32 },
+        { label: "Return", w: 42 },
+        { label: "Supply", w: 42 },
+        { label: "Split", w: 36 },
+        { label: "RH%", w: 32 },
+        { label: "Enthalpy", w: 45 },
+      ];
+
+      doc.setFillColor(31, 41, 55);
+      doc.rect(marginL, y - 8, contentW, 14, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6);
+      doc.setTextColor(255, 255, 255);
+      let hxX = marginL + 4;
+      for (const col of hxCols) {
+        doc.text(col.label, hxX, y);
+        hxX += col.w;
+      }
+      y += 10;
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.5);
+
+      for (let ri = 0; ri < allReadings.length; ri++) {
+        checkPage(16);
+        const r = allReadings[ri];
+        const dt = new Date(r.timestamp);
+        const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+        const hrs = dt.getHours();
+        const ampm = hrs >= 12 ? "PM" : "AM";
+        const h12 = hrs % 12 || 12;
+        const dtLabel = `${months[dt.getMonth()]} ${dt.getDate()}, ${dt.getFullYear()} ${h12}:${String(dt.getMinutes()).padStart(2, "0")} ${ampm}`;
+
+        if (ri % 2 === 0) {
+          doc.setFillColor(245, 247, 250);
+          doc.rect(marginL, y - 8, contentW, 13, "F");
+        }
+
+        const split = (r.returnTemp != null && r.supplyTemp != null) ? (r.returnTemp - r.supplyTemp).toFixed(1) : "--";
+        let enthalpy = "--";
+        if (r.returnTemp != null && r.returnRh != null) {
+          const tC = (r.returnTemp - 32) * 5 / 9;
+          const pSat = 610.78 * Math.exp((17.27 * tC) / (tC + 237.3));
+          const pV = (r.returnRh / 100) * pSat;
+          const W = 0.622 * pV / (101325 - pV);
+          enthalpy = (0.240 * r.returnTemp + W * (1061 + 0.444 * r.returnTemp)).toFixed(1);
+        }
+
+        doc.setTextColor(0, 0, 0);
+        hxX = marginL + 4;
+        const hxVals = [
+          dtLabel,
+          fmt(r.lowPressure),
+          fmt(r.highPressure),
+          fmt(r.superheat),
+          fmt(r.subcooling),
+          fmt(r.returnTemp),
+          fmt(r.supplyTemp),
+          split,
+          fmt(r.returnRh),
+          enthalpy,
+        ];
+        for (let ci = 0; ci < hxCols.length; ci++) {
+          doc.text(hxVals[ci], hxX, y);
+          hxX += hxCols[ci].w;
+        }
+        y += 13;
+      }
+
+      y += 4;
+    }
+
     checkPage(40);
     y += 10;
     doc.setDrawColor(180, 180, 180);

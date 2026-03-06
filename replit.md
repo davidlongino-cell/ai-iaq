@@ -36,6 +36,9 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - **Cross-parameter correlation engine**: Analyzes multiple readings together for root-cause diagnosis (e.g., high superheat + low subcooling = undercharged; airflow restriction cascading into charge symptoms)
 - **Structured recommendations**: Priority-ranked (critical/high/medium/low) with titles, detailed action steps, and root cause explanations
 - **Diagnosis tab on Gauges page**: Real-time diagnostic checks with color-coded pass/warning/fail results and structured recommendations
+- **Reading selector on Gauges page**: Dropdown to pick any reading by date/time label; defaults to latest; allows reviewing historical readings
+- **Reading History (Hx) tracking**: Session detail shows all readings with full date/time; PDF includes a Reading History table with trends (pressures, SH, SC, temps, RH, enthalpy) for customer documentation
+- **Educational descriptions**: Each psychrometric value on the Air Handler tab has a tappable info icon with plain-language explanations for technician training
 
 ## Testo Integration
 Multiple data import methods using official Testo protocols:

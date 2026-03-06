@@ -425,43 +425,56 @@ export default function SessionDetail() {
                   </Card>
                 )}
 
-                {readings && readings.length > 1 && (
+                {readings && readings.length >= 1 && (
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">Reading History ({readings.length} readings)</CardTitle>
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <TrendingUp className="w-4 h-4" />
+                        Reading History ({readings.length} {readings.length === 1 ? "reading" : "readings"})
+                      </CardTitle>
                     </CardHeader>
                     <CardContent className="pb-4">
                       <div className="overflow-x-auto">
                         <table className="w-full text-xs">
                           <thead>
                             <tr className="border-b text-muted-foreground">
-                              <th className="text-left py-2 pr-3">Time</th>
+                              <th className="text-left py-2 pr-3">Date & Time</th>
                               <th className="text-right py-2 px-2">Low P</th>
                               <th className="text-right py-2 px-2">High P</th>
                               <th className="text-right py-2 px-2">SH</th>
                               <th className="text-right py-2 px-2">SC</th>
                               <th className="text-right py-2 px-2">Supply</th>
                               <th className="text-right py-2 px-2">Return</th>
-                              <th className="text-right py-2 pl-2">Split</th>
+                              <th className="text-right py-2 px-2">Split</th>
+                              <th className="text-right py-2 px-2">RH%</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {readings.map((r) => (
-                              <tr key={r.id} className="border-b border-border/50">
-                                <td className="py-2 pr-3">{new Date(r.timestamp).toLocaleTimeString()}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.lowPressure ?? "--"}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.highPressure ?? "--"}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.superheat ?? "--"}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.subcooling ?? "--"}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.supplyTemp ?? "--"}</td>
-                                <td className="text-right py-2 px-2 tabular-nums">{r.returnTemp ?? "--"}</td>
-                                <td className="text-right py-2 pl-2 tabular-nums">
-                                  {r.returnTemp != null && r.supplyTemp != null
-                                    ? (r.returnTemp - r.supplyTemp).toFixed(1)
-                                    : "--"}
-                                </td>
-                              </tr>
-                            ))}
+                            {readings.map((r, idx) => {
+                              const dt = new Date(r.timestamp);
+                              const dateLabel = dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+                              const timeLabel = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                              return (
+                                <tr key={r.id} className="border-b border-border/50" data-testid={`reading-row-${idx}`}>
+                                  <td className="py-2 pr-3 whitespace-nowrap">
+                                    <div className="font-medium">{dateLabel}</div>
+                                    <div className="text-muted-foreground">{timeLabel}</div>
+                                  </td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.lowPressure ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.highPressure ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.superheat ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.subcooling ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.supplyTemp ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.returnTemp ?? "--"}</td>
+                                  <td className="text-right py-2 px-2 tabular-nums">
+                                    {r.returnTemp != null && r.supplyTemp != null
+                                      ? (r.returnTemp - r.supplyTemp).toFixed(1)
+                                      : "--"}
+                                  </td>
+                                  <td className="text-right py-2 px-2 tabular-nums">{r.returnRh ?? "--"}</td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
