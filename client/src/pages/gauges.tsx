@@ -30,6 +30,8 @@ import {
   CheckCircle2,
   XCircle,
   Info,
+  Mic,
+  MicOff,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
@@ -292,6 +294,7 @@ export default function Gauges() {
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
   const [scannerOpen, setScannerOpen] = useState<"outdoor" | "indoor" | null>(null);
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -390,7 +393,7 @@ export default function Gauges() {
       }
       const stream = await devices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
+        audio: true,
       });
       streamRef.current = stream;
       setCameraOn(true);
@@ -400,29 +403,39 @@ export default function Gauges() {
     }
   }, [toast, selectedSessionId, getMediaDevices]);
 
+  useEffect(() => {
+    streamRef.current?.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
+  }, [micMuted]);
+
+  const toggleMic = useCallback(() => {
+    setMicMuted(prev => !prev);
+  }, []);
+
   const flipCamera = useCallback(async () => {
     const newFacing = facingMode === "environment" ? "user" : "environment";
     setFacingMode(newFacing);
 
-    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current?.getVideoTracks().forEach((t) => t.stop());
 
     try {
       const devices = getMediaDevices();
       if (!devices) return;
-      const stream = await devices.getUserMedia({
+      const newVideoStream = await devices.getUserMedia({
         video: { facingMode: newFacing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      streamRef.current = stream;
+      const newVideoTrack = newVideoStream.getVideoTracks()[0];
+      const existingAudioTracks = streamRef.current?.getAudioTracks() || [];
+      const combinedStream = new MediaStream([newVideoTrack, ...existingAudioTracks]);
+      streamRef.current = combinedStream;
       if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+        videoRef.current.srcObject = combinedStream;
       }
 
       peerConnectionsRef.current.forEach((pc, viewerId) => {
         const sender = pc.getSenders().find((s) => s.track?.kind === "video");
-        const newTrack = stream.getVideoTracks()[0];
-        if (sender && newTrack) {
-          sender.replaceTrack(newTrack);
+        if (sender && newVideoTrack) {
+          sender.replaceTrack(newVideoTrack);
         }
       });
     } catch (err: any) {
@@ -1118,6 +1131,15 @@ export default function Gauges() {
               </Badge>
             </div>
             <div className="absolute top-1 right-1 flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`hover:bg-white/20 h-7 w-7 ${micMuted ? "text-red-400" : "text-white"}`}
+                onClick={toggleMic}
+                data-testid="button-toggle-mic"
+              >
+                {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              </Button>
               <Button
                 variant="ghost"
                 size="icon"

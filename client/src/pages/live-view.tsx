@@ -13,6 +13,8 @@ import {
   Video,
   Maximize2,
   Minimize2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
 import { getSatTemp } from "@/lib/hvac-diagnostics";
@@ -158,6 +160,7 @@ export default function LiveView() {
   const [cameraAvailable, setCameraAvailable] = useState(false);
   const [videoExpanded, setVideoExpanded] = useState(false);
   const [videoState, setVideoState] = useState<"waiting" | "connecting" | "connected" | "failed">("waiting");
+  const [audioMuted, setAudioMuted] = useState(true);
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
@@ -386,7 +389,7 @@ export default function LiveView() {
               ref={videoRef}
               autoPlay
               playsInline
-              muted
+              muted={audioMuted}
               className="w-full h-full object-contain"
               onPlaying={() => setVideoState("connected")}
             />
@@ -405,15 +408,26 @@ export default function LiveView() {
                 {videoState === "connected" ? "LIVE CAMERA" : videoState === "connecting" ? "CONNECTING..." : "CAMERA"}
               </Badge>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1 right-1 text-white hover:bg-white/20 h-7 w-7"
-              onClick={() => setVideoExpanded(!videoExpanded)}
-              data-testid="button-toggle-video-size"
-            >
-              {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            </Button>
+            <div className="absolute top-1 right-1 flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`hover:bg-white/20 h-7 w-7 ${audioMuted ? "text-white/50" : "text-white"}`}
+                onClick={() => setAudioMuted(!audioMuted)}
+                data-testid="button-toggle-audio"
+              >
+                {audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white hover:bg-white/20 h-7 w-7"
+                onClick={() => setVideoExpanded(!videoExpanded)}
+                data-testid="button-toggle-video-size"
+              >
+                {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </Button>
+            </div>
           </div>
         )}
 
