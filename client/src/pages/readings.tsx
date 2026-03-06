@@ -67,6 +67,7 @@ export default function Readings() {
   const activeSessions = sessions?.filter((s) => s.status === "active") || [];
 
   const processTestoDataRef = useRef<((rawData: string) => void) | null>(null);
+  const applyImportToFormRef = useRef<((reading: Partial<any>) => number) | null>(null);
 
   useEffect(() => {
     (window as any).__testoCallbackReady = true;
@@ -74,10 +75,54 @@ export default function Readings() {
     const handleTestoCallback = (e: Event) => {
       const base64Data = (e as CustomEvent).detail;
       if (!base64Data) return;
-      console.log("[HVAC Pro] Testo callback received, data length:", String(base64Data).length);
+      console.log("[HVAC Pro] Testo A2A callback received, data length:", String(base64Data).length);
       if (processTestoDataRef.current) processTestoDataRef.current(base64Data);
     };
+
+    const handleFileReceived = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail) return;
+      console.log("[HVAC Pro] File received:", detail.fileName, detail.fileType);
+      const content = detail.content;
+      if (!content) return;
+
+      try {
+        if (detail.fileType === "tjf" || detail.fileType === "json") {
+          const result = parseTestoTjf(content);
+          if (result) {
+            applyImportToFormRef.current?.(result.reading);
+            setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
+            setA2aStatus("success");
+            toast({ title: "Testo Data Imported!", description: `Loaded ${result.fieldCount} measurements from ${detail.fileName}` });
+            return;
+          }
+        }
+        if (detail.fileType === "csv") {
+          const csvReading = parseTestoCsv(content);
+          if (csvReading) {
+            applyImportToFormRef.current?.(csvReading);
+            setA2aStatus("success");
+            toast({ title: "CSV Data Imported!", description: `Measurements loaded from ${detail.fileName}` });
+            return;
+          }
+        }
+        const jsonResult = parseTestoTjf(content);
+        if (jsonResult) {
+          applyImportToFormRef.current?.(jsonResult.reading);
+          setImportResult({ fields: jsonResult.fieldCount, devices: jsonResult.devices, refrigerant: jsonResult.refrigerant });
+          setA2aStatus("success");
+          toast({ title: "Data Imported!", description: `Loaded ${jsonResult.fieldCount} measurements from ${detail.fileName}` });
+          return;
+        }
+        toast({ title: "Import Failed", description: `Could not parse ${detail.fileName}`, variant: "destructive" });
+      } catch (err) {
+        console.error("[HVAC Pro] File parse error:", err);
+        toast({ title: "Import Failed", description: `Error parsing ${detail.fileName}`, variant: "destructive" });
+      }
+    };
+
     window.addEventListener("testo-callback", handleTestoCallback);
+    window.addEventListener("testo-file-received", handleFileReceived);
 
     const checkPending = setInterval(() => {
       if ((window as any).__pendingTestoData) {
@@ -90,10 +135,11 @@ export default function Readings() {
 
     return () => {
       window.removeEventListener("testo-callback", handleTestoCallback);
+      window.removeEventListener("testo-file-received", handleFileReceived);
       clearInterval(checkPending);
       (window as any).__testoCallbackReady = false;
     };
-  }, []);
+  }, [toast]);
 
   const form = useForm<InsertReading>({
     defaultValues: {
@@ -289,6 +335,7 @@ export default function Readings() {
 
   useEffect(() => {
     processTestoDataRef.current = processTestoData;
+    applyImportToFormRef.current = applyImportToForm;
     const testoJsonParam = params.get("testo_json");
     if (testoJsonParam) {
       setTestoData(testoJsonParam);

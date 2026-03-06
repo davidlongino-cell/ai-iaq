@@ -70,32 +70,70 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let urlString = url.absoluteString
         NSLog("[HVAC Pro] Received URL: %@", urlString)
 
+        if url.isFileURL {
+            return handleFileOpen(url)
+        }
+
         if let scheme = url.scheme, scheme.starts(with: "testoapp") {
-            var jsonData: String? = nil
+            return handleTestoCallback(url, urlString: urlString)
+        }
 
-            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let jsonParam = components.queryItems?.first(where: { $0.name == "json" })?.value {
-                jsonData = jsonParam
-            }
+        return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+    }
 
-            if jsonData == nil {
-                let fullStr = urlString
-                if let range = fullStr.range(of: "json=") {
-                    jsonData = String(fullStr[range.upperBound...])
-                }
-            }
+    func handleFileOpen(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        NSLog("[HVAC Pro] Opening file: %@ (ext: %@)", url.lastPathComponent, ext)
 
-            if let data = jsonData {
-                NSLog("[HVAC Pro] Got Testo JSON data, length: %d", data.count)
-                pendingTestoData = data
-                deliverTestoData(data)
-            } else {
-                NSLog("[HVAC Pro] Testo URL but no json param found")
-                NSLog("[HVAC Pro] URL components: %@", urlString)
+        guard ext == "tjf" || ext == "json" || ext == "csv" else {
+            return false
+        }
+
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing { url.stopAccessingSecurityScopedResource() }
+        }
+
+        do {
+            let fileData = try Data(contentsOf: url)
+            let fileString = String(data: fileData, encoding: .utf8) ?? ""
+            NSLog("[HVAC Pro] File read OK, length: %d", fileString.count)
+
+            let base64 = fileData.base64EncodedString()
+            let fileType = ext
+
+            DispatchQueue.main.async { [weak self] in
+                self?.deliverFileData(base64, fileName: url.lastPathComponent, fileType: fileType, rawContent: fileString)
             }
             return true
+        } catch {
+            NSLog("[HVAC Pro] Error reading file: %@", error.localizedDescription)
+            return false
         }
-        return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+    }
+
+    func handleTestoCallback(_ url: URL, urlString: String) -> Bool {
+        var jsonData: String? = nil
+
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let jsonParam = components.queryItems?.first(where: { $0.name == "json" })?.value {
+            jsonData = jsonParam
+        }
+
+        if jsonData == nil {
+            if let range = urlString.range(of: "json=") {
+                jsonData = String(urlString[range.upperBound...])
+            }
+        }
+
+        if let data = jsonData {
+            NSLog("[HVAC Pro] Got Testo A2A callback data, length: %d", data.count)
+            pendingTestoData = data
+            deliverTestoData(data)
+        } else {
+            NSLog("[HVAC Pro] Testo URL but no json param found in: %@", urlString)
+        }
+        return true
     }
 
     func deliverTestoData(_ data: String) {
@@ -115,7 +153,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         let js = """
         (function() {
-            console.log('[HVAC Pro Native] Delivering Testo data, length: \(data.count)');
+            console.log('[HVAC Pro Native] Delivering Testo A2A data, length: \(data.count)');
             window.__pendingTestoData = '\(escapedData)';
             window.dispatchEvent(new CustomEvent('testo-callback', { detail: '\(escapedData)' }));
             setTimeout(function() {
@@ -123,6 +161,39 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                     window.dispatchEvent(new CustomEvent('testo-callback', { detail: window.__pendingTestoData }));
                 }
             }, 3000);
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    func deliverFileData(_ base64Data: String, fileName: String, fileType: String, rawContent: String) {
+        guard let vc = window?.rootViewController as? CAPBridgeViewController,
+              let webView = vc.bridge?.webView else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.deliverFileData(base64Data, fileName: fileName, fileType: fileType, rawContent: rawContent)
+            }
+            return
+        }
+
+        let escapedContent = rawContent
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "")
+        let escapedName = fileName
+            .replacingOccurrences(of: "'", with: "\\'")
+
+        let js = """
+        (function() {
+            console.log('[HVAC Pro Native] Delivering file: \(escapedName) (type: \(fileType))');
+            window.dispatchEvent(new CustomEvent('testo-file-received', {
+                detail: {
+                    fileName: '\(escapedName)',
+                    fileType: '\(fileType)',
+                    content: '\(escapedContent)',
+                    base64: '\(base64Data)'
+                }
+            }));
         })();
         """
         webView.evaluateJavaScript(js, completionHandler: nil)

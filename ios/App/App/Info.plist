@@ -48,6 +48,7 @@
         <key>LSApplicationQueriesSchemes</key>
         <array>
                 <string>testosmartprobes</string>
+                <string>testosmart</string>
         </array>
         <key>CFBundleURLTypes</key>
         <array>
@@ -60,5 +61,55 @@
                         <string>com.hvacpro.testoCallback</string>
                 </dict>
         </array>
+        <key>CFBundleDocumentTypes</key>
+        <array>
+                <dict>
+                        <key>CFBundleTypeName</key>
+                        <string>Testo TJF Data</string>
+                        <key>CFBundleTypeRole</key>
+                        <string>Viewer</string>
+                        <key>LSHandlerRank</key>
+                        <string>Alternate</string>
+                        <key>LSItemContentTypes</key>
+                        <array>
+                                <string>com.testo.tjf</string>
+                                <string>public.json</string>
+                                <string>public.comma-separated-values-text</string>
+                        </array>
+                        <key>CFBundleTypeExtensions</key>
+                        <array>
+                                <string>tjf</string>
+                                <string>json</string>
+                                <string>csv</string>
+                        </array>
+                </dict>
+        </array>
+        <key>UTImportedTypeDeclarations</key>
+        <array>
+                <dict>
+                        <key>UTTypeIdentifier</key>
+                        <string>com.testo.tjf</string>
+                        <key>UTTypeDescription</key>
+                        <string>Testo TJF Data File</string>
+                        <key>UTTypeConformsTo</key>
+                        <array>
+                                <string>public.json</string>
+                                <string>public.data</string>
+                        </array>
+                        <key>UTTypeTagSpecification</key>
+                        <dict>
+                                <key>public.filename-extension</key>
+                                <array>
+                                        <string>tjf</string>
+                                </array>
+                                <key>public.mime-type</key>
+                                <string>application/json</string>
+                        </dict>
+                </dict>
+        </array>
+        <key>UIFileSharingEnabled</key>
+        <true/>
+        <key>LSSupportsOpeningDocumentsInPlace</key>
+        <true/>
 </dict>
 </plist>
