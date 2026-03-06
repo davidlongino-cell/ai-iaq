@@ -5,7 +5,9 @@ const config: CapacitorConfig = {
   appName: 'HVAC Pro',
   webDir: 'dist/public',
   server: {
-    androidScheme: 'https'
+    androidScheme: 'https',
+    url: 'https://d790e202-3220-4e75-a508-03502c619456-00-273xs8j24mu4x.janeway.replit.dev',
+    cleartext: true
   },
   plugins: {}
 };
