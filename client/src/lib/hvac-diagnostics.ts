@@ -666,18 +666,37 @@ export function parseTestoTjf(data: string): TestoImportResult | null {
 }
 
 export function parseTestoCsv(csvText: string): Partial<Reading> | null {
-  const lines = csvText.trim().split(/\r?\n/);
+  const lines = csvText.trim().split(/\r?\n/).filter(l => l.trim().length > 0);
   if (lines.length < 2) return null;
 
   const reading: Partial<Reading> = {};
-  const headerLine = lines[0];
+
+  let headerIdx = 0;
+  for (let i = 0; i < Math.min(lines.length, 10); i++) {
+    const line = lines[i].toLowerCase();
+    if (line.includes("temp") || line.includes("press") || line.includes("humid") || line.includes("channel") || line.includes("time") || line.includes("date")) {
+      headerIdx = i;
+      break;
+    }
+  }
+
+  const headerLine = lines[headerIdx];
   const sep = headerLine.includes("\t") ? "\t" : headerLine.includes(";") ? ";" : ",";
   const headers = headerLine.split(sep).map(h => h.trim().replace(/^"|"$/g, "").toLowerCase());
 
-  const lastDataLine = lines[lines.length - 1];
-  const values = lastDataLine.split(sep).map(v => v.trim().replace(/^"|"$/g, ""));
+  let lastDataIdx = lines.length - 1;
+  while (lastDataIdx > headerIdx) {
+    const testLine = lines[lastDataIdx].trim();
+    if (testLine.length > 0 && !testLine.toLowerCase().startsWith("average") && !testLine.toLowerCase().startsWith("min") && !testLine.toLowerCase().startsWith("max")) {
+      break;
+    }
+    lastDataIdx--;
+  }
+  if (lastDataIdx <= headerIdx) return null;
+  const values = lines[lastDataIdx].split(sep).map(v => v.trim().replace(/^"|"$/g, ""));
 
   const colMap: Record<string, keyof Reading> = {};
+  let tempColumns: { idx: number; header: string }[] = [];
 
   for (let i = 0; i < headers.length; i++) {
     const h = headers[i];
@@ -711,19 +730,66 @@ export function parseTestoCsv(csvText: string): Partial<Reading> | null {
       colMap[String(i)] = "condenserVoltage";
     else if (h.includes("amp") && !h.includes("ahu") && !h.includes("air handler"))
       colMap[String(i)] = "condenserAmperage";
-    else if (h.match(/^temp/))
-      colMap[String(i)] = colMap[String(i)] || "outdoorAirTemp";
     else if (h.includes("humidity") && !h.includes("return") && !h.includes("supply"))
       colMap[String(i)] = "weatherHumidity";
     else if (h.includes("elevation") || h.includes("altitude"))
       colMap[String(i)] = "elevation";
     else if ((h.includes("atm") || h.includes("baro")) && h.includes("press"))
       colMap[String(i)] = "atmosphericPressure";
+    else if (h.includes("dew"))
+      colMap[String(i)] = "dewPoint";
+    else if (h.includes("humid") || h.includes("%rh") || h.includes("rh"))
+      colMap[String(i)] = "returnRh";
+
+    if (h.includes("temp") || h.includes("°f") || h.includes("°c") || h.includes("surface")) {
+      tempColumns.push({ idx: i, header: h });
+    }
+  }
+
+  if (tempColumns.length > 0 && Object.keys(colMap).filter(k => colMap[k]?.includes("Temp")).length === 0) {
+    if (tempColumns.length === 1) {
+      colMap[String(tempColumns[0].idx)] = "outdoorAirTemp";
+    } else if (tempColumns.length >= 2) {
+      const s = tempColumns.find(t => t.header.includes("s ") || t.header.includes("supply") || t.header.match(/\bs\b/) || t.header.includes("surface s"));
+      const r = tempColumns.find(t => t.header.includes("r ") || t.header.includes("return") || t.header.match(/\br\b/) || t.header.includes("surface r"));
+      if (s && r) {
+        colMap[String(s.idx)] = "supplyTemp";
+        colMap[String(r.idx)] = "returnTemp";
+      } else {
+        colMap[String(tempColumns[0].idx)] = "supplyTemp";
+        colMap[String(tempColumns[1].idx)] = "returnTemp";
+      }
+      for (let t = 2; t < tempColumns.length; t++) {
+        if (!colMap[String(tempColumns[t].idx)]) {
+          colMap[String(tempColumns[t].idx)] = "outdoorAirTemp";
+          break;
+        }
+      }
+    }
   }
 
   for (const [idx, field] of Object.entries(colMap)) {
-    const val = parseFloat(values[parseInt(idx)]);
+    const rawVal = values[parseInt(idx)];
+    if (!rawVal) continue;
+    const cleaned = rawVal.replace(/[^0-9.\-]/g, "");
+    const val = parseFloat(cleaned);
     if (!isNaN(val)) (reading as any)[field] = val;
+  }
+
+  if (Object.keys(reading).length === 0) {
+    for (let i = headerIdx + 1; i < lines.length; i++) {
+      const parts = lines[i].split(sep).map(v => v.trim().replace(/^"|"$/g, ""));
+      for (let j = 0; j < parts.length; j++) {
+        const cleaned = parts[j].replace(/[^0-9.\-]/g, "");
+        const val = parseFloat(cleaned);
+        if (!isNaN(val) && val > -100 && val < 500) {
+          if (!reading.supplyTemp) { reading.supplyTemp = val; continue; }
+          if (!reading.returnTemp) { reading.returnTemp = val; continue; }
+          if (!reading.outdoorAirTemp) { reading.outdoorAirTemp = val; break; }
+        }
+      }
+      if (reading.supplyTemp || reading.returnTemp) break;
+    }
   }
 
   return Object.keys(reading).length > 0 ? reading : null;

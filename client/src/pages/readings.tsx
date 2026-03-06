@@ -59,6 +59,7 @@ export default function Readings() {
   const [testoLaunched, setTestoLaunched] = useState(false);
   const [fetchingOnReturn, setFetchingOnReturn] = useState(false);
   const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
+  const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -82,11 +83,32 @@ export default function Readings() {
     const handleFileReceived = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (!detail) return;
-      console.log("[HVAC Pro] File received:", detail.fileName, detail.fileType);
+      console.log("[HVAC Pro] File received:", detail.fileName, detail.fileType, "content length:", detail.content?.length || 0, "base64 length:", detail.base64?.length || 0);
       const content = detail.content;
-      if (!content) return;
+      const base64Data = detail.base64;
 
       try {
+        if (detail.fileType === "jpg" || detail.fileType === "jpeg" || detail.fileType === "png") {
+          if (base64Data) {
+            setPendingImage({ fileName: detail.fileName, fileType: detail.fileType, imageData: base64Data });
+            toast({ title: "Thermal Image Received", description: `${detail.fileName} ready. Select a session and save to attach it.` });
+          } else {
+            toast({ title: "Image Received", description: `${detail.fileName} — no image data found.`, variant: "destructive" });
+          }
+          setA2aStatus("success");
+          return;
+        }
+        if (detail.fileType === "bmt") {
+          toast({ title: "BMT File Received", description: `${detail.fileName} — BMT format noted. Use CSV export for measurement data.` });
+          setA2aStatus("success");
+          return;
+        }
+
+        if (!content) {
+          toast({ title: "Import Failed", description: `No text content in ${detail.fileName}`, variant: "destructive" });
+          return;
+        }
+
         if (detail.fileType === "tjf" || detail.fileType === "json") {
           const result = parseTestoTjf(content);
           if (result) {
@@ -97,12 +119,13 @@ export default function Readings() {
             return;
           }
         }
-        if (detail.fileType === "csv" || detail.fileType === "txt") {
+        if (detail.fileType === "csv" || detail.fileType === "txt" || !detail.fileType) {
           const csvReading = parseTestoCsv(content);
           if (csvReading) {
+            const fieldCount = Object.keys(csvReading).length;
             applyImportToFormRef.current?.(csvReading);
             setA2aStatus("success");
-            toast({ title: "CSV Data Imported!", description: `Measurements loaded from ${detail.fileName}` });
+            toast({ title: "CSV Data Imported!", description: `${fieldCount} measurements loaded from ${detail.fileName}` });
             return;
           }
         }
@@ -114,17 +137,14 @@ export default function Readings() {
           toast({ title: "Data Imported!", description: `Loaded ${jsonResult.fieldCount} measurements from ${detail.fileName}` });
           return;
         }
-        if (detail.fileType === "jpg" || detail.fileType === "jpeg" || detail.fileType === "png") {
-          toast({ title: "Thermal Image Received", description: `${detail.fileName} saved. Thermal images can be viewed in the session gallery.` });
+        const csvFallback = parseTestoCsv(content);
+        if (csvFallback) {
+          applyImportToFormRef.current?.(csvFallback);
           setA2aStatus("success");
+          toast({ title: "Data Imported!", description: `Measurements loaded from ${detail.fileName}` });
           return;
         }
-        if (detail.fileType === "bmt") {
-          toast({ title: "BMT File Received", description: `${detail.fileName} saved for IRSoft analysis.` });
-          setA2aStatus("success");
-          return;
-        }
-        toast({ title: "Import Failed", description: `Could not parse ${detail.fileName}`, variant: "destructive" });
+        toast({ title: "Import Failed", description: `Could not parse ${detail.fileName}. Try CSV export format.`, variant: "destructive" });
       } catch (err) {
         console.error("[HVAC Pro] File parse error:", err);
         toast({ title: "Import Failed", description: `Error parsing ${detail.fileName}`, variant: "destructive" });
@@ -199,8 +219,22 @@ export default function Readings() {
       const res = await apiRequest("POST", "/api/readings", cleaned);
       return res.json();
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       const sessionId = form.getValues("sessionId");
+      if (pendingImage) {
+        try {
+          await apiRequest("POST", `/api/sessions/${sessionId}/images`, {
+            fileName: pendingImage.fileName,
+            fileType: pendingImage.fileType,
+            imageData: pendingImage.imageData,
+            source: "testo",
+          });
+          setPendingImage(null);
+          queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "images"] });
+        } catch (err) {
+          console.error("[HVAC Pro] Failed to save image:", err);
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "readings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "diagnostics"] });
       queryClient.invalidateQueries({ queryKey: ["/api/diagnostics/recent"] });
@@ -784,6 +818,26 @@ export default function Readings() {
                     <CheckCircle2 className="h-4 w-4 text-green-600" />
                     <AlertDescription className="text-green-700 dark:text-green-400 text-xs">
                       Testo measurements received and applied to the form below. Select a session and save when ready.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {pendingImage && (
+                  <Alert className="border-blue-500/50 bg-blue-50 dark:bg-blue-950/20">
+                    <Info className="h-4 w-4 text-blue-600" />
+                    <AlertDescription className="text-blue-700 dark:text-blue-400 text-xs">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={`data:image/${pendingImage.fileType};base64,${pendingImage.imageData}`}
+                          alt={pendingImage.fileName}
+                          className="w-16 h-16 object-cover rounded border"
+                          data-testid="img-pending-thermal"
+                        />
+                        <div>
+                          <p className="font-medium">{pendingImage.fileName}</p>
+                          <p className="text-[10px] opacity-70">Thermal image will be saved with your reading. Select a session below.</p>
+                        </div>
+                      </div>
                     </AlertDescription>
                   </Alert>
                 )}

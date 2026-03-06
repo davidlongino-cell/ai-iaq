@@ -9,11 +9,14 @@ import {
   type InsertDiagnosticResult,
   type Report,
   type InsertReport,
+  type SessionImage,
+  type InsertSessionImage,
   users,
   testSessions,
   readings,
   diagnosticResults,
   reports,
+  sessionImages,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc } from "drizzle-orm";
@@ -36,6 +39,9 @@ export interface IStorage {
   getReports(): Promise<Report[]>;
   getReport(id: string): Promise<Report | undefined>;
   createReport(report: InsertReport): Promise<Report>;
+  getImagesBySession(sessionId: string): Promise<SessionImage[]>;
+  createImage(image: InsertSessionImage): Promise<SessionImage>;
+  deleteImage(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -133,6 +139,19 @@ export class DatabaseStorage implements IStorage {
   async createReport(report: InsertReport): Promise<Report> {
     const [created] = await db.insert(reports).values(report).returning();
     return created;
+  }
+
+  async getImagesBySession(sessionId: string): Promise<SessionImage[]> {
+    return db.select().from(sessionImages).where(eq(sessionImages.sessionId, sessionId)).orderBy(desc(sessionImages.createdAt));
+  }
+
+  async createImage(image: InsertSessionImage): Promise<SessionImage> {
+    const [created] = await db.insert(sessionImages).values(image).returning();
+    return created;
+  }
+
+  async deleteImage(id: string): Promise<void> {
+    await db.delete(sessionImages).where(eq(sessionImages.id, id));
   }
 }
 

@@ -136,6 +136,25 @@ export const insertReportSchema = createInsertSchema(reports).omit({
 export type InsertReport = z.infer<typeof insertReportSchema>;
 export type Report = typeof reports.$inferSelect;
 
+export const sessionImages = pgTable("session_images", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  fileName: text("file_name").notNull(),
+  fileType: text("file_type").notNull(),
+  imageData: text("image_data").notNull(),
+  source: text("source").default("testo"),
+  label: text("label"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSessionImageSchema = createInsertSchema(sessionImages).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertSessionImage = z.infer<typeof insertSessionImageSchema>;
+export type SessionImage = typeof sessionImages.$inferSelect;
+
 export const SYSTEM_TYPES = [
   "Split",
   "Heat Pump",

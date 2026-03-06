@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertSessionImageSchema } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -379,6 +379,54 @@ export async function registerRoutes(
     });
 
     res.status(201).json(report);
+  });
+
+  app.get("/api/sessions/:id/images", async (req, res) => {
+    const images = await storage.getImagesBySession(req.params.id);
+    const withoutData = images.map(img => ({
+      id: img.id,
+      sessionId: img.sessionId,
+      fileName: img.fileName,
+      fileType: img.fileType,
+      source: img.source,
+      label: img.label,
+      createdAt: img.createdAt,
+    }));
+    res.json(withoutData);
+  });
+
+  app.get("/api/images/:id/data", async (req, res) => {
+    const { sessionImages: siTable } = await import("@shared/schema");
+    const { eq: eqOp } = await import("drizzle-orm");
+    const { db: database } = await import("./db");
+    const [img] = await database.select().from(siTable).where(eqOp(siTable.id, req.params.id));
+    if (!img) return res.status(404).json({ message: "Image not found" });
+    const buffer = Buffer.from(img.imageData, "base64");
+    res.type(img.fileType === "png" ? "image/png" : "image/jpeg");
+    res.send(buffer);
+  });
+
+  app.post("/api/sessions/:id/images", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+    const { fileName, fileType, imageData, source, label } = req.body;
+    if (!fileName || !fileType || !imageData) {
+      return res.status(400).json({ message: "Missing fileName, fileType, or imageData" });
+    }
+    const image = await storage.createImage({
+      sessionId: req.params.id,
+      fileName,
+      fileType,
+      imageData,
+      source: source || "testo",
+      label: label || null,
+    });
+    res.status(201).json({ id: image.id, fileName: image.fileName, createdAt: image.createdAt });
+  });
+
+  app.delete("/api/images/:id", async (req, res) => {
+    await storage.deleteImage(req.params.id);
+    res.status(204).send();
   });
 
   app.get("/api/testo/callback", (req, res) => {
