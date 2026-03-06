@@ -122,6 +122,25 @@ export default function Readings() {
         if (detail.fileType === "csv" || detail.fileType === "txt" || !detail.fileType) {
           const csvReading = parseTestoCsv(content);
           if (csvReading) {
+            const isThermal = (csvReading as any).__thermalImage;
+            if (isThermal) {
+              const avg = (csvReading as any).__thermalAvg;
+              const min = (csvReading as any).__thermalMin;
+              const max = (csvReading as any).__thermalMax;
+              const pixels = (csvReading as any).__thermalPixels;
+              delete (csvReading as any).__thermalImage;
+              delete (csvReading as any).__thermalMin;
+              delete (csvReading as any).__thermalMax;
+              delete (csvReading as any).__thermalAvg;
+              delete (csvReading as any).__thermalPixels;
+              applyImportToFormRef.current?.(csvReading);
+              setA2aStatus("success");
+              toast({
+                title: "Thermal Image Data Imported!",
+                description: `860i: Avg ${avg}°F (Min ${min}°F / Max ${max}°F) from ${pixels.toLocaleString()} pixels. Avg applied to Return Temp. Adjust supply/return as needed.`,
+              });
+              return;
+            }
             const fieldCount = Object.keys(csvReading).length;
             applyImportToFormRef.current?.(csvReading);
             setA2aStatus("success");

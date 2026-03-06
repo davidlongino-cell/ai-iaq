@@ -671,6 +671,29 @@ export function parseTestoCsv(csvText: string): Partial<Reading> | null {
 
   const reading: Partial<Reading> = {};
 
+  const isThermalImage = lines.some((l, i) => i < 5 && l.toLowerCase().includes("thermal image"));
+  if (isThermalImage) {
+    const allTemps: number[] = [];
+    for (const line of lines) {
+      if (line.toLowerCase().includes("thermal image") || line.trim().length === 0) continue;
+      const vals = line.split(",").map(v => parseFloat(v.trim())).filter(v => !isNaN(v) && v > -50 && v < 300);
+      allTemps.push(...vals);
+    }
+    if (allTemps.length > 0) {
+      const avg = allTemps.reduce((a, b) => a + b, 0) / allTemps.length;
+      const min = Math.min(...allTemps);
+      const max = Math.max(...allTemps);
+      reading.returnTemp = Math.round(avg * 10) / 10;
+      (reading as any).__thermalImage = true;
+      (reading as any).__thermalMin = Math.round(min * 10) / 10;
+      (reading as any).__thermalMax = Math.round(max * 10) / 10;
+      (reading as any).__thermalAvg = Math.round(avg * 10) / 10;
+      (reading as any).__thermalPixels = allTemps.length;
+      return reading;
+    }
+    return null;
+  }
+
   let headerIdx = 0;
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
     const line = lines[i].toLowerCase();
