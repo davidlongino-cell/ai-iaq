@@ -8,16 +8,23 @@ export interface WeatherData {
   longitude: number;
 }
 
+let cachedWeather: { data: WeatherData; timestamp: number } | null = null;
+const CACHE_TTL = 5 * 60 * 1000;
+
 export async function getLocationWeather(): Promise<WeatherData> {
+  if (cachedWeather && Date.now() - cachedWeather.timestamp < CACHE_TTL) {
+    return cachedWeather.data;
+  }
+
   const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("Geolocation not supported"));
       return;
     }
     navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 60000,
+      enableHighAccuracy: false,
+      timeout: 5000,
+      maximumAge: 300000,
     });
   });
 
@@ -35,7 +42,7 @@ export async function getLocationWeather(): Promise<WeatherData> {
   const surfacePressureMb = current.surface_pressure;
   const atmosphericPressurePsia = surfacePressureMb * 0.0145038;
 
-  return {
+  const result: WeatherData = {
     atmosphericPressure: Math.round(atmosphericPressurePsia * 1000) / 1000,
     elevation: Math.round(elevation * 3.28084),
     weatherTemp: Math.round(current.temperature_2m * 10) / 10,
@@ -44,4 +51,7 @@ export async function getLocationWeather(): Promise<WeatherData> {
     latitude,
     longitude,
   };
+
+  cachedWeather = { data: result, timestamp: Date.now() };
+  return result;
 }
