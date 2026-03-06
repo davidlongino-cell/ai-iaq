@@ -79,17 +79,8 @@ export function identifyTestoModel(name: string): { model: string; label: string
 export async function initBle(): Promise<{ success: boolean; error?: string }> {
   if (initialized) return { success: true };
   try {
-    const cap = (window as any).Capacitor;
-    console.log("[BLE] Capacitor available:", !!cap, "isNative:", cap?.isNativePlatform?.(), "plugins:", cap?.Plugins ? Object.keys(cap.Plugins) : "none");
-    
-    if (!cap || !cap.isNativePlatform?.()) {
-      return { success: false, error: "Not running in Capacitor native app. BLE requires the native iOS app." };
-    }
-    
     const BleClient = await getBleClient();
-    console.log("[BLE] BleClient loaded, calling initialize...");
     await BleClient.initialize({ androidNeverForLocation: true });
-    console.log("[BLE] Initialized successfully");
     initialized = true;
     return { success: true };
   } catch (err: any) {
