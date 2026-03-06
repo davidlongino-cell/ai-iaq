@@ -1181,41 +1181,53 @@ Example response:
       {
         title: "Indoor Measurements",
         rows: (() => {
+          const _a = 17.27, _b = 237.7;
+          const _calcWB = (tF: number, rh: number) => {
+            const tC = (tF - 32) * 5 / 9;
+            const tw = tC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) + Math.atan(tC + rh) - Math.atan(rh - 1.676331) + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) - 4.686035;
+            return Math.round((tw * 9 / 5 + 32) * 10) / 10;
+          };
+          const _calcDP = (tF: number, rh: number) => {
+            const tC = (tF - 32) * 5 / 9;
+            const alpha = (_a * tC) / (_b + tC) + Math.log(rh / 100);
+            return Math.round(((_b * alpha) / (_a - alpha) * 9 / 5 + 32) * 10) / 10;
+          };
+          const _calcEnthalpy = (tF: number, rh: number) => {
+            const tC = (tF - 32) * 5 / 9;
+            const pSat = 610.78 * Math.exp((17.27 * tC) / (tC + 237.3));
+            const pV = (rh / 100) * pSat;
+            const W = 0.622 * pV / (101325 - pV);
+            const h = 1.006 * tC + W * (2501 + 1.86 * tC);
+            return Math.round(h * 0.43 * 10) / 10;
+          };
+
+          const rWB = (rs.returnTemp != null && rs.returnRh != null) ? _calcWB(rs.returnTemp, rs.returnRh) : null;
+          const rDP = (rs.returnTemp != null && rs.returnRh != null) ? _calcDP(rs.returnTemp, rs.returnRh) : null;
+          const rEnthalpy = (rs.returnTemp != null && rs.returnRh != null) ? _calcEnthalpy(rs.returnTemp, rs.returnRh) : null;
+          const sWB = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcWB(rs.supplyTemp, rs.supplyRh) : null;
+          const sDP = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcDP(rs.supplyTemp, rs.supplyRh) : null;
+          const sEnthalpy = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcEnthalpy(rs.supplyTemp, rs.supplyRh) : null;
+          const enthalpyDiff = (rEnthalpy != null && sEnthalpy != null) ? Math.round((rEnthalpy - sEnthalpy) * 10) / 10 : null;
+
           const rows: [string, string][] = [
             ["Return Temp (°F)", fmt(rs.returnTemp)],
             ["Return %RH", fmt(rs.returnRh)],
-          ];
-          if (rs.returnTemp != null && rs.returnRh != null) {
-            const rTC = (rs.returnTemp - 32) * 5 / 9;
-            const rWB = rTC * Math.atan(0.151977 * Math.sqrt(rs.returnRh + 8.313659)) + Math.atan(rTC + rs.returnRh) - Math.atan(rs.returnRh - 1.676331) + 0.00391838 * Math.pow(rs.returnRh, 1.5) * Math.atan(0.023101 * rs.returnRh) - 4.686035;
-            const rWBf = Math.round((rWB * 9/5 + 32) * 10) / 10;
-            const a = 17.27, b = 237.7;
-            const alpha = (a * rTC) / (b + rTC) + Math.log(rs.returnRh / 100);
-            const rDP = Math.round(((b * alpha) / (a - alpha)) * 9/5 + 32 * 10) / 10;
-            const rDPf = Math.round(((b * alpha) / (a - alpha) * 9/5 + 32) * 10) / 10;
-            rows.push(["Return Wet Bulb (°F)", String(rs.returnWetBulb ?? rWBf)]);
-            rows.push(["Return Dew Point (°F)", String(rDPf)]);
-          } else {
-            rows.push(["Return Wet Bulb (°F)", fmt(rs.returnWetBulb)]);
-          }
-          rows.push(["Supply Temp (°F)", fmt(rs.supplyTemp)]);
-          rows.push(["Supply %RH", fmt(rs.supplyRh)]);
-          if (rs.supplyTemp != null && rs.supplyRh != null) {
-            const sTC = (rs.supplyTemp - 32) * 5 / 9;
-            const sWB = sTC * Math.atan(0.151977 * Math.sqrt(rs.supplyRh + 8.313659)) + Math.atan(sTC + rs.supplyRh) - Math.atan(rs.supplyRh - 1.676331) + 0.00391838 * Math.pow(rs.supplyRh, 1.5) * Math.atan(0.023101 * rs.supplyRh) - 4.686035;
-            const sWBf = Math.round((sWB * 9/5 + 32) * 10) / 10;
-            rows.push(["Supply Wet Bulb (°F)", String(rs.supplyWetBulb ?? sWBf)]);
-          } else {
-            rows.push(["Supply Wet Bulb (°F)", fmt(rs.supplyWetBulb)]);
-          }
-          rows.push(
+            ["Return Wet Bulb (°F)", String(rs.returnWetBulb ?? rWB ?? "--")],
+            ["Return Dew Point (°F)", String(rDP ?? rs.dewPoint ?? "--")],
+            ["Return Enthalpy (Btu/lb)", rEnthalpy != null ? String(rEnthalpy) : "--"],
+            ["Supply Temp (°F)", fmt(rs.supplyTemp)],
+            ["Supply %RH", fmt(rs.supplyRh)],
+            ["Supply Wet Bulb (°F)", String(rs.supplyWetBulb ?? sWB ?? "--")],
+            ["Supply Dew Point (°F)", sDP != null ? String(sDP) : "--"],
+            ["Supply Enthalpy (Btu/lb)", sEnthalpy != null ? String(sEnthalpy) : "--"],
+            ["Enthalpy Difference (Btu/lb)", enthalpyDiff != null ? String(enthalpyDiff) : "--"],
             ["Airflow, Estimated (SCFM)", rs.airflowEstimated ? rs.airflowEstimated.toLocaleString() : "--"],
             ["Total Ext. Static Pres (inH2O)", fmt(rs.totalExternalStaticPressure)],
             ["AHU Voltage", fmt(rs.ahuVoltage)],
             ["AHU Amperage", fmt(rs.ahuAmperage)],
             ["AHU Power Factor", fmt(rs.ahuPowerFactor)],
             ["AHU Power (W)", fmt(rs.ahuPower)],
-          );
+          ];
           return rows;
         })(),
       },
