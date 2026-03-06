@@ -522,12 +522,22 @@ function parseTjfFormat(parsed: any): TestoImportResult | null {
     if (isNaN(val)) continue;
 
     const unitName = (channel.unit?.name || "").toLowerCase();
+    const channelName = (channel.name || "").toLowerCase();
+    const channelType = (channel.type || "").toLowerCase();
     const valueType = lastValue.additionalData?.find((d: any) => d.name === "valueType")?.description || "";
     const isBar = unitName.includes("bar");
     const isPsi = unitName.includes("psi");
     const isCelsius = unitName === "°c";
     const isFahrenheit = unitName === "°f";
     const isKelvin = unitName === "k";
+    const isRh = unitName.includes("%") || unitName.includes("rh");
+    const isDewPoint = channelName.includes("dew") || channelName.includes("td") || channelType.includes("dew");
+    const isHumidity = isRh || channelName.includes("humid") || channelName.includes("rh") || channelType.includes("humid") || channelType.includes("rh");
+    const isTemp = isCelsius || isFahrenheit;
+    const isPa = unitName.includes("pa") && !unitName.includes("psi");
+    const isInWc = unitName.includes("inwc") || unitName.includes("in.wc") || unitName.includes("\"wc") || unitName.includes("iwg");
+
+    const tempF = isCelsius ? celsiusToFahrenheit(val) : val;
 
     switch (valueType) {
       case "ND":
@@ -541,12 +551,10 @@ function parseTjfFormat(parsed: any): TestoImportResult | null {
       case "tc":
         break;
       case "toh":
-        if (isCelsius) reading.suctionLineTemp = celsiusToFahrenheit(val);
-        else if (isFahrenheit) reading.suctionLineTemp = val;
+        if (isTemp) reading.suctionLineTemp = tempF;
         break;
       case "tcu":
-        if (isCelsius) reading.liquidLineTemp = celsiusToFahrenheit(val);
-        else if (isFahrenheit) reading.liquidLineTemp = val;
+        if (isTemp) reading.liquidLineTemp = tempF;
         break;
       default: {
         if (isKelvin && valueType === "") {
@@ -556,6 +564,24 @@ function parseTjfFormat(parsed: any): TestoImportResult | null {
             reading.subcooling = kelvinToDeltaF(Math.abs(val));
           }
         }
+
+        if (isDewPoint && isTemp) {
+          if (!reading.dewPoint) reading.dewPoint = tempF;
+        } else if (isHumidity && !isDewPoint) {
+          const rhVal = isRh ? val : val;
+          if (!reading.returnRh) reading.returnRh = rhVal;
+          else if (!reading.supplyRh) reading.supplyRh = rhVal;
+        } else if (isTemp && valueType === "") {
+          if (!reading.returnTemp) reading.returnTemp = tempF;
+          else if (!reading.supplyTemp) reading.supplyTemp = tempF;
+          else if (!reading.outdoorAirTemp) reading.outdoorAirTemp = tempF;
+        }
+
+        if (isPa || isInWc) {
+          const pressInWc = isPa ? val * 0.00401865 : val;
+          if (!reading.totalExternalStaticPressure) reading.totalExternalStaticPressure = pressInWc;
+        }
+
         break;
       }
     }

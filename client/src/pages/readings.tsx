@@ -732,7 +732,7 @@ export default function Readings() {
 
               <TabsContent value="quick" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  Enter the readings shown on your Testo Smart app screen. The key values from your 549i and 115i probes go here — everything else is calculated automatically.
+                  Enter the readings shown on your Testo Smart app screen. The key values from your 549i, 115i, and 860i probes go here — everything else is calculated automatically.
                 </p>
                 <div className="grid grid-cols-2 gap-3">
                   {numField("lowPressure", "Low Side (PSIG)", "127", "PSIG")}
