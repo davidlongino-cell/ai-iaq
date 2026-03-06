@@ -7,14 +7,14 @@ import {
   ArrowLeft,
   Snowflake,
   Wind,
-  Zap,
   Gauge,
   RefreshCw,
   Thermometer,
-  Info,
-  Sun,
-  Home,
-  Cloud,
+  Settings2,
+  Fan,
+  Airplay,
+  CircuitBoard,
+  CloudSun,
   MapPin,
   Loader2,
 } from "lucide-react";
@@ -234,11 +234,11 @@ function DataRow({ label, value, unit, highlight }: { label: string; value: any;
 type TabId = "info" | "outdoor" | "indoor" | "electrical" | "environment";
 
 const tabIcons: { id: TabId; icon: any; label: string }[] = [
-  { id: "info", icon: Info, label: "System" },
-  { id: "outdoor", icon: Sun, label: "Outdoor" },
-  { id: "indoor", icon: Home, label: "Indoor" },
-  { id: "electrical", icon: Zap, label: "Electrical" },
-  { id: "environment", icon: Cloud, label: "Weather" },
+  { id: "info", icon: Settings2, label: "Config" },
+  { id: "outdoor", icon: Fan, label: "Condenser" },
+  { id: "indoor", icon: Airplay, label: "Air Handler" },
+  { id: "electrical", icon: CircuitBoard, label: "Electrical" },
+  { id: "environment", icon: CloudSun, label: "Weather" },
 ];
 
 export default function Gauges() {
