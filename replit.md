@@ -34,22 +34,24 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 ## Testo Integration
 Multiple data import methods using official Testo protocols:
 
-### WiFi Live Data (Primary)
-- Uses Testo Smart app's built-in HTTP API on port 54000 (documented at github.com/testo/tjf, issue #18)
-- **Auto-detect**: Tries localhost:54000 first (same phone), then scans common subnets (192.168.1, 192.168.0, 10.0.0)
-- **Same phone**: Direct browser fetch to `http://localhost:54000/api/data/live` (Chrome allows HTTP localhost from HTTPS)
-- **Different device**: Server-side proxy `GET /api/testo/live?ip=[phone-ip]` (SSRF-protected, private IPs only)
-- Returns JSON keyed by probe serial number with DeviceId, Temperature, Pressure, Humidity etc.
+### App-to-App (Primary — Testo Tab)
+- Uses Testo's official App-to-App protocol (developers.testo.dev/app-to-app)
+- **Step 1**: "Open Testo Smart App" button launches `testosmartprobes://start?bundleid=hvacpro&userinfo=0`
+- **Step 2**: User takes measurements in Testo Smart app with connected probes
+- **Step 3**: When user returns to HVAC Pro (Page Visibility API detects tab becoming visible), auto-fetches data from `http://localhost:54000/api/data/live`
+- Testo's callback URI `testoapp+hvacpro://data?json=BASE64` requires native app registration — web apps cannot receive it directly
+- Workaround: Testo Smart app's HTTP API (port 54000) stays active, so we fetch data via localhost when both apps are on the same phone
 - Auto-maps probe types: 549i (pressure→lowPressure/highPressure), 115i (temp→suctionLine/liquidLine), 605i (humidity/dewpoint), 510i (static pressure), 405i (velocity/temp)
 - Auto-converts metric→imperial (°C→°F, bar→PSIG, Pa→inH2O)
-- Supports live polling (3-second intervals) and one-shot fetch
-- Phone IP saved to localStorage for persistence
-- Disconnect button to reset connection and stop polling
+- If auto-fetch fails, user is directed to File or Paste tabs as fallback
 
-### App2App Callback
-- URI scheme: `testosmartprobes://start?bundleid=[bundleid]&userinfo=0`
-- Callback: `testoapp+[bundleid]://data?json=[base64]` (native apps only, not web)
-- Backend callback: `GET /api/testo/callback?json=[base64]` redirects to readings page
+### Native Android App (Capacitor)
+- Capacitor wraps the web app as a native Android APK for true App-to-App support
+- `capacitor.config.ts` — appId: `com.hvacpro.app`, webDir: `dist/public`
+- `android/app/src/main/AndroidManifest.xml` — registers intent filter for `testoapp+com.hvacpro.app` URI scheme
+- `android/app/src/main/java/com/hvacpro/app/MainActivity.java` — receives Testo callback, dispatches `testo-callback` CustomEvent to WebView
+- Frontend listens for `window.addEventListener("testo-callback", ...)` and parses base64 JSON payload
+- Build: `npm run build` then open `android/` in Android Studio to build APK
 
 ### File/Paste Import
 - **File Upload**: Accepts TJF (.tjf), JSON, and CSV files exported from Testo Smart app

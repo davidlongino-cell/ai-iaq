@@ -29,7 +29,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight } from "lucide-react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { TestSession, InsertReading } from "@shared/schema";
@@ -56,6 +56,9 @@ export default function Readings() {
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanResults, setScanResults] = useState<{ ip: string; devices: Record<string, any> }[]>([]);
+  const [testoLaunched, setTestoLaunched] = useState(false);
+  const [fetchingOnReturn, setFetchingOnReturn] = useState(false);
+  const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -74,6 +77,40 @@ export default function Readings() {
         toast({ title: "Testo Data Received", description: `Imported ${result.fieldCount} fields from Testo Smart app.` });
       }
     }
+
+    const handleTestoCallback = (e: Event) => {
+      const base64Data = (e as CustomEvent).detail;
+      if (!base64Data) return;
+      try {
+        const decoded = atob(base64Data);
+        const result = parseTestoTjf(decoded);
+        if (result) {
+          applyImportToForm(result.reading);
+          setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
+          setA2aStatus("success");
+          toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields automatically from Testo Smart.` });
+        } else {
+          const parsed = JSON.parse(decoded);
+          applyLiveData(parsed);
+          setA2aStatus("success");
+          toast({ title: "Testo Data Received!", description: "Measurements imported from Testo Smart app." });
+        }
+      } catch (_e) {
+        try {
+          const result = parseTestoTjf(base64Data);
+          if (result) {
+            applyImportToForm(result.reading);
+            setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
+            setA2aStatus("success");
+            toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields from Testo Smart.` });
+          }
+        } catch (_e2) {
+          toast({ title: "Import Error", description: "Could not parse Testo callback data.", variant: "destructive" });
+        }
+      }
+    };
+    window.addEventListener("testo-callback", handleTestoCallback);
+    return () => window.removeEventListener("testo-callback", handleTestoCallback);
   }, []);
 
   const form = useForm<InsertReading>({
@@ -326,6 +363,58 @@ export default function Readings() {
     return false;
   }, [applyLiveData, toast]);
 
+  const launchTestoApp = useCallback(() => {
+    setA2aStatus("launched");
+    setTestoLaunched(true);
+    const a = document.createElement("a");
+    a.href = "testosmartprobes://start?bundleid=com.hvacpro.app&userinfo=0";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, []);
+
+  const fetchTestoOnReturn = useCallback(async () => {
+    setA2aStatus("fetching");
+    setFetchingOnReturn(true);
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch("http://localhost:54000/api/data/live", {
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = await res.json();
+        applyLiveData(data);
+        setWifiStatus("connected");
+        setTestoIp("localhost");
+        setA2aStatus("success");
+        toast({ title: "Testo Data Received!", description: "Measurements imported from Testo Smart app." });
+        setFetchingOnReturn(false);
+        return;
+      }
+    } catch (_e) {
+    }
+    setA2aStatus("needs-export");
+    setFetchingOnReturn(false);
+  }, [applyLiveData, toast]);
+
+  const returnHandledRef = useRef(false);
+  useEffect(() => {
+    if (!testoLaunched) return;
+    returnHandledRef.current = false;
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && !returnHandledRef.current) {
+        returnHandledRef.current = true;
+        setTestoLaunched(false);
+        setTimeout(() => fetchTestoOnReturn(), 1500);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [testoLaunched, fetchTestoOnReturn]);
+
   const autoDiscover = useCallback(async () => {
     setScanning(true);
     setScanResults([]);
@@ -520,10 +609,10 @@ export default function Readings() {
                 </AlertDescription>
               </Alert>
             )}
-            <Tabs defaultValue="wifi" className="w-full">
+            <Tabs defaultValue="testo" className="w-full">
               <TabsList className="grid w-full grid-cols-4">
-                <TabsTrigger value="wifi" data-testid="tab-import-wifi">
-                  <Wifi className="w-3 h-3 mr-1" /> WiFi Live
+                <TabsTrigger value="testo" data-testid="tab-import-testo">
+                  <ArrowLeftRight className="w-3 h-3 mr-1" /> Testo
                 </TabsTrigger>
                 <TabsTrigger value="quick" data-testid="tab-import-quick">
                   <Gauge className="w-3 h-3 mr-1" /> Manual
@@ -536,169 +625,107 @@ export default function Readings() {
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="wifi" className="space-y-3 mt-3">
+              <TabsContent value="testo" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  Connect to the Testo Smart app to pull live readings directly from your probes. If this app is open on the same phone, it connects automatically.
+                  Open the Testo Smart app, take your measurements, and data transfers back automatically via Testo's App-to-App protocol.
                 </p>
 
-                {wifiStatus === "connected" ? (
-                  <div className="flex gap-2">
-                    <Button type="button" variant="default" className="flex-1" disabled>
-                      <Wifi className="w-4 h-4 mr-2" />
-                      Connected ({testoIp})
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setWifiStatus("disconnected");
-                        setTestoIp("");
-                        localStorage.removeItem("testoIp");
-                        if (pollingRef.current) clearInterval(pollingRef.current);
-                        setLivePolling(false);
-                        setLiveDevices({});
-                      }}
-                      data-testid="button-disconnect-testo"
-                    >
-                      <WifiOff className="w-4 h-4" />
-                    </Button>
+                <div className="rounded-md border p-4 space-y-3 bg-muted/20">
+                  <div className="flex items-start gap-3">
+                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-bold text-xs shrink-0">1</div>
+                    <div className="text-xs">
+                      <p className="font-medium">Tap "Open Testo Smart" below</p>
+                      <p className="text-muted-foreground mt-0.5">The Testo Smart app opens. Connect your probes and take your readings.</p>
+                    </div>
                   </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={autoDiscover}
-                    disabled={scanning}
-                    className="w-full"
-                    data-testid="button-auto-detect"
-                  >
-                    {scanning ? (
-                      <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <Search className="w-4 h-4 mr-2" />
-                    )}
-                    {scanning ? "Searching for Testo Smart..." : "Auto-Detect Testo Smart"}
-                  </Button>
-                )}
-
-                {scanResults.length > 1 && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium">Multiple devices found — select one:</p>
-                    {scanResults.map((r) => (
-                      <Button
-                        key={r.ip}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="w-full justify-start text-xs"
-                        onClick={() => {
-                          setTestoIp(r.ip);
-                          localStorage.setItem("testoIp", r.ip);
-                          setWifiStatus("connected");
-                          applyLiveData(r.devices);
-                          setScanResults([]);
-                          toast({ title: "Connected", description: `Using Testo Smart at ${r.ip}` });
-                        }}
-                        data-testid={`button-select-device-${r.ip}`}
-                      >
-                        <Wifi className="w-3 h-3 mr-2" /> {r.ip} — {Object.keys(r.devices).filter(k => k !== "AppVersion").map(k => (r.devices[k] as any)?.DeviceId || k).join(", ")}
-                      </Button>
-                    ))}
+                  <div className="flex items-start gap-3">
+                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-bold text-xs shrink-0">2</div>
+                    <div className="text-xs">
+                      <p className="font-medium">Data comes back automatically</p>
+                      <p className="text-muted-foreground mt-0.5">When Testo finishes, it sends your measurements directly back to HVAC Pro.</p>
+                    </div>
                   </div>
-                )}
-
-                <div className="flex gap-2">
-                  <Input
-                    type="text"
-                    placeholder="Or enter IP manually (e.g. 192.168.1.42)"
-                    value={testoIp === "localhost" ? "" : testoIp}
-                    onChange={(e) => setTestoIp(e.target.value)}
-                    data-testid="input-testo-ip"
-                    className="flex-1 text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={connectToTesto}
-                    disabled={wifiStatus === "connecting" || !testoIp}
-                    data-testid="button-connect-testo"
-                  >
-                    {wifiStatus === "connecting" ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Wifi className="w-4 h-4" />
-                    )}
-                  </Button>
                 </div>
 
-                {wifiStatus === "error" && (
-                  <Alert variant="destructive">
-                    <WifiOff className="h-4 w-4" />
-                    <AlertDescription className="text-xs">{wifiError}</AlertDescription>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={launchTestoApp}
+                  disabled={a2aStatus === "launched" || a2aStatus === "fetching"}
+                  className="w-full"
+                  data-testid="button-launch-testo"
+                >
+                  {a2aStatus === "launched" || a2aStatus === "fetching" ? (
+                    <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Smartphone className="w-4 h-4 mr-2" />
+                  )}
+                  {a2aStatus === "launched" ? "Waiting for Testo Smart..." : a2aStatus === "fetching" ? "Receiving data..." : "Open Testo Smart App"}
+                  {a2aStatus === "idle" && <ExternalLink className="w-3 h-3 ml-2 opacity-50" />}
+                </Button>
+
+                {a2aStatus === "success" && (
+                  <Alert className="border-green-500/50 bg-green-50 dark:bg-green-950/20">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <AlertDescription className="text-green-700 dark:text-green-400 text-xs">
+                      Testo measurements received and applied to the form below. Select a session and save when ready.
+                    </AlertDescription>
                   </Alert>
                 )}
 
-                {wifiStatus === "connected" && (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="default" className="bg-green-600" data-testid="badge-wifi-connected">
-                          <Wifi className="w-3 h-3 mr-1" /> Live
-                        </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {Object.keys(liveDevices).filter(k => k !== "AppVersion").length} probe(s) detected
-                        </span>
-                      </div>
-                      <div className="flex gap-1">
-                        {!livePolling ? (
-                          <Button type="button" variant="outline" size="sm" onClick={startPolling} data-testid="button-start-polling">
-                            <RefreshCw className="w-3 h-3 mr-1" /> Auto-Refresh
-                          </Button>
-                        ) : (
-                          <Button type="button" variant="destructive" size="sm" onClick={stopPolling} data-testid="button-stop-polling">
-                            <WifiOff className="w-3 h-3 mr-1" /> Stop
-                          </Button>
-                        )}
-                        <Button type="button" variant="ghost" size="sm" onClick={fetchLiveData} data-testid="button-refresh-live">
-                          <RefreshCw className="w-3 h-3" />
-                        </Button>
-                      </div>
-                    </div>
+                {a2aStatus === "needs-export" && (
+                  <Alert>
+                    <Info className="h-4 w-4" />
+                    <AlertDescription className="text-xs">
+                      <strong>Install HVAC Pro as an app for automatic data transfer.</strong> The Testo callback requires a native app.
+                      Build the Android APK from the <code className="text-[10px] bg-muted px-1 rounded">android/</code> folder using Android Studio, then install it on your phone.
+                      In the meantime, use the <strong>File</strong> or <strong>Paste</strong> tab to import exported Testo data.
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full mt-2"
+                        onClick={() => setA2aStatus("idle")}
+                        data-testid="button-retry-testo"
+                      >
+                        <RefreshCw className="w-3 h-3 mr-1" /> Try Again
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
 
-                    <div className="rounded-md border p-3 space-y-2 bg-muted/30">
-                      {Object.entries(liveDevices).map(([serial, device]) => {
-                        if (serial === "AppVersion" || typeof device !== "object") return null;
-                        return (
-                          <div key={serial} className="text-xs space-y-1">
-                            <div className="font-medium flex items-center gap-2">
-                              <Thermometer className="w-3 h-3 text-primary" />
-                              {device.DeviceId || "Unknown"} <span className="text-muted-foreground">#{serial}</span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 pl-5 text-muted-foreground">
-                              {Object.entries(device as Record<string, string>).map(([key, val]) => {
-                                if (key === "DeviceId" || key === "Serial") return null;
-                                return (
-                                  <div key={key} data-testid={`live-${serial}-${key}`}>
-                                    <span className="text-foreground">{key}:</span> {val}
-                                  </div>
-                                );
-                              })}
-                            </div>
+                {(a2aStatus === "success" || importResult) && Object.keys(liveDevices).length > 0 && (
+                  <div className="rounded-md border p-3 space-y-2 bg-muted/30">
+                    {Object.entries(liveDevices).map(([serial, device]) => {
+                      if (serial === "AppVersion" || typeof device !== "object") return null;
+                      return (
+                        <div key={serial} className="text-xs space-y-1">
+                          <div className="font-medium flex items-center gap-2">
+                            <Thermometer className="w-3 h-3 text-primary" />
+                            {device.DeviceId || "Unknown"} <span className="text-muted-foreground">#{serial}</span>
                           </div>
-                        );
-                      })}
-                    </div>
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 pl-5 text-muted-foreground">
+                            {Object.entries(device as Record<string, string>).map(([key, val]) => {
+                              if (key === "DeviceId" || key === "Serial") return null;
+                              return (
+                                <div key={key} data-testid={`live-${serial}-${key}`}>
+                                  <span className="text-foreground">{key}:</span> {val}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
                 <Alert>
                   <Info className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    <strong>Same phone:</strong> Open this app and the Testo Smart app on the same phone — tap Auto-Detect and it connects instantly.
-                    <br /><strong>Different device:</strong> Both devices must be on the same WiFi. Enter the phone's IP or use Auto-Detect to scan the network.
-                    <br />All readings auto-convert from metric to imperial (°C→°F, bar→PSIG).
+                    Uses Testo's official App-to-App protocol (<code className="text-[10px]">testosmartprobes://</code>).
+                    For fully automatic data return, install HVAC Pro as a native Android app from the <code className="text-[10px]">android/</code> project folder.
+                    All readings auto-convert from metric to imperial.
                   </AlertDescription>
                 </Alert>
               </TabsContent>
