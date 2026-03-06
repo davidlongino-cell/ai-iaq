@@ -24,6 +24,7 @@ import {
   Video,
   VideoOff,
   SwitchCamera,
+  ScanLine,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
@@ -35,6 +36,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
+import { EquipmentScanner } from "@/components/equipment-scanner";
 
 function AnalogGauge({
   value,
@@ -261,6 +263,7 @@ export default function Gauges() {
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState<"outdoor" | "indoor" | null>(null);
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -534,6 +537,76 @@ export default function Gauges() {
                   <DataRow label="Equipment" value={session.equipmentInfo} />
                 </div>
               )}
+              <div className="border-t pt-3 mt-3">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Equipment Nameplate Scan</p>
+                <div className="space-y-3">
+                  <div className="rounded-lg border p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-semibold">Outdoor Unit</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs gap-1"
+                        onClick={() => setScannerOpen("outdoor")}
+                        data-testid="scan-outdoor-btn"
+                      >
+                        <ScanLine className="w-3 h-3" />
+                        {session?.outdoorUnitMake ? "Re-scan" : "Scan"}
+                      </Button>
+                    </div>
+                    {session?.outdoorUnitMake ? (
+                      <div className="space-y-0">
+                        <DataRow label="Make" value={session.outdoorUnitMake} />
+                        <DataRow label="Model" value={session.outdoorUnitModel} />
+                        <DataRow label="Serial" value={session.outdoorUnitSerial} />
+                        {session.outdoorUnitSpecs && typeof session.outdoorUnitSpecs === "object" && (
+                          <>
+                            {(session.outdoorUnitSpecs as any).voltage && <DataRow label="Voltage" value={(session.outdoorUnitSpecs as any).voltage} />}
+                            {(session.outdoorUnitSpecs as any).rla && <DataRow label="RLA" value={(session.outdoorUnitSpecs as any).rla} />}
+                            {(session.outdoorUnitSpecs as any).lra && <DataRow label="LRA" value={(session.outdoorUnitSpecs as any).lra} />}
+                            {(session.outdoorUnitSpecs as any).minCircuitAmpacity && <DataRow label="MCA" value={(session.outdoorUnitSpecs as any).minCircuitAmpacity} />}
+                            {(session.outdoorUnitSpecs as any).maxFuseSize && <DataRow label="Max Fuse" value={(session.outdoorUnitSpecs as any).maxFuseSize} />}
+                            {(session.outdoorUnitSpecs as any).yearManufactured && <DataRow label="Year" value={(session.outdoorUnitSpecs as any).yearManufactured} />}
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground/60">Not scanned yet</p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-semibold">Indoor Unit</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs gap-1"
+                        onClick={() => setScannerOpen("indoor")}
+                        data-testid="scan-indoor-btn"
+                      >
+                        <ScanLine className="w-3 h-3" />
+                        {session?.indoorUnitMake ? "Re-scan" : "Scan"}
+                      </Button>
+                    </div>
+                    {session?.indoorUnitMake ? (
+                      <div className="space-y-0">
+                        <DataRow label="Make" value={session.indoorUnitMake} />
+                        <DataRow label="Model" value={session.indoorUnitModel} />
+                        <DataRow label="Serial" value={session.indoorUnitSerial} />
+                        {session.indoorUnitSpecs && typeof session.indoorUnitSpecs === "object" && (
+                          <>
+                            {(session.indoorUnitSpecs as any).voltage && <DataRow label="Voltage" value={(session.indoorUnitSpecs as any).voltage} />}
+                            {(session.indoorUnitSpecs as any).rla && <DataRow label="RLA" value={(session.indoorUnitSpecs as any).rla} />}
+                            {(session.indoorUnitSpecs as any).yearManufactured && <DataRow label="Year" value={(session.indoorUnitSpecs as any).yearManufactured} />}
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground/60">Not scanned yet</p>
+                    )}
+                  </div>
+                </div>
+              </div>
             </CardContent>
           </Card>
         );
@@ -848,6 +921,14 @@ export default function Gauges() {
           </Card>
         )}
       </div>
+
+      {scannerOpen && selectedSessionId && (
+        <EquipmentScanner
+          sessionId={selectedSessionId}
+          unitType={scannerOpen}
+          onClose={() => setScannerOpen(null)}
+        />
+      )}
     </div>
   );
 }

@@ -75,6 +75,17 @@ Multiple data import methods using official Testo protocols:
   - No TURN server — works on same network; STUN via `stun.l.google.com:19302`
 - Key files: `server/websocket.ts`, `client/src/lib/websocket.ts`, `client/src/pages/live-view.tsx`
 
+## Equipment Nameplate Scanning
+- Two-stage scan: outdoor unit and indoor unit, each with separate camera capture
+- Uses Gemini 2.5 Flash vision AI via Replit AI Integrations to extract equipment data from nameplate photos
+- Schema fields: `outdoorUnitMake/Model/Serial/Specs` and `indoorUnitMake/Model/Serial/Specs` (jsonb) on `test_sessions`
+- API endpoint: `POST /api/sessions/:id/scan-equipment` with `{ imageBase64, unitType: "outdoor"|"indoor" }`
+- Auto-populates session fields: refrigerant type, tonnage, SEER rating from outdoor unit scan
+- Specs JSONB stores: voltage, MCA, max fuse, RLA, LRA, year manufactured
+- Components: `client/src/components/equipment-scanner.tsx` — full-screen camera/upload → capture → AI analysis → results display
+- Integrated into Gauges page Info tab with Scan/Re-scan buttons for each unit
+- Key files: `server/replit_integrations/image/client.ts` (Gemini AI client), `server/routes.ts` (scan endpoint)
+
 ## File Structure
 - `shared/schema.ts` - All data models and Zod schemas
 - `server/routes.ts` - API endpoints

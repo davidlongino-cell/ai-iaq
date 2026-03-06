@@ -7,6 +7,7 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { setupWebSocket, broadcastToSession, authorizeSession, revokeSession } from "./websocket";
+import { ai } from "./replit_integrations/image/client";
 
 function calculateSuperheat(lowPressure: number, suctionLineTemp: number, refrigerant: string): number | null {
   const satTemp = getSatTemp(lowPressure, refrigerant);
@@ -482,6 +483,106 @@ export async function registerRoutes(
     if (!session) return res.status(404).json({ message: "Session not found" });
     broadcastToSession(req.params.id, { type: "session_update", session });
     res.json(session);
+  });
+
+  app.post("/api/sessions/:id/scan-equipment", async (req, res) => {
+    try {
+      const session = await storage.getSession(req.params.id);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+
+      const { imageBase64, unitType } = req.body;
+      if (!imageBase64 || !unitType) {
+        return res.status(400).json({ message: "imageBase64 and unitType (outdoor|indoor) are required" });
+      }
+      if (unitType !== "outdoor" && unitType !== "indoor") {
+        return res.status(400).json({ message: "unitType must be 'outdoor' or 'indoor'" });
+      }
+      if (typeof imageBase64 !== "string") {
+        return res.status(400).json({ message: "imageBase64 must be a string" });
+      }
+      const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+      if (imageBase64.length > MAX_IMAGE_SIZE) {
+        return res.status(413).json({ message: "Image too large. Maximum size is 10MB." });
+      }
+
+      const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+
+      const prompt = `You are an expert HVAC technician. Analyze this photo of an HVAC ${unitType} unit nameplate/data plate.
+
+Extract the following information:
+- manufacturer (brand name)
+- modelNumber (full model number exactly as printed)
+- serialNumber (full serial number exactly as printed)
+- refrigerantType (e.g. R-410A, R-22, R-32)
+- tonnage (nominal cooling capacity in tons, decode from model number if visible)
+- seerRating (SEER or SEER2 rating if visible)
+- voltage (rated voltage)
+- minCircuitAmpacity (MCA if visible)
+- maxFuseSize (MOCP/max fuse if visible)
+- rla (rated load amps if visible)
+- lra (locked rotor amps if visible)
+- yearManufactured (decode from serial number if possible)
+
+Return ONLY valid JSON with these fields. Use null for any field you cannot determine. Do not include any explanation or markdown formatting.
+
+Example response:
+{"manufacturer":"Carrier","modelNumber":"24ACC636A003","serialNumber":"2419E12345","refrigerantType":"R-410A","tonnage":3,"seerRating":"16","voltage":"208/230","minCircuitAmpacity":"20","maxFuseSize":"30","rla":"12.5","lra":"65","yearManufactured":"2024"}`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{
+          role: "user",
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType: "image/jpeg", data: base64Data } }
+          ]
+        }]
+      });
+
+      const text = response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return res.status(422).json({ message: "Could not extract equipment data from image", raw: text });
+      }
+
+      const equipmentData = JSON.parse(jsonMatch[0]);
+
+      const updateData: Record<string, any> = {};
+      const prefix = unitType === "outdoor" ? "outdoorUnit" : "indoorUnit";
+      if (equipmentData.manufacturer) updateData[`${prefix}Make`] = equipmentData.manufacturer;
+      if (equipmentData.modelNumber) updateData[`${prefix}Model`] = equipmentData.modelNumber;
+      if (equipmentData.serialNumber) updateData[`${prefix}Serial`] = equipmentData.serialNumber;
+
+      const specs: Record<string, any> = {};
+      for (const key of ["refrigerantType", "tonnage", "seerRating", "voltage", "minCircuitAmpacity", "maxFuseSize", "rla", "lra", "yearManufactured"]) {
+        if (equipmentData[key] != null) specs[key] = equipmentData[key];
+      }
+      if (Object.keys(specs).length > 0) updateData[`${prefix}Specs`] = specs;
+
+      if (equipmentData.refrigerantType && unitType === "outdoor") {
+        const normalizedRef = equipmentData.refrigerantType.toUpperCase().replace(/\s+/g, "");
+        const matchedRef = ["R-22","R-32","R-134a","R-290","R-404A","R-407A","R-407C","R-410A","R-422D","R-427A","R-438A","R-448A","R-449A","R-452B","R-454B","R-507A","R-513A","R-1234yf","R-1234ze"].find(
+          r => r.toUpperCase().replace(/\s+/g, "") === normalizedRef
+        );
+        if (matchedRef) updateData.refrigerantType = matchedRef;
+      }
+      if (equipmentData.tonnage && unitType === "outdoor") {
+        const ton = parseFloat(equipmentData.tonnage);
+        if (!isNaN(ton)) updateData.nominalTonnage = ton;
+      }
+      if (equipmentData.seerRating && unitType === "outdoor") {
+        const seerVal = String(equipmentData.seerRating).replace(/[^0-9.]/g, "");
+        if (seerVal) updateData.seerRating = seerVal;
+      }
+
+      const updatedSession = await storage.updateSession(req.params.id, updateData);
+      broadcastToSession(req.params.id, { type: "session_update", session: updatedSession });
+
+      res.json({ equipmentData, updatedSession });
+    } catch (err: any) {
+      console.error("Equipment scan error:", err);
+      res.status(500).json({ message: "Failed to analyze equipment photo", error: err.message });
+    }
   });
 
   app.post("/api/sessions/:id/share", async (req, res) => {
