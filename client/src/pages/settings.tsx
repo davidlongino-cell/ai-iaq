@@ -156,7 +156,7 @@ export default function Settings() {
                 }}
               >
                 <Download className="w-4 h-4 mr-2" />
-                Download iOS Project (.tar.gz)
+                Download iOS Project (.zip)
               </Button>
               <p className="text-[11px] text-muted-foreground">
                 For iPhone/iPad. Open in <strong>Xcode</strong> on your Mac, then run on your device. 
@@ -176,7 +176,7 @@ export default function Settings() {
                 }}
               >
                 <Download className="w-4 h-4 mr-2" />
-                Download Android Project (.tar.gz)
+                Download Android Project (.zip)
               </Button>
               <p className="text-[11px] text-muted-foreground">
                 For Android phones. Open in <strong>Android Studio</strong>, then Build → Build APK.
@@ -195,7 +195,7 @@ export default function Settings() {
                 }}
               >
                 <Download className="w-4 h-4 mr-2" />
-                Download Full Project (.tar.gz)
+                Download Full Project (.zip)
               </Button>
               <p className="text-[11px] text-muted-foreground">
                 Complete project with both iOS and Android, plus all web app source code.

@@ -466,13 +466,14 @@ export async function registerRoutes(
       if (!fs.existsSync(androidDir)) {
         return res.status(404).json({ error: "Android project not found" });
       }
-      const tarPath = "/tmp/hvac-pro-android-project.tar.gz";
-      execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ capacitor.config.ts 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} android/`);
-      res.setHeader("Content-Type", "application/gzip");
-      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-android-project.tar.gz");
-      const stream = fs.createReadStream(tarPath);
+      const zipPath = "/tmp/hvac-pro-android-project.zip";
+      try { fs.unlinkSync(zipPath); } catch {}
+      execSync(`cd ${process.cwd()} && zip -r ${zipPath} android/ capacitor.config.ts`);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-android-project.zip");
+      const stream = fs.createReadStream(zipPath);
       stream.pipe(res);
-      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+      stream.on("end", () => { try { fs.unlinkSync(zipPath); } catch {} });
     } catch (e: any) {
       res.status(500).json({ error: "Failed to create download: " + e.message });
     }
@@ -484,13 +485,14 @@ export async function registerRoutes(
       if (!fs.existsSync(iosDir)) {
         return res.status(404).json({ error: "iOS project not found" });
       }
-      const tarPath = "/tmp/hvac-pro-ios-project.tar.gz";
-      execSync(`tar czf ${tarPath} -C ${process.cwd()} ios/ capacitor.config.ts 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} ios/`);
-      res.setHeader("Content-Type", "application/gzip");
-      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-ios-project.tar.gz");
-      const stream = fs.createReadStream(tarPath);
+      const zipPath = "/tmp/hvac-pro-ios-project.zip";
+      try { fs.unlinkSync(zipPath); } catch {}
+      execSync(`cd ${process.cwd()} && zip -r ${zipPath} ios/ capacitor.config.ts`);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-ios-project.zip");
+      const stream = fs.createReadStream(zipPath);
       stream.pipe(res);
-      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+      stream.on("end", () => { try { fs.unlinkSync(zipPath); } catch {} });
     } catch (e: any) {
       res.status(500).json({ error: "Failed to create download: " + e.message });
     }
@@ -498,13 +500,14 @@ export async function registerRoutes(
 
   app.get("/api/download/full-project", (_req, res) => {
     try {
-      const tarPath = "/tmp/hvac-pro-full-project.tar.gz";
-      execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ ios/ capacitor.config.ts package.json client/ server/ shared/ dist/ 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} android/ ios/ capacitor.config.ts`);
-      res.setHeader("Content-Type", "application/gzip");
-      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-full-project.tar.gz");
-      const stream = fs.createReadStream(tarPath);
+      const zipPath = "/tmp/hvac-pro-full-project.zip";
+      try { fs.unlinkSync(zipPath); } catch {}
+      execSync(`cd ${process.cwd()} && zip -r ${zipPath} android/ ios/ capacitor.config.ts package.json client/ server/ shared/ 2>/dev/null || cd ${process.cwd()} && zip -r ${zipPath} android/ ios/ capacitor.config.ts`);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-full-project.zip");
+      const stream = fs.createReadStream(zipPath);
       stream.pipe(res);
-      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+      stream.on("end", () => { try { fs.unlinkSync(zipPath); } catch {} });
     } catch (e: any) {
       res.status(500).json({ error: "Failed to create download: " + e.message });
     }
