@@ -15,6 +15,7 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 4. **Diagnostics Engine** - Auto-calculates superheat, subcooling, compression ratio; runs pass/warning/fail checks
 5. **Report Generation** - Professional reports matching MeasureQuick format with all measurements, performance calcs, and recommendations
 6. **Dark/Light Theme** - Full theme support
+7. **Weather from Location** - Auto-fetch atmospheric pressure, elevation, temperature, humidity, dew point via Open-Meteo API (no key needed) using browser geolocation; available on both Gauges weather tab and Readings form
 
 ## Data Model
 - `test_sessions`: System type, refrigerant, tonnage, metering device, customer info

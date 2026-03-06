@@ -29,7 +29,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2 } from "lucide-react";
+import { getLocationWeather } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { TestSession, InsertReading } from "@shared/schema";
@@ -61,6 +62,7 @@ export default function Readings() {
   const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
+  const [fetchingWeather, setFetchingWeather] = useState(false);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -1130,7 +1132,34 @@ export default function Readings() {
                     <span className="text-sm font-semibold">Weather & Environment</span>
                   </div>
                 </AccordionTrigger>
-                <AccordionContent className="pb-4">
+                <AccordionContent className="pb-4 space-y-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={fetchingWeather}
+                    onClick={async () => {
+                      setFetchingWeather(true);
+                      try {
+                        const w = await getLocationWeather();
+                        form.setValue("atmosphericPressure", w.atmosphericPressure);
+                        form.setValue("elevation", w.elevation);
+                        form.setValue("weatherTemp", w.weatherTemp);
+                        form.setValue("weatherHumidity", w.weatherHumidity);
+                        form.setValue("dewPoint", w.dewPoint);
+                        toast({ title: "Weather Updated", description: `${w.weatherTemp}°F, ${w.weatherHumidity}% RH at ${w.latitude.toFixed(4)}, ${w.longitude.toFixed(4)}` });
+                      } catch (err: any) {
+                        toast({ title: "Weather Failed", description: err.message || "Could not get location/weather", variant: "destructive" });
+                      } finally {
+                        setFetchingWeather(false);
+                      }
+                    }}
+                    data-testid="button-get-weather"
+                  >
+                    {fetchingWeather ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <MapPin className="w-3 h-3 mr-1" />}
+                    {fetchingWeather ? "Getting Location..." : "Get Weather from Location"}
+                  </Button>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {numField("atmosphericPressure", "Atmospheric Pressure", "14.241", "PSIA")}
                     {numField("elevation", "Elevation", "867", "ft")}

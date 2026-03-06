@@ -15,11 +15,15 @@ import {
   Sun,
   Home,
   Cloud,
+  MapPin,
+  Loader2,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
-import { getSatTemp } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculatePerformance } from "@/lib/hvac-diagnostics";
+import { getLocationWeather } from "@/lib/weather";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { useEffect, useState } from "react";
-import { calculatePerformance } from "@/lib/hvac-diagnostics";
 
 function AnalogGauge({
   value,
@@ -237,8 +241,11 @@ const tabIcons: { id: TabId; icon: any; label: string }[] = [
 
 export default function Gauges() {
   const [, navigate] = useLocation();
+  const { toast } = useToast();
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<TabId>("info");
+  const [fetchingWeather, setFetchingWeather] = useState(false);
+  const [liveWeather, setLiveWeather] = useState<{ atmosphericPressure: number; elevation: number; weatherTemp: number; weatherHumidity: number; dewPoint: number } | null>(null);
 
   const { data: sessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -411,28 +418,60 @@ export default function Gauges() {
           </>
         );
 
-      case "environment":
+      case "environment": {
+        const wt = liveWeather?.weatherTemp ?? latestReading?.weatherTemp;
+        const wh = liveWeather?.weatherHumidity ?? latestReading?.weatherHumidity;
+        const wd = liveWeather?.dewPoint ?? latestReading?.dewPoint;
+        const wa = liveWeather?.atmosphericPressure ?? latestReading?.atmosphericPressure;
+        const we = liveWeather?.elevation ?? latestReading?.elevation;
         return (
           <>
             <div className="grid grid-cols-4 gap-1 px-2">
-              <MiniGauge value={latestReading?.weatherTemp} min={0} max={120} unit="°F" label="Temp" status="info" />
-              <MiniGauge value={latestReading?.weatherHumidity} min={0} max={100} unit="%" label="Humidity" status="info" />
-              <MiniGauge value={latestReading?.dewPoint} min={30} max={80} unit="°F" label="Dew Point" status="info" />
-              <MiniGauge value={latestReading?.atmosphericPressure} min={13} max={15.5} unit="psi" label="Atm Press" status="info" />
+              <MiniGauge value={wt} min={0} max={120} unit="°F" label="Temp" status="info" />
+              <MiniGauge value={wh} min={0} max={100} unit="%" label="Humidity" status="info" />
+              <MiniGauge value={wd} min={30} max={80} unit="°F" label="Dew Point" status="info" />
+              <MiniGauge value={wa} min={13} max={15.5} unit="psi" label="Atm Press" status="info" />
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={fetchingWeather}
+              onClick={async () => {
+                setFetchingWeather(true);
+                try {
+                  const w = await getLocationWeather();
+                  setLiveWeather(w);
+                  toast({ title: "Weather Conditions", description: `${w.weatherTemp}°F, ${w.weatherHumidity}% RH · Elev ${w.elevation} ft` });
+                } catch (err: any) {
+                  toast({ title: "Weather Failed", description: err.message || "Could not get location", variant: "destructive" });
+                } finally {
+                  setFetchingWeather(false);
+                }
+              }}
+              data-testid="button-get-weather-gauges"
+            >
+              {fetchingWeather ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <MapPin className="w-3 h-3 mr-1" />}
+              {fetchingWeather ? "Getting Location..." : "Get Weather from Location"}
+            </Button>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Weather & Environment</p>
-                <DataRow label="Temperature" value={latestReading?.weatherTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Humidity" value={latestReading?.weatherHumidity?.toFixed(0)} unit="%" />
-                <DataRow label="Dew Point" value={latestReading?.dewPoint?.toFixed(1)} unit="°F" />
-                <div className="border-t my-2" />
-                <DataRow label="Atmospheric Pressure" value={latestReading?.atmosphericPressure?.toFixed(2)} unit="PSIA" />
-                <DataRow label="Elevation" value={latestReading?.elevation?.toFixed(0)} unit="ft" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Weather Conditions</p>
+                <DataRow label="Atmospheric Pressure" value={wa != null ? (typeof wa === 'number' ? wa.toFixed(3) : wa) : null} unit="PSIA" />
+                <DataRow label="Elevation" value={we != null ? (typeof we === 'number' ? we.toFixed(0) : we) : null} unit="ft" />
+                <DataRow label="Temperature" value={wt != null ? (typeof wt === 'number' ? wt.toFixed(1) : wt) : null} unit="°F" />
+                <DataRow label="Humidity" value={wh != null ? (typeof wh === 'number' ? wh.toFixed(1) : wh) : null} unit="%" />
+                <DataRow label="Dew Point" value={wd != null ? (typeof wd === 'number' ? wd.toFixed(1) : wd) : null} unit="°F" />
+                {liveWeather && (
+                  <p className="text-[10px] text-muted-foreground mt-3 text-center">
+                    Environmental / Weather conditions are used to make air density corrections, and to optimize the suggested equipment configuration.
+                  </p>
+                )}
               </CardContent>
             </Card>
           </>
         );
+      }
     }
   };
 
