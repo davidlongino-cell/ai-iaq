@@ -176,7 +176,7 @@ export default function Sessions() {
                         <FormItem>
                           <FormLabel>Nominal Tonnage</FormLabel>
                           <FormControl>
-                            <Input type="number" step="0.5" placeholder="3.0" {...field} value={field.value ?? ""} onChange={(e) => field.onChange(e.target.value === "" ? undefined : parseFloat(e.target.value))} data-testid="input-tonnage" />
+                            <Input type="text" inputMode="decimal" placeholder="3.0" {...field} value={field.value ?? ""} onChange={(e) => { const v = e.target.value; if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) field.onChange(v === "" ? undefined : parseFloat(v) || undefined); }} data-testid="input-tonnage" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
