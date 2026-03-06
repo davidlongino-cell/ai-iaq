@@ -237,13 +237,34 @@ function MiniGauge({
   );
 }
 
-function DataRow({ label, value, unit, highlight }: { label: string; value: any; unit?: string; highlight?: boolean }) {
+function DataRow({ label, value, unit, highlight, desc }: { label: string; value: any; unit?: string; highlight?: boolean; desc?: string }) {
+  const [showDesc, setShowDesc] = useState(false);
+  const slugId = label.toLowerCase().replace(/[^a-z0-9]/g, "-");
   return (
-    <div className="flex justify-between gap-2 py-1">
-      <span className="text-muted-foreground text-sm">{label}</span>
-      <span className={`text-sm tabular-nums ${highlight ? "font-bold" : "font-semibold"}`}>
-        {value ?? "--"}{unit ? ` ${unit}` : ""}
-      </span>
+    <div className="py-1">
+      <div className="flex justify-between gap-2">
+        {desc ? (
+          <button
+            type="button"
+            className={`text-sm text-left text-muted-foreground hover:text-foreground focus:text-foreground focus:outline-none flex items-center gap-1 ${showDesc ? "text-foreground" : ""}`}
+            onClick={() => setShowDesc(!showDesc)}
+            aria-expanded={showDesc}
+            aria-controls={`desc-${slugId}`}
+            data-testid={`toggle-desc-${slugId}`}
+          >
+            {label}
+            <Info className={`w-3 h-3 shrink-0 transition-colors ${showDesc ? "text-blue-500" : "text-blue-400"}`} />
+          </button>
+        ) : (
+          <span className="text-muted-foreground text-sm">{label}</span>
+        )}
+        <span className={`text-sm tabular-nums ${highlight ? "font-bold" : "font-semibold"}`}>
+          {value ?? "--"}{unit ? ` ${unit}` : ""}
+        </span>
+      </div>
+      {showDesc && desc && (
+        <p id={`desc-${slugId}`} className="text-[11px] text-muted-foreground/80 leading-relaxed mt-1 pl-1 border-l-2 border-blue-200 dark:border-blue-800" data-testid={`desc-${slugId}`}>{desc}</p>
+      )}
     </div>
   );
 }
@@ -695,35 +716,35 @@ export default function Gauges() {
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Return Air</p>
-                <DataRow label="Temperature" value={rTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Relative Humidity" value={rRh?.toFixed(1)} unit="%" />
-                <DataRow label="Wet Bulb" value={rWetBulb?.toFixed(1)} unit="°F" />
-                <DataRow label="Dew Point" value={rDewPoint?.toFixed(1)} unit="°F" />
-                <DataRow label="Enthalpy" value={rEnthalpy?.toFixed(1)} unit="Btu/lb" />
-                <DataRow label="Grains of Moisture" value={rGrains?.toFixed(1)} unit="gr/lb" />
-                <DataRow label="Humidity Ratio" value={rHR != null ? (rHR * 1000).toFixed(2) : undefined} unit="g/kg" />
-                <DataRow label="Specific Volume" value={rSpecVol?.toFixed(2)} unit="ft³/lb" />
+                <DataRow label="Temperature" value={rTemp?.toFixed(1)} unit="°F" desc="Dry bulb temperature of air returning to the unit from the conditioned space. This is what the thermostat reads. Higher return temps mean the system has more work to do." />
+                <DataRow label="Relative Humidity" value={rRh?.toFixed(1)} unit="%" desc="How saturated the return air is with moisture, as a percentage. Ideal indoor RH is 40-60%. High RH means the space feels muggy even if the temp is right — the system isn't removing enough moisture." />
+                <DataRow label="Wet Bulb" value={rWetBulb?.toFixed(1)} unit="°F" desc="The lowest temperature air can reach through evaporation alone. It combines the effects of both temperature and humidity into one number. It's always between dry bulb and dew point. Engineers use wet bulb to size equipment and rate coil performance because it accounts for the total heat load, not just temperature." />
+                <DataRow label="Dew Point" value={rDewPoint?.toFixed(1)} unit="°F" desc="The temperature where moisture starts condensing out of the air. If the coil temperature is below this, water will form on the coil and drain away — that's dehumidification. If dew point is high (above 60°F), the space will feel uncomfortable regardless of thermostat setting." />
+                <DataRow label="Enthalpy" value={rEnthalpy?.toFixed(1)} unit="Btu/lb" desc="The total heat energy in the air — both the sensible heat you can feel (temperature) and the latent heat hiding in the moisture. This is the number that tells you the real cooling load. Two rooms at 75°F can have very different enthalpy if one is humid." />
+                <DataRow label="Grains of Moisture" value={rGrains?.toFixed(1)} unit="gr/lb" desc="Actual amount of water vapor in each pound of air, measured in grains (7,000 grains = 1 pound). This is the most precise way to measure moisture. Typical indoor comfort is 50-70 grains. Comparing return vs. supply grains tells you exactly how much water the coil is pulling out." />
+                <DataRow label="Humidity Ratio" value={rHR != null ? (rHR * 1000).toFixed(2) : undefined} unit="g/kg" desc="Same concept as grains but in metric units — grams of water per kilogram of dry air. Used in engineering calculations and psychrometric charts. To convert: grains per pound ÷ 7 ≈ grams per kilogram." />
+                <DataRow label="Specific Volume" value={rSpecVol?.toFixed(2)} unit="ft³/lb" desc="How much space one pound of air takes up. Warmer air expands and takes up more space (humidity has a smaller but real effect too). This matters because the blower moves cubic feet, but cooling calculations are done per pound of air — so you need this to convert between the two." />
                 <div className="border-t my-2" />
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Supply Air</p>
-                <DataRow label="Temperature" value={sTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Relative Humidity" value={sRh?.toFixed(1)} unit="%" />
-                <DataRow label="Wet Bulb" value={sWetBulb?.toFixed(1)} unit="°F" />
-                <DataRow label="Dew Point" value={sDewPoint?.toFixed(1)} unit="°F" />
-                <DataRow label="Enthalpy" value={sEnthalpy?.toFixed(1)} unit="Btu/lb" />
-                <DataRow label="Grains of Moisture" value={sGrains?.toFixed(1)} unit="gr/lb" />
-                <DataRow label="Humidity Ratio" value={sHR != null ? (sHR * 1000).toFixed(2) : undefined} unit="g/kg" />
-                <DataRow label="Specific Volume" value={sSpecVol?.toFixed(2)} unit="ft³/lb" />
+                <DataRow label="Temperature" value={sTemp?.toFixed(1)} unit="°F" desc="Dry bulb temperature of the air coming off the evaporator coil. This should be 15-20°F lower than return air. If the supply is too warm, check charge, airflow, and coil condition." />
+                <DataRow label="Relative Humidity" value={sRh?.toFixed(1)} unit="%" desc="Humidity of the air leaving the coil. When the coil is doing good dehumidification work, supply RH is often high (80-95%) because the air has been cooled close to saturation. The actual value varies with coil design, airflow, and load conditions." />
+                <DataRow label="Wet Bulb" value={sWetBulb?.toFixed(1)} unit="°F" desc="Supply air wet bulb shows how effective the coil is at removing both heat and moisture. A lower supply wet bulb means better dehumidification. Compare return and supply wet bulb to gauge total cooling work." />
+                <DataRow label="Dew Point" value={sDewPoint?.toFixed(1)} unit="°F" desc="The dew point of air leaving the coil. This should be close to the coil surface temperature. If supply dew point is high, the coil isn't cold enough to condense moisture effectively — check superheat and airflow." />
+                <DataRow label="Enthalpy" value={sEnthalpy?.toFixed(1)} unit="Btu/lb" desc="Total heat energy in the supply air. The drop from return enthalpy to supply enthalpy represents ALL the cooling work the system did — both temperature reduction and moisture removal. This is how you calculate true total capacity." />
+                <DataRow label="Grains of Moisture" value={sGrains?.toFixed(1)} unit="gr/lb" desc="Moisture content of the supply air. Should be noticeably lower than return air grains. If the grains aren't dropping across the coil, the system is only doing sensible cooling (lowering temp) without dehumidifying." />
+                <DataRow label="Humidity Ratio" value={sHR != null ? (sHR * 1000).toFixed(2) : undefined} unit="g/kg" desc="Metric moisture content of the supply air. Compare with return air humidity ratio — the difference shows how much moisture the coil removed per unit of air." />
+                <DataRow label="Specific Volume" value={sSpecVol?.toFixed(2)} unit="ft³/lb" desc="Space occupied by each pound of supply air. Cooler supply air is denser (smaller specific volume), so the same ductwork moves more pounds of air when it's colder. This affects real delivered capacity." />
                 <div className="border-t my-2" />
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Performance & Capacity</p>
-                <DataRow label="Temperature Split" value={tempSplit?.toFixed(1)} unit="°F" highlight />
-                <DataRow label="Enthalpy Difference" value={enthalpyDiff?.toFixed(1)} unit="Btu/lb" />
-                <DataRow label="Grains Removed" value={grainsDiff?.toFixed(1)} unit="gr/lb" />
-                <DataRow label="Sensible Capacity" value={sensibleBtu?.toLocaleString()} unit="Btu/h" />
-                <DataRow label="Latent Capacity" value={latentBtu?.toLocaleString()} unit="Btu/h" />
-                <DataRow label="Total Capacity" value={totalBtu?.toLocaleString()} unit="Btu/h" highlight />
-                <DataRow label="Sensible Heat Ratio" value={shr?.toFixed(2)} unit="" />
-                <DataRow label="Airflow Estimated" value={airflow?.toFixed(0)} unit="SCFM" />
-                <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
+                <DataRow label="Temperature Split" value={tempSplit?.toFixed(1)} unit="°F" highlight desc="The difference between return and supply air temperature. This only measures sensible cooling (the heat you can feel). Normal range is 15-22°F depending on conditions. A low split can mean low charge, poor airflow, or a dirty coil." />
+                <DataRow label="Enthalpy Difference" value={enthalpyDiff?.toFixed(1)} unit="Btu/lb" desc="The drop in total heat energy across the coil. This captures BOTH sensible cooling (temperature) and latent cooling (moisture removal). This is the true measure of what the coil is doing. Temp split alone misses the moisture removal part." />
+                <DataRow label="Grains Removed" value={grainsDiff?.toFixed(1)} unit="gr/lb" desc="How many grains of moisture the coil pulls from each pound of air. More grains removed = better dehumidification. If this number is zero or very low, the system is cooling without dehumidifying — common with oversized equipment or high airflow." />
+                <DataRow label="Sensible Capacity" value={sensibleBtu?.toLocaleString()} unit="Btu/h" desc="The cooling capacity spent just lowering temperature (1.08 x CFM x temp split). This is what most techs think of as 'cooling.' But in humid climates, sensible is only part of the story." />
+                <DataRow label="Latent Capacity" value={latentBtu?.toLocaleString()} unit="Btu/h" desc="The cooling capacity spent removing moisture from the air. You can't feel this with a thermometer — it's the hidden energy needed to condense water out of the air. In humid climates, latent can be 30-40% of total load. Low latent capacity = muggy house." />
+                <DataRow label="Total Capacity" value={totalBtu?.toLocaleString()} unit="Btu/h" highlight desc="Sensible + Latent combined, calculated from enthalpy (4.5 x CFM x enthalpy difference). This gives you the best picture of total cooling output when airflow measurement is accurate. Compare this to the unit's rated capacity — but keep in mind the result is only as good as your airflow and temperature readings." />
+                <DataRow label="Sensible Heat Ratio" value={shr?.toFixed(2)} unit="" desc="The fraction of total capacity going to temperature reduction vs. moisture removal. SHR of 0.75 means 75% of cooling goes to lowering temp and 25% to removing moisture. Lower SHR = more dehumidification. Typical range is 0.65-0.80. If SHR is near 1.0, the system isn't dehumidifying at all." />
+                <DataRow label="Airflow Estimated" value={airflow?.toFixed(0)} unit="SCFM" desc="Estimated air volume moving through the system. Target is 350-450 CFM per ton. Too low = poor capacity and potential coil icing. Too high = poor dehumidification because air moves across the coil too fast to condense moisture." />
+                <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" desc="The total air resistance the blower pushes against — measured across the air handler. Normal range is 0.20-0.50 inH2O. High static means restricted airflow from dirty filters, undersized ducts, or closed dampers. It's like blood pressure for the duct system." />
               </CardContent>
             </Card>
           </>
