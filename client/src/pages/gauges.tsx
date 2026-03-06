@@ -34,8 +34,8 @@ import {
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus } from "@/lib/hvac-diagnostics";
-import type { HvacRecommendation } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus, getPotentialCauses } from "@/lib/hvac-diagnostics";
+import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -850,33 +850,57 @@ export default function Gauges() {
                 )}
 
                 {checks.length > 0 && (
-                  <div className="space-y-1.5">
-                    {failChecks.map((c, i) => (
-                      <div key={`fail-${i}`} className="flex items-start gap-2 p-2 rounded bg-red-50 dark:bg-red-900/10" data-testid={`check-fail-${i}`}>
-                        <StatusIcon status="fail" />
-                        <div>
-                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
-                          <p className="text-[11px] text-muted-foreground">{c.message}</p>
+                  <div className="space-y-2">
+                    {[...failChecks, ...warnChecks].map((c, i) => {
+                      const causes = getPotentialCauses(c, checks);
+                      const isFail = c.status === "fail";
+                      return (
+                        <div key={`issue-${i}`} className={`rounded-lg border ${isFail ? "border-red-200 dark:border-red-800/40 bg-red-50 dark:bg-red-900/10" : "border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-900/10"}`} data-testid={`check-${c.status}-${i}`}>
+                          <div className="flex items-start gap-2 p-3">
+                            <StatusIcon status={c.status} />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                                <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${isFail ? "bg-red-200 text-red-800 dark:bg-red-800/40 dark:text-red-300" : "bg-amber-200 text-amber-800 dark:bg-amber-800/40 dark:text-amber-300"}`}>
+                                  {c.status}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground mt-0.5">{c.message}</p>
+                              {c.targetMin != null && c.targetMax != null && (
+                                <p className="text-[10px] text-muted-foreground/70 mt-0.5">Target range: {c.targetMin} – {c.targetMax} {c.unit}</p>
+                              )}
+                            </div>
+                          </div>
+                          {causes.length > 0 && (
+                            <div className={`border-t ${isFail ? "border-red-200 dark:border-red-800/40" : "border-amber-200 dark:border-amber-800/40"} px-3 pb-3 pt-2`}>
+                              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Potential Causes</p>
+                              <div className="space-y-1.5">
+                                {causes.map((cause, ci) => (
+                                  <div key={ci} className="flex items-start gap-2" data-testid={`cause-${i}-${ci}`}>
+                                    <span className={`shrink-0 flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-bold mt-0.5 ${isFail ? "bg-red-200 text-red-800 dark:bg-red-800/40 dark:text-red-300" : "bg-amber-200 text-amber-800 dark:bg-amber-800/40 dark:text-amber-300"}`}>{ci + 1}</span>
+                                    <div>
+                                      <p className="text-[11px] font-medium">{cause.cause}</p>
+                                      <p className="text-[10px] text-muted-foreground leading-relaxed">{cause.action}</p>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
+                      );
+                    })}
+                    {passChecks.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Passing Checks</p>
+                        {passChecks.map((c, i) => (
+                          <div key={`pass-${i}`} className="flex items-center gap-2 py-1" data-testid={`check-pass-${i}`}>
+                            <StatusIcon status="pass" />
+                            <p className="text-xs">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                    {warnChecks.map((c, i) => (
-                      <div key={`warn-${i}`} className="flex items-start gap-2 p-2 rounded bg-amber-50 dark:bg-amber-900/10" data-testid={`check-warn-${i}`}>
-                        <StatusIcon status="warning" />
-                        <div>
-                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
-                          <p className="text-[11px] text-muted-foreground">{c.message}</p>
-                        </div>
-                      </div>
-                    ))}
-                    {passChecks.map((c, i) => (
-                      <div key={`pass-${i}`} className="flex items-start gap-2 p-2 rounded" data-testid={`check-pass-${i}`}>
-                        <StatusIcon status="pass" />
-                        <div>
-                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
-                        </div>
-                      </div>
-                    ))}
+                    )}
                   </div>
                 )}
               </CardContent>

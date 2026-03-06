@@ -1,5 +1,5 @@
 import type { Reading } from "@shared/schema";
-export {
+import {
   calcDewPoint,
   calcWetBulb,
   calcEnthalpy,
@@ -11,6 +11,18 @@ export {
   PT_TABLES,
   SUPPORTED_REFRIGERANTS,
 } from "@shared/hvac-calculations";
+export {
+  calcDewPoint,
+  calcWetBulb,
+  calcEnthalpy,
+  calcHumidityRatio,
+  calcSpecificVolume,
+  getSatTemp,
+  calculateSuperheat,
+  calculateSubcooling,
+  PT_TABLES,
+  SUPPORTED_REFRIGERANTS,
+};
 
 export interface DiagnosticCheck {
   category: string;
@@ -326,6 +338,183 @@ export function runDiagnostics(
   }
 
   return checks;
+}
+
+export interface PotentialCause {
+  cause: string;
+  action: string;
+}
+
+export function getPotentialCauses(check: DiagnosticCheck, allChecks: DiagnosticCheck[]): PotentialCause[] {
+  if (check.status === "pass" || check.status === "info") return [];
+  const causes: PotentialCause[] = [];
+  const get = (param: string) => allChecks.find(c => c.parameter === param);
+  const sh = get("Superheat");
+  const sc = get("Subcooling");
+
+  switch (check.parameter) {
+    case "Superheat":
+      if (check.value !== null && check.value > (check.targetMax ?? 20)) {
+        if (sc && sc.value !== null && sc.value < (sc.targetMin ?? 5)) {
+          causes.push({ cause: "Low refrigerant charge (undercharged)", action: "Perform leak search on all brazed joints, service valves, and evaporator coil. Weigh in refrigerant per manufacturer specs." });
+        }
+        causes.push(
+          { cause: "Metering device restriction or failure", action: "Check for icing at the metering device inlet. On piston systems, verify correct orifice size. On TXV, check sensing bulb contact and insulation." },
+          { cause: "Restricted or plugged liquid line filter-drier", action: "Measure temperature drop across filter-drier — more than 2°F indicates restriction. Replace if needed." },
+          { cause: "Low evaporator airflow", action: "Check air filter, evaporator coil cleanliness, blower speed, ductwork for restrictions, and return grille sizing." },
+          { cause: "Kinked or restricted liquid line", action: "Inspect liquid line for kinks, dents, or crushed sections between condenser and metering device." },
+        );
+      } else if (check.value !== null && check.value < (check.targetMin ?? 5)) {
+        causes.push(
+          { cause: "System overcharged", action: "Recover excess refrigerant and weigh charge to manufacturer specifications." },
+          { cause: "TXV sensing bulb issue", action: "Verify sensing bulb has good thermal contact at 4 or 8 o'clock position on suction line and is properly insulated." },
+          { cause: "Metering device stuck open / overfeeding", action: "On TXV systems, check for stuck-open valve or incorrect superheat setting. On piston systems, verify piston size matches unit." },
+          { cause: "Excessive evaporator airflow", action: "Check blower speed setting — may be set too high for cooling mode." },
+        );
+      }
+      break;
+
+    case "Subcooling":
+      if (check.value !== null && check.value > (check.targetMax ?? 14)) {
+        causes.push(
+          { cause: "System overcharged with refrigerant", action: "Recover excess refrigerant and weigh charge to manufacturer specifications." },
+          { cause: "Liquid line restriction (filter-drier, kinked line)", action: "Check temperature drop across filter-drier. Inspect liquid line for kinks or damage." },
+          { cause: "Non-condensable gas (air) in the system", action: "Recover refrigerant, pull deep vacuum (below 500 microns), and recharge." },
+          { cause: "Condenser fan running too fast or overcooling", action: "Verify condenser fan motor speed and CFM match manufacturer specs." },
+        );
+      } else if (check.value !== null && check.value < (check.targetMin ?? 5)) {
+        if (sh && sh.value !== null && sh.value > (sh.targetMax ?? 20)) {
+          causes.push({ cause: "Low refrigerant charge (undercharged)", action: "Perform leak search and weigh in refrigerant to manufacturer specs." });
+        }
+        causes.push(
+          { cause: "Dirty or restricted condenser coil", action: "Wash condenser coil with approved coil cleaner. Remove debris, vegetation, and obstructions within 2 feet." },
+          { cause: "Condenser fan motor failure or low speed", action: "Verify fan motor operation, correct rotation, and proper CFM. Check capacitor." },
+          { cause: "High ambient temperature reducing condenser performance", action: "On days above 95°F, reduced subcooling may be expected. Recheck on a cooler day." },
+          { cause: "Refrigerant leak", action: "Perform electronic leak detection on all brazed joints, Schrader valves, and the evaporator coil." },
+        );
+      }
+      break;
+
+    case "Compression Ratio":
+      if (check.value !== null && check.value > (check.targetMax ?? 3.5)) {
+        causes.push(
+          { cause: "Dirty or blocked condenser coil (high head pressure)", action: "Clean condenser coil and ensure adequate airflow clearance around the unit." },
+          { cause: "Condenser fan not operating properly", action: "Check fan motor, capacitor, blade condition, and correct rotation direction." },
+          { cause: "Low evaporator airflow (low suction pressure)", action: "Check air filter, evaporator coil, blower operation, and ductwork." },
+          { cause: "Low refrigerant charge", action: "Check charge level — low charge drops suction pressure and increases compression ratio." },
+          { cause: "Non-condensable gas in the system", action: "Recover, evacuate below 500 microns, and recharge." },
+        );
+      } else if (check.value !== null && check.value < (check.targetMin ?? 2.0)) {
+        causes.push(
+          { cause: "Compressor valve failure or weak compressor", action: "Check compressor amperage vs RLA. Perform a pump-down test to verify valve integrity." },
+          { cause: "Metering device stuck open", action: "Inspect TXV or check piston for wear/damage." },
+        );
+      }
+      break;
+
+    case "Temperature Split":
+      if (check.value !== null && check.value > (check.targetMax ?? 22)) {
+        causes.push(
+          { cause: "Dirty or clogged air filter", action: "Replace air filter. Use appropriate MERV rating (8-11 for residential)." },
+          { cause: "Dirty or iced evaporator coil", action: "Inspect and clean evaporator coil. If iced, check charge and airflow." },
+          { cause: "Blower motor speed set too low", action: "Verify blower is on correct speed tap for cooling mode. Check capacitor if PSC motor." },
+          { cause: "Restricted ductwork or closed registers", action: "Check for crushed flex duct, closed dampers, blocked supply registers, and undersized return grille." },
+          { cause: "Dirty blower wheel", action: "Inspect blower wheel for buildup — even a thin layer significantly reduces airflow." },
+        );
+      } else if (check.value !== null && check.value < (check.targetMin ?? 14)) {
+        causes.push(
+          { cause: "Low refrigerant charge", action: "Check superheat and subcooling to confirm. Perform leak search if needed." },
+          { cause: "Blower speed set too high for cooling", action: "Reduce blower speed to achieve 350-400 CFM per ton." },
+          { cause: "Dirty condenser reducing system capacity", action: "Clean condenser coil and verify fan operation." },
+          { cause: "Compressor not running at full capacity", action: "Check compressor amperage vs RLA. Verify start/run capacitors. Check for scroll compressor unloading." },
+          { cause: "Duct leakage bringing in unconditioned air", action: "Inspect ductwork for disconnected joints especially in unconditioned spaces." },
+        );
+      }
+      break;
+
+    case "Total External Static Pressure":
+      if (check.value !== null && check.value > (check.targetMax ?? 0.5)) {
+        causes.push(
+          { cause: "Dirty or restrictive air filter", action: "Replace filter. Consider upgrading to an appropriate MERV rating that balances filtration and airflow." },
+          { cause: "Undersized ductwork", action: "Measure individual supply and return static to isolate restriction. Design for ≤0.08 inH₂O per 100 ft." },
+          { cause: "Closed dampers or blocked registers", action: "Check all supply registers and zone dampers are open." },
+          { cause: "Undersized return air grille", action: "Return grille should be sized for ≤0.03 inH₂O per 100 CFM. Add return if needed." },
+          { cause: "Collapsed or disconnected flex duct", action: "Inspect flex duct runs for kinks, sags, or compression. Support every 4 feet." },
+        );
+      } else if (check.value !== null && check.value < 0.1) {
+        causes.push(
+          { cause: "Significant duct leakage", action: "Inspect ductwork for disconnected joints, especially in unconditioned spaces. Perform duct blaster test." },
+          { cause: "Disconnected duct run", action: "Trace all supply and return runs. Check attic, crawlspace, and wall cavities." },
+          { cause: "Static pressure probe placement issue", action: "Verify probes are in correct locations per ACCA standards." },
+        );
+      }
+      break;
+
+    case "Discharge Line Temp":
+      if (check.value !== null && check.value > (check.targetMax ?? 225)) {
+        causes.push(
+          { cause: "High superheat (undercharge or restricted metering)", action: "Check superheat — high suction superheat is the most common cause of high discharge temps." },
+          { cause: "Dirty condenser coil (poor heat rejection)", action: "Clean condenser coil and verify fan operation. Clear obstructions." },
+          { cause: "High compression ratio", action: "Address the root cause of high compression ratio (see compression ratio diagnostics)." },
+          { cause: "Non-condensable gas in the system", action: "Recover, evacuate below 500 microns, and recharge." },
+          { cause: "Compressor valve wear", action: "Aging compressor valves can cause high discharge temps. Check amperage and perform pump-down test." },
+        );
+      }
+      break;
+
+    case "Condenser Voltage":
+      if (check.value !== null && check.value < 215) {
+        causes.push(
+          { cause: "Undersized wire gauge for circuit length", action: "Verify wire gauge meets NEC requirements for the circuit distance and amperage." },
+          { cause: "Loose connections at disconnect or contactor", action: "Tighten all connections. Check for signs of arcing or heat damage." },
+          { cause: "Utility supply voltage low", action: "Measure voltage at the main panel. Contact utility if consistently below 230V." },
+          { cause: "Shared circuit with high-draw loads", action: "Verify condenser has a dedicated circuit per manufacturer requirements." },
+        );
+      } else if (check.value !== null && check.value > 245) {
+        causes.push(
+          { cause: "Utility supply voltage high", action: "Measure at main panel. Contact utility if consistently above 250V." },
+          { cause: "Transformer tap settings incorrect", action: "Check and adjust transformer tap settings if applicable." },
+        );
+      }
+      break;
+
+    case "AHU Voltage":
+      if (check.value !== null && check.value < 108) {
+        causes.push(
+          { cause: "Undersized wire gauge or long circuit run", action: "Verify wire gauge meets NEC requirements for the circuit distance." },
+          { cause: "Loose wiring connections", action: "Check connections at panel, junction boxes, and air handler terminals." },
+          { cause: "Utility supply voltage issue", action: "Measure voltage at the main panel under load conditions." },
+        );
+      } else if (check.value !== null && check.value > 132) {
+        causes.push(
+          { cause: "Utility supply voltage high", action: "Check main panel voltage. Contact utility if excessive." },
+          { cause: "Incorrect transformer tap", action: "Verify transformer is on correct tap for actual supply voltage." },
+        );
+      }
+      break;
+
+    case "Estimated Airflow": {
+      const tons = check.targetMin != null ? check.targetMin / 350 : 3;
+      const cfmPerTon = check.value != null ? check.value / tons : null;
+      if (cfmPerTon != null && cfmPerTon < 350) {
+        causes.push(
+          { cause: "Dirty or restrictive air filter", action: "Replace filter. Standard 1\" filters should be changed monthly during peak season." },
+          { cause: "Dirty evaporator coil", action: "Inspect and clean evaporator coil with approved coil cleaner." },
+          { cause: "Blower motor on wrong speed tap", action: "Verify blower is on correct cooling speed per manufacturer wiring diagram." },
+          { cause: "Ductwork undersized or restricted", action: "Check total external static pressure. Design for ≤0.08 inH₂O per 100 ft equivalent length." },
+          { cause: "Weak blower motor or bad capacitor", action: "Check motor amperage and capacitor with a meter. Replace if out of spec." },
+        );
+      } else if (cfmPerTon != null && cfmPerTon > 500) {
+        causes.push(
+          { cause: "Blower speed set too high", action: "Reduce blower speed to achieve 350-400 CFM per ton for proper dehumidification." },
+          { cause: "Ductwork modifications increased airflow", action: "Rebalance system or adjust blower speed after duct modifications." },
+        );
+      }
+      break;
+    }
+  }
+
+  return causes;
 }
 
 export function getOverallStatus(checks: DiagnosticCheck[]): "pass" | "warning" | "fail" {
