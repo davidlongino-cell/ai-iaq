@@ -60,6 +60,7 @@ export default function Readings() {
   const [fetchingOnReturn, setFetchingOnReturn] = useState(false);
   const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
+  const [savingImage, setSavingImage] = useState(false);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -845,16 +846,47 @@ export default function Readings() {
                   <Alert className="border-blue-500/50 bg-blue-50 dark:bg-blue-950/20">
                     <Info className="h-4 w-4 text-blue-600" />
                     <AlertDescription className="text-blue-700 dark:text-blue-400 text-xs">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-start gap-3">
                         <img
                           src={`data:image/${pendingImage.fileType};base64,${pendingImage.imageData}`}
                           alt={pendingImage.fileName}
-                          className="w-16 h-16 object-cover rounded border"
+                          className="w-20 h-20 object-cover rounded border shrink-0"
                           data-testid="img-pending-thermal"
                         />
-                        <div>
+                        <div className="flex-1 space-y-2">
                           <p className="font-medium">{pendingImage.fileName}</p>
-                          <p className="text-[10px] opacity-70">Thermal image will be saved with your reading. Select a session below.</p>
+                          <p className="text-[10px] opacity-70">Select a session and tap Save to attach this thermal image.</p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="default"
+                            className="w-full"
+                            disabled={!form.getValues("sessionId") || savingImage}
+                            onClick={async () => {
+                              const sessionId = form.getValues("sessionId");
+                              if (!sessionId || !pendingImage) return;
+                              setSavingImage(true);
+                              try {
+                                await apiRequest("POST", `/api/sessions/${sessionId}/images`, {
+                                  fileName: pendingImage.fileName,
+                                  fileType: pendingImage.fileType,
+                                  imageData: pendingImage.imageData,
+                                  source: "testo",
+                                });
+                                queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "images"] });
+                                toast({ title: "Image Saved!", description: `${pendingImage.fileName} attached to session.` });
+                                setPendingImage(null);
+                              } catch (err: any) {
+                                toast({ title: "Save Failed", description: err.message, variant: "destructive" });
+                              } finally {
+                                setSavingImage(false);
+                              }
+                            }}
+                            data-testid="button-save-thermal-image"
+                          >
+                            <Save className="w-3 h-3 mr-1" />
+                            {savingImage ? "Saving..." : form.getValues("sessionId") ? "Save Image to Session" : "Select a Session First"}
+                          </Button>
                         </div>
                       </div>
                     </AlertDescription>
