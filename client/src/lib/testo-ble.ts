@@ -76,16 +76,26 @@ export function identifyTestoModel(name: string): { model: string; label: string
   return null;
 }
 
-export async function initBle(): Promise<boolean> {
-  if (initialized) return true;
+export async function initBle(): Promise<{ success: boolean; error?: string }> {
+  if (initialized) return { success: true };
   try {
+    const cap = (window as any).Capacitor;
+    console.log("[BLE] Capacitor available:", !!cap, "isNative:", cap?.isNativePlatform?.(), "plugins:", cap?.Plugins ? Object.keys(cap.Plugins) : "none");
+    
+    if (!cap || !cap.isNativePlatform?.()) {
+      return { success: false, error: "Not running in Capacitor native app. BLE requires the native iOS app." };
+    }
+    
     const BleClient = await getBleClient();
+    console.log("[BLE] BleClient loaded, calling initialize...");
     await BleClient.initialize({ androidNeverForLocation: true });
+    console.log("[BLE] Initialized successfully");
     initialized = true;
-    return true;
-  } catch (err) {
-    console.error("[BLE] Init failed:", err);
-    return false;
+    return { success: true };
+  } catch (err: any) {
+    const msg = err?.message || err?.errorMessage || String(err);
+    console.error("[BLE] Init failed:", msg, err);
+    return { success: false, error: msg };
   }
 }
 
@@ -103,8 +113,8 @@ export async function scanForDevices(
   onDeviceFound: (probe: TestoProbe) => void,
   durationMs: number = 10000,
 ): Promise<void> {
-  const ready = await initBle();
-  if (!ready) throw new Error("Bluetooth initialization failed");
+  const result = await initBle();
+  if (!result.success) throw new Error(result.error || "Bluetooth initialization failed");
 
   const enabled = await checkBluetoothEnabled();
   if (!enabled) throw new Error("Bluetooth is turned off. Please enable Bluetooth in Settings.");

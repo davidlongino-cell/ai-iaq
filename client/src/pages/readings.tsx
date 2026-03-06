@@ -699,7 +699,9 @@ export default function Readings() {
       }, 10000);
       setTimeout(() => setBleScanning(false), 10000);
     } catch (err: any) {
-      setBleError(err.message || "Bluetooth scan failed");
+      const errorMsg = err.message || "Bluetooth scan failed";
+      console.error("[BLE UI] Scan error:", errorMsg);
+      setBleError(errorMsg);
       setBleScanning(false);
     }
   }, []);
