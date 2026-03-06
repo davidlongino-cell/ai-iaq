@@ -339,9 +339,6 @@ export default function Gauges() {
         audio: false,
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
       setCameraOn(true);
       subscribeToSession(selectedSessionId, "broadcaster");
     } catch (err: any) {
@@ -378,6 +375,13 @@ export default function Gauges() {
       toast({ title: "Camera Error", description: err.message || "Could not switch camera", variant: "destructive" });
     }
   }, [facingMode, toast, getMediaDevices]);
+
+  useEffect(() => {
+    if (cameraOn && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraOn]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
