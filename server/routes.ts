@@ -943,6 +943,39 @@ Example response:
       }
     }
 
+    if (session?.customerAddress) {
+      try {
+        const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+        if (apiKey) {
+          const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(session.customerAddress)}&key=${apiKey}`;
+          const geoRes = await fetch(geocodeUrl);
+          const geoData = await geoRes.json() as any;
+          if (geoData.results && geoData.results.length > 0) {
+            const { lat, lng } = geoData.results[0].geometry.location;
+            const mapUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=520x200&scale=2&maptype=satellite&markers=color:red%7C${lat},${lng}&key=${apiKey}`;
+            const mapRes = await fetch(mapUrl);
+            const mapBuffer = await mapRes.arrayBuffer();
+            const mapBase64 = Buffer.from(mapBuffer).toString("base64");
+            const mapImgData = `data:image/png;base64,${mapBase64}`;
+
+            drawSectionHeader("Job Site Location");
+            const mapW = contentW;
+            const mapH = (mapW / 520) * 200;
+            checkPage(mapH + 20);
+            doc.addImage(mapImgData, "PNG", marginL, y, mapW, mapH);
+            y += mapH + 4;
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7);
+            doc.setTextColor(100, 100, 100);
+            doc.text(session.customerAddress, marginL + 8, y + 6);
+            y += 16;
+            doc.setTextColor(0, 0, 0);
+          }
+        }
+      } catch (_e) {
+      }
+    }
+
     if (session && (session.outdoorUnitMake || session.indoorUnitMake)) {
       drawSectionHeader("Equipment Information");
 
