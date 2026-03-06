@@ -1,5 +1,51 @@
 import type { Reading } from "@shared/schema";
 
+export function calcDewPoint(tempF: number, rh: number): number {
+  const tempC = (tempF - 32) * 5 / 9;
+  const a = 17.27;
+  const b = 237.7;
+  const alpha = (a * tempC) / (b + tempC) + Math.log(rh / 100);
+  const dewC = (b * alpha) / (a - alpha);
+  return Math.round((dewC * 9 / 5 + 32) * 10) / 10;
+}
+
+export function calcWetBulb(tempF: number, rh: number): number {
+  const tempC = (tempF - 32) * 5 / 9;
+  let tw = tempC * Math.atan(0.151977 * Math.sqrt(rh + 8.313659))
+    + Math.atan(tempC + rh)
+    - Math.atan(rh - 1.676331)
+    + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh)
+    - 4.686035;
+  return Math.round((tw * 9 / 5 + 32) * 10) / 10;
+}
+
+export function calcEnthalpy(tempF: number, rh: number): number {
+  const tempC = (tempF - 32) * 5 / 9;
+  const pSat = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+  const pV = (rh / 100) * pSat;
+  const W = 0.622 * pV / (101325 - pV);
+  const h = 1.006 * tempC + W * (2501 + 1.86 * tempC);
+  const hBtu = h * 0.43;
+  return Math.round(hBtu * 10) / 10;
+}
+
+export function calcHumidityRatio(tempF: number, rh: number): number {
+  const tempC = (tempF - 32) * 5 / 9;
+  const pSat = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+  const pV = (rh / 100) * pSat;
+  const W = 0.622 * pV / (101325 - pV);
+  return Math.round(W * 10000) / 10000;
+}
+
+export function calcSpecificVolume(tempF: number, rh: number): number {
+  const tempC = (tempF - 32) * 5 / 9;
+  const pSat = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+  const pV = (rh / 100) * pSat;
+  const W = 0.622 * pV / (101325 - pV);
+  const v = (287.058 * (tempC + 273.15) * (1 + 1.6078 * W)) / 101325;
+  return Math.round(v * 35.3147 * 100) / 100;
+}
+
 export interface DiagnosticCheck {
   category: string;
   parameter: string;

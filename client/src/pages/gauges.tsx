@@ -29,7 +29,7 @@ import {
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculatePerformance } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -652,33 +652,53 @@ export default function Gauges() {
           </>
         );
 
-      case "indoor":
+      case "indoor": {
+        const rTemp = latestReading?.returnTemp;
+        const rRh = latestReading?.returnRh;
+        const sTemp = latestReading?.supplyTemp;
+        const sRh = latestReading?.supplyRh;
+        const rWetBulb = (rTemp != null && rRh != null) ? (latestReading?.returnWetBulb ?? calcWetBulb(rTemp, rRh)) : latestReading?.returnWetBulb;
+        const sWetBulb = (sTemp != null && sRh != null) ? (latestReading?.supplyWetBulb ?? calcWetBulb(sTemp, sRh)) : latestReading?.supplyWetBulb;
+        const rDewPoint = (rTemp != null && rRh != null) ? calcDewPoint(rTemp, rRh) : null;
+        const sDewPoint = (sTemp != null && sRh != null) ? calcDewPoint(sTemp, sRh) : null;
+        const rEnthalpy = (rTemp != null && rRh != null) ? calcEnthalpy(rTemp, rRh) : null;
+        const sEnthalpy = (sTemp != null && sRh != null) ? calcEnthalpy(sTemp, sRh) : null;
+        const enthalpyDiff = (rEnthalpy != null && sEnthalpy != null) ? Math.round((rEnthalpy - sEnthalpy) * 10) / 10 : null;
+
         return (
           <>
             <div className="grid grid-cols-4 gap-1 px-2">
-              <MiniGauge value={latestReading?.returnTemp} min={60} max={90} unit="°F" label="Return" status="info" />
-              <MiniGauge value={latestReading?.supplyTemp} min={40} max={80} unit="°F" label="Supply" status="info" />
+              <MiniGauge value={rTemp} min={60} max={90} unit="°F" label="Return" status="info" />
+              <MiniGauge value={sTemp} min={40} max={80} unit="°F" label="Supply" status="info" />
               <MiniGauge value={tempSplit} min={0} max={30} unit="°F" label="Temp Split" status={tempSplitStatus} />
-              <MiniGauge value={latestReading?.returnRh} min={0} max={100} unit="%" label="Return RH" status="info" />
+              <MiniGauge value={rRh} min={0} max={100} unit="%" label="Return RH" status="info" />
             </div>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Indoor Measurements</p>
-                <DataRow label="Return Air Temp" value={latestReading?.returnTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Return RH" value={latestReading?.returnRh?.toFixed(1)} unit="%" />
-                <DataRow label="Return Wet Bulb" value={latestReading?.returnWetBulb?.toFixed(1)} unit="°F" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Return Air</p>
+                <DataRow label="Temperature" value={rTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Relative Humidity" value={rRh?.toFixed(1)} unit="%" />
+                <DataRow label="Wet Bulb" value={rWetBulb?.toFixed(1)} unit="°F" />
+                <DataRow label="Dew Point" value={rDewPoint?.toFixed(1)} unit="°F" />
+                <DataRow label="Enthalpy" value={rEnthalpy?.toFixed(1)} unit="Btu/lb" />
                 <div className="border-t my-2" />
-                <DataRow label="Supply Air Temp" value={latestReading?.supplyTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Supply RH" value={latestReading?.supplyRh?.toFixed(1)} unit="%" />
-                <DataRow label="Supply Wet Bulb" value={latestReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Supply Air</p>
+                <DataRow label="Temperature" value={sTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Relative Humidity" value={sRh?.toFixed(1)} unit="%" />
+                <DataRow label="Wet Bulb" value={sWetBulb?.toFixed(1)} unit="°F" />
+                <DataRow label="Dew Point" value={sDewPoint?.toFixed(1)} unit="°F" />
+                <DataRow label="Enthalpy" value={sEnthalpy?.toFixed(1)} unit="Btu/lb" />
                 <div className="border-t my-2" />
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Performance</p>
                 <DataRow label="Temperature Split" value={tempSplit?.toFixed(1)} unit="°F" highlight />
+                <DataRow label="Enthalpy Difference" value={enthalpyDiff?.toFixed(1)} unit="Btu/lb" />
                 <DataRow label="Airflow Estimated" value={latestReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
                 <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
               </CardContent>
             </Card>
           </>
         );
+      }
 
       case "electrical":
         return (

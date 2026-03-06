@@ -1118,20 +1118,44 @@ Example response:
       },
       {
         title: "Indoor Measurements",
-        rows: [
-          ["Return Temp (°F)", fmt(rs.returnTemp)],
-          ["Return %RH", fmt(rs.returnRh)],
-          ["Return Wet Bulb (°F)", fmt(rs.returnWetBulb)],
-          ["Supply Temp (°F)", fmt(rs.supplyTemp)],
-          ["Supply %RH", fmt(rs.supplyRh)],
-          ["Supply Wet Bulb (°F)", fmt(rs.supplyWetBulb)],
-          ["Airflow, Estimated (SCFM)", rs.airflowEstimated ? rs.airflowEstimated.toLocaleString() : "--"],
-          ["Total Ext. Static Pres (inH2O)", fmt(rs.totalExternalStaticPressure)],
-          ["AHU Voltage", fmt(rs.ahuVoltage)],
-          ["AHU Amperage", fmt(rs.ahuAmperage)],
-          ["AHU Power Factor", fmt(rs.ahuPowerFactor)],
-          ["AHU Power (W)", fmt(rs.ahuPower)],
-        ],
+        rows: (() => {
+          const rows: [string, string][] = [
+            ["Return Temp (°F)", fmt(rs.returnTemp)],
+            ["Return %RH", fmt(rs.returnRh)],
+          ];
+          if (rs.returnTemp != null && rs.returnRh != null) {
+            const rTC = (rs.returnTemp - 32) * 5 / 9;
+            const rWB = rTC * Math.atan(0.151977 * Math.sqrt(rs.returnRh + 8.313659)) + Math.atan(rTC + rs.returnRh) - Math.atan(rs.returnRh - 1.676331) + 0.00391838 * Math.pow(rs.returnRh, 1.5) * Math.atan(0.023101 * rs.returnRh) - 4.686035;
+            const rWBf = Math.round((rWB * 9/5 + 32) * 10) / 10;
+            const a = 17.27, b = 237.7;
+            const alpha = (a * rTC) / (b + rTC) + Math.log(rs.returnRh / 100);
+            const rDP = Math.round(((b * alpha) / (a - alpha)) * 9/5 + 32 * 10) / 10;
+            const rDPf = Math.round(((b * alpha) / (a - alpha) * 9/5 + 32) * 10) / 10;
+            rows.push(["Return Wet Bulb (°F)", String(rs.returnWetBulb ?? rWBf)]);
+            rows.push(["Return Dew Point (°F)", String(rDPf)]);
+          } else {
+            rows.push(["Return Wet Bulb (°F)", fmt(rs.returnWetBulb)]);
+          }
+          rows.push(["Supply Temp (°F)", fmt(rs.supplyTemp)]);
+          rows.push(["Supply %RH", fmt(rs.supplyRh)]);
+          if (rs.supplyTemp != null && rs.supplyRh != null) {
+            const sTC = (rs.supplyTemp - 32) * 5 / 9;
+            const sWB = sTC * Math.atan(0.151977 * Math.sqrt(rs.supplyRh + 8.313659)) + Math.atan(sTC + rs.supplyRh) - Math.atan(rs.supplyRh - 1.676331) + 0.00391838 * Math.pow(rs.supplyRh, 1.5) * Math.atan(0.023101 * rs.supplyRh) - 4.686035;
+            const sWBf = Math.round((sWB * 9/5 + 32) * 10) / 10;
+            rows.push(["Supply Wet Bulb (°F)", String(rs.supplyWetBulb ?? sWBf)]);
+          } else {
+            rows.push(["Supply Wet Bulb (°F)", fmt(rs.supplyWetBulb)]);
+          }
+          rows.push(
+            ["Airflow, Estimated (SCFM)", rs.airflowEstimated ? rs.airflowEstimated.toLocaleString() : "--"],
+            ["Total Ext. Static Pres (inH2O)", fmt(rs.totalExternalStaticPressure)],
+            ["AHU Voltage", fmt(rs.ahuVoltage)],
+            ["AHU Amperage", fmt(rs.ahuAmperage)],
+            ["AHU Power Factor", fmt(rs.ahuPowerFactor)],
+            ["AHU Power (W)", fmt(rs.ahuPower)],
+          );
+          return rows;
+        })(),
       },
       {
         title: "System Profile & Weather Data",

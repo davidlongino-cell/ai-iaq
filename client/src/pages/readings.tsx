@@ -36,7 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import type { TestSession, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { parseTestoJson, parseTestoCsv, parseTestoTjf } from "@/lib/hvac-diagnostics";
+import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   scanForDevices,
@@ -243,6 +243,31 @@ export default function Readings() {
       dewPoint: undefined,
     },
   });
+
+  const watchReturn = form.watch(["returnTemp", "returnRh"]);
+  const watchSupply = form.watch(["supplyTemp", "supplyRh"]);
+
+  useEffect(() => {
+    const [rt, rr] = watchReturn;
+    if (rt != null && rr != null && rt !== "" && rr !== "") {
+      const t = typeof rt === "string" ? parseFloat(rt) : rt;
+      const h = typeof rr === "string" ? parseFloat(rr) : rr;
+      if (!isNaN(t) && !isNaN(h) && h > 0 && h <= 100) {
+        form.setValue("returnWetBulb", calcWetBulb(t, h));
+      }
+    }
+  }, [watchReturn[0], watchReturn[1]]);
+
+  useEffect(() => {
+    const [st, sr] = watchSupply;
+    if (st != null && sr != null && st !== "" && sr !== "") {
+      const t = typeof st === "string" ? parseFloat(st) : st;
+      const h = typeof sr === "string" ? parseFloat(sr) : sr;
+      if (!isNaN(t) && !isNaN(h) && h > 0 && h <= 100) {
+        form.setValue("supplyWetBulb", calcWetBulb(t, h));
+      }
+    }
+  }, [watchSupply[0], watchSupply[1]]);
 
   const saveMutation = useMutation({
     mutationFn: async (data: InsertReading) => {
