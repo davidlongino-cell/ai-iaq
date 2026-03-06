@@ -5,6 +5,7 @@ import Capacitor
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
+    var pendingTestoData: String?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         return true
@@ -20,6 +21,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
+        if let data = pendingTestoData {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.deliverTestoData(data)
+                self?.pendingTestoData = nil
+            }
+        }
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
@@ -29,15 +36,41 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         if let scheme = url.scheme, scheme.starts(with: "testoapp+") {
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                let jsonParam = components.queryItems?.first(where: { $0.name == "json" })?.value {
-                let escapedJson = jsonParam.replacingOccurrences(of: "'", with: "\\'")
-                let js = "window.dispatchEvent(new CustomEvent('testo-callback', { detail: '\(escapedJson)' }));"
-                if let vc = window?.rootViewController as? CAPBridgeViewController {
-                    vc.bridge?.webView?.evaluateJavaScript(js, completionHandler: nil)
-                }
+                pendingTestoData = jsonParam
+                deliverTestoData(jsonParam)
             }
             return true
         }
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+    }
+
+    func deliverTestoData(_ data: String) {
+        guard let vc = window?.rootViewController as? CAPBridgeViewController,
+              let webView = vc.bridge?.webView else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.deliverTestoData(data)
+            }
+            return
+        }
+
+        let escapedData = data.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
+            .replacingOccurrences(of: "\n", with: "\\n")
+
+        let js = """
+        (function() {
+            console.log('[HVAC Pro Native] Testo callback received, length: ' + '\(data.count)');
+            if (window.__testoCallbackReady) {
+                window.dispatchEvent(new CustomEvent('testo-callback', { detail: '\(escapedData)' }));
+            } else {
+                window.__pendingTestoData = '\(escapedData)';
+                setTimeout(function() {
+                    window.dispatchEvent(new CustomEvent('testo-callback', { detail: '\(escapedData)' }));
+                }, 2000);
+            }
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {

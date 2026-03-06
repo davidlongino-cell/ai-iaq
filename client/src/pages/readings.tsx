@@ -66,52 +66,75 @@ export default function Readings() {
 
   const activeSessions = sessions?.filter((s) => s.status === "active") || [];
 
-  useEffect(() => {
-    const testoJsonParam = params.get("testo_json");
-    if (testoJsonParam) {
-      setTestoData(testoJsonParam);
-      const result = parseTestoTjf(testoJsonParam);
+  const processTestoData = useCallback((rawData: string) => {
+    try {
+      const decoded = atob(rawData);
+      const result = parseTestoTjf(decoded);
       if (result) {
         applyImportToForm(result.reading);
         setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
-        toast({ title: "Testo Data Received", description: `Imported ${result.fieldCount} fields from Testo Smart app.` });
+        setA2aStatus("success");
+        toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields automatically from Testo Smart.` });
+        return;
       }
+      const parsed = JSON.parse(decoded);
+      applyLiveData(parsed);
+      setA2aStatus("success");
+      toast({ title: "Testo Data Received!", description: "Measurements imported from Testo Smart app." });
+    } catch (_e) {
+      try {
+        const result = parseTestoTjf(rawData);
+        if (result) {
+          applyImportToForm(result.reading);
+          setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
+          setA2aStatus("success");
+          toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields from Testo Smart.` });
+          return;
+        }
+      } catch (_e2) {}
+      console.error("[HVAC Pro] Could not parse Testo data:", rawData.substring(0, 200));
+      toast({ title: "Import Error", description: "Could not parse Testo callback data.", variant: "destructive" });
+    }
+  }, [applyImportToForm, applyLiveData, toast]);
+
+  useEffect(() => {
+    (window as any).__testoCallbackReady = true;
+
+    const testoJsonParam = params.get("testo_json");
+    if (testoJsonParam) {
+      setTestoData(testoJsonParam);
+      processTestoData(testoJsonParam);
+    }
+
+    if ((window as any).__pendingTestoData) {
+      const pending = (window as any).__pendingTestoData;
+      delete (window as any).__pendingTestoData;
+      processTestoData(pending);
     }
 
     const handleTestoCallback = (e: Event) => {
       const base64Data = (e as CustomEvent).detail;
       if (!base64Data) return;
-      try {
-        const decoded = atob(base64Data);
-        const result = parseTestoTjf(decoded);
-        if (result) {
-          applyImportToForm(result.reading);
-          setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
-          setA2aStatus("success");
-          toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields automatically from Testo Smart.` });
-        } else {
-          const parsed = JSON.parse(decoded);
-          applyLiveData(parsed);
-          setA2aStatus("success");
-          toast({ title: "Testo Data Received!", description: "Measurements imported from Testo Smart app." });
-        }
-      } catch (_e) {
-        try {
-          const result = parseTestoTjf(base64Data);
-          if (result) {
-            applyImportToForm(result.reading);
-            setImportResult({ fields: result.fieldCount, devices: result.devices, refrigerant: result.refrigerant });
-            setA2aStatus("success");
-            toast({ title: "Testo Data Received!", description: `Imported ${result.fieldCount} fields from Testo Smart.` });
-          }
-        } catch (_e2) {
-          toast({ title: "Import Error", description: "Could not parse Testo callback data.", variant: "destructive" });
-        }
-      }
+      console.log("[HVAC Pro] Testo callback received, data length:", String(base64Data).length);
+      processTestoData(base64Data);
     };
     window.addEventListener("testo-callback", handleTestoCallback);
-    return () => window.removeEventListener("testo-callback", handleTestoCallback);
-  }, []);
+
+    const checkPending = setInterval(() => {
+      if ((window as any).__pendingTestoData) {
+        const pending = (window as any).__pendingTestoData;
+        delete (window as any).__pendingTestoData;
+        console.log("[HVAC Pro] Processing pending Testo data");
+        processTestoData(pending);
+      }
+    }, 1000);
+
+    return () => {
+      window.removeEventListener("testo-callback", handleTestoCallback);
+      clearInterval(checkPending);
+      (window as any).__testoCallbackReady = false;
+    };
+  }, [processTestoData]);
 
   const form = useForm<InsertReading>({
     defaultValues: {
