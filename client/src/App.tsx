@@ -18,6 +18,7 @@ import Reports from "@/pages/reports";
 import ReportDetail from "@/pages/report-detail";
 import Settings from "@/pages/settings";
 import Gauges from "@/pages/gauges";
+import LiveView from "@/pages/live-view";
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
@@ -74,7 +75,10 @@ function App() {
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <AppLayout />
+          <Switch>
+            <Route path="/live/:token" component={LiveView} />
+            <Route>{() => <AppLayout />}</Route>
+          </Switch>
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>

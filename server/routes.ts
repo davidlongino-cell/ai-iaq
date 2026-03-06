@@ -5,6 +5,8 @@ import { insertTestSessionSchema, insertReadingSchema, insertSessionImageSchema 
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
+import { setupWebSocket, broadcastToSession, authorizeSession, revokeSession } from "./websocket";
 
 function calculateSuperheat(lowPressure: number, suctionLineTemp: number, refrigerant: string): number | null {
   const satTemp = getSatTemp(lowPressure, refrigerant);
@@ -181,6 +183,15 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
+  setupWebSocket(httpServer);
+
+  const allSessions = await storage.getSessions();
+  for (const s of allSessions) {
+    if (s.shareToken) {
+      authorizeSession(s.id);
+    }
+  }
+
   app.get("/api/ios-files/:filename", (req, res) => {
     const allowed: Record<string, string> = {
       "AppDelegate.swift": path.join(process.cwd(), "ios/App/App/AppDelegate.swift"),
@@ -215,7 +226,36 @@ export async function registerRoutes(
   app.patch("/api/sessions/:id", async (req, res) => {
     const session = await storage.updateSession(req.params.id, req.body);
     if (!session) return res.status(404).json({ message: "Session not found" });
+    broadcastToSession(req.params.id, { type: "session_update", session });
     res.json(session);
+  });
+
+  app.post("/api/sessions/:id/share", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+    const token = session.shareToken || crypto.randomBytes(16).toString("hex");
+    if (!session.shareToken) {
+      await storage.updateSession(req.params.id, { shareToken: token });
+    }
+    authorizeSession(session.id);
+    res.json({ shareToken: token });
+  });
+
+  app.delete("/api/sessions/:id/share", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+    await storage.updateSession(req.params.id, { shareToken: null });
+    revokeSession(session.id);
+    res.json({ success: true });
+  });
+
+  app.get("/api/shared/:token", async (req, res) => {
+    const session = await storage.getSessionByShareToken(req.params.token);
+    if (!session) return res.status(404).json({ message: "Shared session not found" });
+    authorizeSession(session.id);
+    const readings = await storage.getReadingsBySession(session.id);
+    const diagnostics = await storage.getDiagnosticsBySession(session.id);
+    res.json({ session, readings, diagnostics });
   });
 
   app.get("/api/sessions/:id/readings", async (req, res) => {
@@ -268,6 +308,12 @@ export async function registerRoutes(
         severity: check.severity,
       });
     }
+
+    broadcastToSession(session.id, {
+      type: "reading_update",
+      reading,
+      diagnostics: checks,
+    });
 
     res.status(201).json(reading);
   });

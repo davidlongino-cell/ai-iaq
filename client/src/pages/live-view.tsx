@@ -1,0 +1,353 @@
+import { useEffect, useState } from "react";
+import { useParams } from "wouter";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Gauge,
+  Thermometer,
+  Wind,
+  Snowflake,
+  Fan,
+  Airplay,
+  CircuitBoard,
+  CloudSun,
+  Settings2,
+  Users,
+  Radio,
+} from "lucide-react";
+import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
+import { getSatTemp } from "@/lib/hvac-diagnostics";
+import { subscribeToSession, onSessionMessage, disconnectWs } from "@/lib/websocket";
+
+function AnalogGauge({
+  value,
+  satTemp,
+  min,
+  max,
+  unit,
+  label,
+  color,
+}: {
+  value: number | null | undefined;
+  satTemp: number | null | undefined;
+  min: number;
+  max: number;
+  unit: string;
+  label: string;
+  color: string;
+}) {
+  const safeVal = value ?? 0;
+  const clampedVal = Math.max(min, Math.min(max, safeVal));
+  const fraction = (clampedVal - min) / (max - min);
+  const angle = -135 + fraction * 270;
+  const r = 75;
+  const cx = 100;
+  const cy = 100;
+
+  const ticks = [];
+  const tickCount = 6;
+  for (let i = 0; i <= tickCount; i++) {
+    const tickAngle = (-135 + (i / tickCount) * 270) * (Math.PI / 180);
+    const x1 = cx + (r - 10) * Math.cos(tickAngle);
+    const y1 = cy + (r - 10) * Math.sin(tickAngle);
+    const x2 = cx + r * Math.cos(tickAngle);
+    const y2 = cy + r * Math.sin(tickAngle);
+    const labelX = cx + (r - 22) * Math.cos(tickAngle);
+    const labelY = cy + (r - 22) * Math.sin(tickAngle);
+    const tickValue = Math.round(min + (i / tickCount) * (max - min));
+    ticks.push(
+      <g key={i}>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeWidth="2" className="text-muted-foreground" />
+        <text x={labelX} y={labelY} textAnchor="middle" dominantBaseline="middle" className="text-[9px] fill-muted-foreground">{tickValue}</text>
+      </g>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center">
+      <svg viewBox="0 0 200 160" className="w-full max-w-[180px]">
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="636" strokeDashoffset="159" className={`text-muted/30`} style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth="4" strokeDasharray={`${fraction * 477} 636`} strokeDashoffset="0" style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
+        {ticks}
+        <line
+          x1={cx} y1={cy}
+          x2={cx + 55 * Math.cos(angle * Math.PI / 180)}
+          y2={cy + 55 * Math.sin(angle * Math.PI / 180)}
+          stroke={color} strokeWidth="2.5" strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r="4" fill={color} />
+        <text x={cx} y={cy - 15} textAnchor="middle" className="text-lg font-bold" fill="currentColor">
+          {value != null ? value.toFixed(0) : "--"}
+        </text>
+        <text x={cx} y={cy + 5} textAnchor="middle" className="text-[10px] fill-muted-foreground">°F</text>
+        {satTemp != null && (
+          <text x={cx} y={cy + 30} textAnchor="middle" className="text-[10px]" fill={color}>
+            {satTemp.toFixed(1)}°F sat
+          </text>
+        )}
+        <text x={cx} y={155} textAnchor="middle" className="text-[10px] fill-muted-foreground">{label}</text>
+      </svg>
+    </div>
+  );
+}
+
+function DataRow({ label, value, unit, highlight }: { label: string; value: any; unit?: string; highlight?: boolean }) {
+  return (
+    <div className={`flex justify-between items-center py-1.5 ${highlight ? "font-semibold" : ""}`}>
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-sm font-medium">
+        {value != null ? `${value}${unit ? ` ${unit}` : ""}` : "--"}
+      </span>
+    </div>
+  );
+}
+
+type TabId = "outdoor" | "indoor" | "electrical" | "environment";
+
+export default function LiveView() {
+  const params = useParams<{ token: string }>();
+  const [session, setSession] = useState<TestSession | null>(null);
+  const [readings, setReadings] = useState<Reading[]>([]);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
+  const [viewerCount, setViewerCount] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId>("outdoor");
+
+  useEffect(() => {
+    fetch(`/api/shared/${params.token}`)
+      .then((r) => {
+        if (!r.ok) throw new Error("Session not found or link expired");
+        return r.json();
+      })
+      .then((data) => {
+        setSession(data.session);
+        setReadings(data.readings);
+        setDiagnostics(data.diagnostics);
+
+        subscribeToSession(data.session.id);
+        setConnected(true);
+      })
+      .catch((err) => setError(err.message));
+
+    const unsub = onSessionMessage((msg) => {
+      if (msg.type === "reading_update") {
+        setReadings((prev) => {
+          const existing = prev.findIndex((r) => r.id === msg.reading.id);
+          if (existing >= 0) {
+            const updated = [...prev];
+            updated[existing] = msg.reading;
+            return updated;
+          }
+          return [...prev, msg.reading];
+        });
+        if (msg.diagnostics) setDiagnostics(msg.diagnostics);
+      } else if (msg.type === "session_update") {
+        setSession(msg.session);
+      } else if (msg.type === "viewers") {
+        setViewerCount(msg.count);
+      }
+    });
+
+    return () => {
+      unsub();
+      disconnectWs();
+    };
+  }, [params.token]);
+
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <Card className="max-w-md w-full">
+          <CardContent className="p-6 text-center">
+            <Radio className="w-12 h-12 mx-auto mb-4 text-destructive" />
+            <h2 className="text-lg font-semibold mb-2">Link Not Available</h2>
+            <p className="text-sm text-muted-foreground">{error}</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <Radio className="w-8 h-8 animate-pulse mx-auto mb-2 text-primary" />
+          <p className="text-sm text-muted-foreground">Connecting to live session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
+
+  const lowSatTemp = latestReading?.lowPressure != null ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null;
+  const highSatTemp = latestReading?.highPressure != null ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null;
+
+  const tabIcons: { id: TabId; icon: any; label: string }[] = [
+    { id: "outdoor", icon: Fan, label: "Condenser" },
+    { id: "indoor", icon: Airplay, label: "Air Handler" },
+    { id: "electrical", icon: CircuitBoard, label: "Electrical" },
+    { id: "environment", icon: CloudSun, label: "Weather" },
+  ];
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="max-w-lg mx-auto p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-bold" data-testid="text-live-session-name">{session.name}</h1>
+            <p className="text-xs text-muted-foreground">{session.systemType} · {session.refrigerantType}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="gap-1" data-testid="badge-live">
+              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              LIVE
+            </Badge>
+            {viewerCount > 0 && (
+              <Badge variant="secondary" className="gap-1" data-testid="badge-viewers">
+                <Users className="w-3 h-3" />
+                {viewerCount}
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <AnalogGauge
+            value={latestReading?.lowPressure}
+            satTemp={lowSatTemp}
+            min={0} max={300}
+            unit="PSIG" label="LOW SIDE"
+            color="#3b82f6"
+          />
+          <AnalogGauge
+            value={latestReading?.highPressure}
+            satTemp={highSatTemp}
+            min={0} max={600}
+            unit="PSIG" label="HIGH SIDE"
+            color="#ef4444"
+          />
+        </div>
+
+        <div className="flex justify-center gap-1 bg-muted/50 rounded-lg p-1">
+          {tabIcons.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-md text-[10px] transition-colors ${
+                  isActive ? "bg-background shadow-sm text-primary" : "text-muted-foreground hover:text-foreground"
+                }`}
+                data-testid={`live-tab-${tab.id}`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab === "outdoor" && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Condenser / Outdoor</p>
+              <DataRow label="Low Pressure" value={latestReading?.lowPressure?.toFixed(0)} unit="PSIG" />
+              <DataRow label="Low Sat Temp" value={lowSatTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Suction Line Temp" value={latestReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Superheat" value={latestReading?.superheat?.toFixed(1)} unit="°F" highlight />
+              <div className="border-t my-2" />
+              <DataRow label="High Pressure" value={latestReading?.highPressure?.toFixed(0)} unit="PSIG" />
+              <DataRow label="High Sat Temp" value={highSatTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Liquid Line Temp" value={latestReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Subcooling" value={latestReading?.subcooling?.toFixed(1)} unit="°F" highlight />
+              <div className="border-t my-2" />
+              <DataRow label="Discharge Line Temp" value={latestReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Compression Ratio" value={latestReading?.compressionRatio?.toFixed(2)} unit=":1" />
+              <DataRow label="Outdoor Air Temp" value={latestReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === "indoor" && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Air Handler / Indoor</p>
+              <DataRow label="Return Air Temp" value={latestReading?.returnTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Return RH" value={latestReading?.returnRh?.toFixed(1)} unit="%" />
+              <DataRow label="Return Wet Bulb" value={latestReading?.returnWetBulb?.toFixed(1)} unit="°F" />
+              <div className="border-t my-2" />
+              <DataRow label="Supply Air Temp" value={latestReading?.supplyTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Supply RH" value={latestReading?.supplyRh?.toFixed(1)} unit="%" />
+              <DataRow label="Supply Wet Bulb" value={latestReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
+              <div className="border-t my-2" />
+              {latestReading?.returnTemp != null && latestReading?.supplyTemp != null && (
+                <DataRow label="Temperature Split" value={(latestReading.returnTemp - latestReading.supplyTemp).toFixed(1)} unit="°F" highlight />
+              )}
+              <DataRow label="Static Pressure" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
+              <DataRow label="Estimated Airflow" value={latestReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === "electrical" && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Electrical</p>
+              <DataRow label="Condenser Voltage" value={latestReading?.condenserVoltage?.toFixed(0)} unit="V" />
+              <DataRow label="Condenser Amperage" value={latestReading?.condenserAmperage?.toFixed(1)} unit="A" />
+              <DataRow label="Condenser Power Factor" value={latestReading?.condenserPowerFactor?.toFixed(2)} />
+              <DataRow label="Condenser Power" value={latestReading?.condenserPower?.toFixed(0)} unit="W" />
+              <div className="border-t my-2" />
+              <DataRow label="AHU Voltage" value={latestReading?.ahuVoltage?.toFixed(0)} unit="V" />
+              <DataRow label="AHU Amperage" value={latestReading?.ahuAmperage?.toFixed(1)} unit="A" />
+              <DataRow label="AHU Power Factor" value={latestReading?.ahuPowerFactor?.toFixed(2)} />
+              <DataRow label="AHU Power" value={latestReading?.ahuPower?.toFixed(0)} unit="W" />
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === "environment" && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Weather Conditions</p>
+              <DataRow label="Atmospheric Pressure" value={latestReading?.atmosphericPressure?.toFixed(3)} unit="PSIA" />
+              <DataRow label="Elevation" value={latestReading?.elevation?.toFixed(0)} unit="ft" />
+              <DataRow label="Temperature" value={latestReading?.weatherTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Humidity" value={latestReading?.weatherHumidity?.toFixed(1)} unit="%" />
+              <DataRow label="Dew Point" value={latestReading?.dewPoint?.toFixed(1)} unit="°F" />
+            </CardContent>
+          </Card>
+        )}
+
+        {diagnostics.length > 0 && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Diagnostics</p>
+              <div className="space-y-1">
+                {diagnostics.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between py-1">
+                    <span className="text-xs">{d.parameter}</span>
+                    <Badge
+                      variant={d.status === "pass" ? "default" : d.status === "fail" ? "destructive" : "secondary"}
+                      className="text-[10px]"
+                    >
+                      {d.status === "pass" ? "✓" : d.status === "fail" ? "✗" : "⚠"} {d.value} {d.unit}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <p className="text-[10px] text-center text-muted-foreground pt-2">
+          HVAC Pro Live View · Read-only · Updates in real-time
+        </p>
+      </div>
+    </div>
+  );
+}

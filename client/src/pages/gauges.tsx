@@ -17,14 +17,20 @@ import {
   CloudSun,
   MapPin,
   Loader2,
+  Share2,
+  Users,
+  Copy,
+  Check,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
 import { getSatTemp, calculatePerformance } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
+import { subscribeToSession, onSessionMessage, disconnectWs } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { Badge } from "@/components/ui/badge";
 import { useEffect, useState } from "react";
 
 function AnalogGauge({
@@ -248,6 +254,44 @@ export default function Gauges() {
   const [activeTab, setActiveTab] = useState<TabId>("info");
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [liveWeather, setLiveWeather] = useState<{ atmosphericPressure: number; elevation: number; weatherTemp: number; weatherHumidity: number; dewPoint: number } | null>(null);
+  const [viewerCount, setViewerCount] = useState(0);
+  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    subscribeToSession(selectedSessionId);
+    const unsub = onSessionMessage((msg) => {
+      if (msg.type === "reading_update") {
+        queryClient.invalidateQueries({ queryKey: [`/api/sessions/${selectedSessionId}/readings`] });
+      } else if (msg.type === "session_update") {
+        queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      } else if (msg.type === "viewers") {
+        setViewerCount(msg.count);
+      }
+    });
+    return () => {
+      unsub();
+      disconnectWs();
+      setViewerCount(0);
+    };
+  }, [selectedSessionId]);
+
+  const handleShare = async () => {
+    if (!selectedSessionId) return;
+    try {
+      const res = await apiRequest("POST", `/api/sessions/${selectedSessionId}/share`);
+      const data = await res.json();
+      const url = `${window.location.origin}/live/${data.shareToken}`;
+      setShareLink(url);
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      toast({ title: "Live Link Copied!", description: "Share this link with your service manager" });
+    } catch (err: any) {
+      toast({ title: "Share Failed", description: err.message, variant: "destructive" });
+    }
+  };
 
   const updateSessionMutation = useMutation({
     mutationFn: async (data: Partial<TestSession>) => {
@@ -530,9 +574,22 @@ export default function Gauges() {
             </Link>
             <h1 className="text-lg font-bold tracking-tight" data-testid="text-gauges-title">Gauges</h1>
           </div>
-          <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={isRefetching} data-testid="button-refresh-gauges">
-            <RefreshCw className={`w-4 h-4 ${isRefetching ? "animate-spin" : ""}`} />
-          </Button>
+          <div className="flex items-center gap-1">
+            {viewerCount > 1 && (
+              <Badge variant="secondary" className="gap-1 text-[10px]" data-testid="badge-viewers">
+                <Users className="w-3 h-3" />
+                {viewerCount}
+              </Badge>
+            )}
+            {selectedSessionId && (
+              <Button variant="ghost" size="icon" onClick={handleShare} data-testid="button-share-live">
+                {copied ? <Check className="w-4 h-4 text-green-500" /> : <Share2 className="w-4 h-4" />}
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={isRefetching} data-testid="button-refresh-gauges">
+              <RefreshCw className={`w-4 h-4 ${isRefetching ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         </div>
 
         <Select value={selectedSessionId} onValueChange={setSelectedSessionId}>

@@ -62,6 +62,14 @@ Multiple data import methods using official Testo protocols:
 ### Manual Quick Entry
 - Direct numeric input for key probe readings (Low/High PSIG, Suction/Liquid Line °F, etc.)
 
+## Live Viewing
+- WebSocket server at `/ws` path for real-time session data streaming
+- Technician taps Share button on Gauges page → generates share token → copies `/live/:token` URL
+- Service manager opens link in any browser → read-only live view with analog gauges, data tabs, diagnostics
+- Server broadcasts `reading_update`, `session_update`, `viewers` events to all subscribers
+- Share tokens stored in `shareToken` column on `test_sessions` table
+- Key files: `server/websocket.ts`, `client/src/lib/websocket.ts`, `client/src/pages/live-view.tsx`
+
 ## File Structure
 - `shared/schema.ts` - All data models and Zod schemas
 - `server/routes.ts` - API endpoints

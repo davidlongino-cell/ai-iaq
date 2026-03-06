@@ -32,6 +32,7 @@ export const testSessions = pgTable("test_sessions", {
   equipmentInfo: text("equipment_info"),
   notes: text("notes"),
   status: text("status").notNull().default("active"),
+  shareToken: text("share_token"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
 });
