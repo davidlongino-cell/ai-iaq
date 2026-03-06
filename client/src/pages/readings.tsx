@@ -710,42 +710,64 @@ export default function Readings() {
 
               <TabsContent value="testo" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  Open the Testo Smart app, take your measurements, and data transfers back automatically via Testo's App-to-App protocol.
+                  Import measurements from Testo Smart. Choose the method that matches your probe connection.
                 </p>
 
-                <div className="rounded-md border p-4 space-y-3 bg-muted/20">
-                  <div className="flex items-start gap-3">
-                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-bold text-xs shrink-0">1</div>
-                    <div className="text-xs">
-                      <p className="font-medium">Tap "Open Testo Smart" below</p>
-                      <p className="text-muted-foreground mt-0.5">The Testo Smart app opens. Connect your probes and take your readings.</p>
+                <div className="rounded-md border p-4 space-y-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Wifi className="w-4 h-4 text-blue-500" />
+                      <p className="text-xs font-semibold">WiFi Probes (860i, 440, etc.)</p>
+                    </div>
+                    <div className="rounded-md bg-muted/30 p-3 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-500/10 text-blue-500 font-bold text-[10px] shrink-0 mt-0.5">1</div>
+                        <p className="text-xs text-muted-foreground">Take your measurement in Testo Smart</p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-500/10 text-blue-500 font-bold text-[10px] shrink-0 mt-0.5">2</div>
+                        <p className="text-xs text-muted-foreground">Tap <strong>Export</strong> at the bottom of the measurement screen</p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-blue-500/10 text-blue-500 font-bold text-[10px] shrink-0 mt-0.5">3</div>
+                        <p className="text-xs text-muted-foreground">Choose <strong>HVAC Pro</strong> from the share sheet — data imports automatically</p>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-start gap-3">
-                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-bold text-xs shrink-0">2</div>
-                    <div className="text-xs">
-                      <p className="font-medium">Data comes back automatically</p>
-                      <p className="text-muted-foreground mt-0.5">When Testo finishes, it sends your measurements directly back to HVAC Pro.</p>
+
+                  <div className="border-t pt-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Smartphone className="w-4 h-4 text-green-500" />
+                      <p className="text-xs font-semibold">Bluetooth Probes (549i, 115i, 605i, 510i)</p>
                     </div>
+                    <div className="rounded-md bg-muted/30 p-3 space-y-2 mb-3">
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-green-500/10 text-green-500 font-bold text-[10px] shrink-0 mt-0.5">1</div>
+                        <p className="text-xs text-muted-foreground">Tap the button below to open Testo Smart in A2A mode</p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-green-500/10 text-green-500 font-bold text-[10px] shrink-0 mt-0.5">2</div>
+                        <p className="text-xs text-muted-foreground">Take your measurement, then tap <strong>Back to app</strong> — data transfers automatically</p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={launchTestoApp}
+                      disabled={a2aStatus === "launched" || a2aStatus === "fetching"}
+                      className="w-full"
+                      data-testid="button-launch-testo"
+                    >
+                      {a2aStatus === "launched" || a2aStatus === "fetching" ? (
+                        <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                      ) : (
+                        <Smartphone className="w-4 h-4 mr-2" />
+                      )}
+                      {a2aStatus === "launched" ? "Waiting for Testo Smart..." : a2aStatus === "fetching" ? "Receiving data..." : "Open Testo Smart (Bluetooth)"}
+                      {a2aStatus === "idle" && <ExternalLink className="w-3 h-3 ml-2 opacity-50" />}
+                    </Button>
                   </div>
                 </div>
-
-                <Button
-                  type="button"
-                  variant="default"
-                  onClick={launchTestoApp}
-                  disabled={a2aStatus === "launched" || a2aStatus === "fetching"}
-                  className="w-full"
-                  data-testid="button-launch-testo"
-                >
-                  {a2aStatus === "launched" || a2aStatus === "fetching" ? (
-                    <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Smartphone className="w-4 h-4 mr-2" />
-                  )}
-                  {a2aStatus === "launched" ? "Waiting for Testo Smart..." : a2aStatus === "fetching" ? "Receiving data..." : "Open Testo Smart App"}
-                  {a2aStatus === "idle" && <ExternalLink className="w-3 h-3 ml-2 opacity-50" />}
-                </Button>
 
                 {a2aStatus === "success" && (
                   <Alert className="border-green-500/50 bg-green-50 dark:bg-green-950/20">
@@ -760,9 +782,8 @@ export default function Readings() {
                   <Alert>
                     <Info className="h-4 w-4" />
                     <AlertDescription className="text-xs">
-                      <strong>Install HVAC Pro as an app for automatic data transfer.</strong> The Testo callback requires a native app.
-                      Build the Android APK from the <code className="text-[10px] bg-muted px-1 rounded">android/</code> folder using Android Studio, then install it on your phone.
-                      In the meantime, use the <strong>File</strong> or <strong>Paste</strong> tab to import exported Testo data.
+                      A2A callback not received. For WiFi probes, use the <strong>Export</strong> button in Testo Smart and share to HVAC Pro.
+                      For Bluetooth probes, make sure to tap <strong>Back to app</strong> after your measurement.
                       <Button
                         type="button"
                         variant="outline"
