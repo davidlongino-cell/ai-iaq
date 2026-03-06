@@ -1198,19 +1198,39 @@ Example response:
         if (!items || items.length === 0) continue;
         drawSubHeader(cat);
         for (const d of items) {
-          checkPage(14);
+          checkPage(16);
           const statusIcon = d.status === "pass" ? "✓" : d.status === "warning" ? "⚠" : "✗";
-          const statusColor: [number, number, number] = d.status === "pass" ? [34, 139, 34] : d.status === "warning" ? [200, 150, 0] : [200, 0, 0];
+          const statusLabel = d.status === "pass" ? "Pass" : d.status === "warning" ? "Warning" : "Fail";
+          const badgeBg: [number, number, number] = d.status === "pass" ? [34, 139, 34] : d.status === "warning" ? [220, 160, 0] : [200, 0, 0];
+          const badgeText: [number, number, number] = [255, 255, 255];
+
           doc.setFont("helvetica", "normal");
           doc.setFontSize(8.5);
-          doc.setTextColor(...statusColor);
-          doc.text(statusIcon, marginL + 8, y);
           doc.setTextColor(0, 0, 0);
-          doc.text(d.parameter, marginL + 22, y);
+          doc.text(d.parameter, marginL + 8, y);
+
           const valStr = d.value != null ? `${d.value} ${d.unit || ""}`.trim() : "";
           doc.setFont("helvetica", "bold");
-          doc.text(valStr, marginL + contentW - 8, y, { align: "right" });
-          y += 13;
+          doc.setFontSize(8.5);
+          doc.setTextColor(60, 60, 60);
+
+          const badgeW = doc.getTextWidth(statusLabel) + 10;
+          const badgeH = 11;
+          const badgeX = marginL + contentW - 8 - badgeW;
+          const badgeY = y - 8;
+          const valX = badgeX - 8;
+
+          doc.text(valStr, valX, y, { align: "right" });
+
+          doc.setFillColor(...badgeBg);
+          doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 3, 3, "F");
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(6.5);
+          doc.setTextColor(...badgeText);
+          doc.text(statusLabel, badgeX + badgeW / 2, badgeY + 7.5, { align: "center" });
+
+          doc.setTextColor(0, 0, 0);
+          y += 15;
         }
         y += 4;
       }
