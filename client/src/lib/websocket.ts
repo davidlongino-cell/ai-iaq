@@ -2,6 +2,7 @@ type MessageHandler = (data: any) => void;
 
 let ws: WebSocket | null = null;
 let currentSessionId: string | null = null;
+let currentRole: string | null = null;
 const handlers = new Set<MessageHandler>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -19,7 +20,7 @@ function connect() {
 
   ws.onopen = () => {
     if (currentSessionId) {
-      ws?.send(JSON.stringify({ type: "subscribe", sessionId: currentSessionId }));
+      ws?.send(JSON.stringify({ type: "subscribe", sessionId: currentSessionId, role: currentRole }));
     }
   };
 
@@ -40,12 +41,19 @@ function connect() {
   };
 }
 
-export function subscribeToSession(sessionId: string) {
+export function subscribeToSession(sessionId: string, role?: string) {
   currentSessionId = sessionId;
+  currentRole = role || "viewer";
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     connect();
   } else {
-    ws.send(JSON.stringify({ type: "subscribe", sessionId }));
+    ws.send(JSON.stringify({ type: "subscribe", sessionId, role: currentRole }));
+  }
+}
+
+export function sendWsMessage(data: any) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(data));
   }
 }
 
@@ -61,6 +69,7 @@ export function disconnectWs() {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
   currentSessionId = null;
+  currentRole = null;
   handlers.clear();
   ws?.close();
   ws = null;

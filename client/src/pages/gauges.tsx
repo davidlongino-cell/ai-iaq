@@ -21,17 +21,19 @@ import {
   Users,
   Copy,
   Check,
+  Video,
+  VideoOff,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
 import { getSatTemp, calculatePerformance } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
-import { subscribeToSession, onSessionMessage, disconnectWs } from "@/lib/websocket";
+import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 
 function AnalogGauge({
   value,
@@ -257,10 +259,66 @@ export default function Gauges() {
   const [viewerCount, setViewerCount] = useState(0);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+
+  const createPeerForViewer = useCallback((viewerId: string) => {
+    const stream = streamRef.current;
+    if (!stream) return;
+
+    const existing = peerConnectionsRef.current.get(viewerId);
+    if (existing) existing.close();
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
+    peerConnectionsRef.current.set(viewerId, pc);
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        sendWsMessage({ type: "webrtc_ice", candidate: e.candidate, targetId: viewerId });
+      }
+    };
+
+    pc.createOffer().then((offer) => {
+      pc.setLocalDescription(offer);
+      sendWsMessage({ type: "webrtc_offer", offer, targetId: viewerId });
+    }).catch(() => {});
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    peerConnectionsRef.current.forEach((pc) => pc.close());
+    peerConnectionsRef.current.clear();
+    sendWsMessage({ type: "camera_stopped" });
+    setCameraOn(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+      setCameraOn(true);
+      subscribeToSession(selectedSessionId, "broadcaster");
+    } catch (err: any) {
+      toast({ title: "Camera Error", description: err.message || "Could not access camera", variant: "destructive" });
+    }
+  }, [toast, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
-    subscribeToSession(selectedSessionId);
+    subscribeToSession(selectedSessionId, cameraOn ? "broadcaster" : "viewer");
     const unsub = onSessionMessage((msg) => {
       if (msg.type === "reading_update") {
         queryClient.invalidateQueries({ queryKey: [`/api/sessions/${selectedSessionId}/readings`] });
@@ -268,14 +326,27 @@ export default function Gauges() {
         queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       } else if (msg.type === "viewers") {
         setViewerCount(msg.count);
+      } else if (msg.type === "viewer_joined" && msg.viewerId) {
+        createPeerForViewer(msg.viewerId);
+      } else if (msg.type === "webrtc_answer" && msg.fromId) {
+        const pc = peerConnectionsRef.current.get(msg.fromId);
+        if (pc && msg.answer) {
+          pc.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(() => {});
+        }
+      } else if (msg.type === "webrtc_ice" && msg.fromId) {
+        const pc = peerConnectionsRef.current.get(msg.fromId);
+        if (pc && msg.candidate) {
+          pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+        }
       }
     });
     return () => {
       unsub();
+      if (cameraOn) stopCamera();
       disconnectWs();
       setViewerCount(0);
     };
-  }, [selectedSessionId]);
+  }, [selectedSessionId, cameraOn]);
 
   const handleShare = async () => {
     if (!selectedSessionId) return;
@@ -582,6 +653,17 @@ export default function Gauges() {
               </Badge>
             )}
             {selectedSessionId && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => cameraOn ? stopCamera() : startCamera()}
+                data-testid="button-camera-toggle"
+                className={cameraOn ? "text-red-500" : ""}
+              >
+                {cameraOn ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+              </Button>
+            )}
+            {selectedSessionId && (
               <Button variant="ghost" size="icon" onClick={handleShare} data-testid="button-share-live">
                 {copied ? <Check className="w-4 h-4 text-green-500" /> : <Share2 className="w-4 h-4" />}
               </Button>
@@ -602,6 +684,33 @@ export default function Gauges() {
             ))}
           </SelectContent>
         </Select>
+
+        {cameraOn && (
+          <div className="relative rounded-lg overflow-hidden bg-black" data-testid="camera-preview">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-32 object-cover"
+            />
+            <div className="absolute top-2 left-2 flex items-center gap-1">
+              <Badge variant="destructive" className="gap-1 text-[10px]">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                BROADCASTING
+              </Badge>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute top-1 right-1 text-white hover:bg-white/20 h-7 w-7"
+              onClick={stopCamera}
+              data-testid="button-stop-camera"
+            >
+              <VideoOff className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        )}
 
         {session && (
           <>

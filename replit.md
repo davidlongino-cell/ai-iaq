@@ -68,6 +68,11 @@ Multiple data import methods using official Testo protocols:
 - Service manager opens link in any browser → read-only live view with analog gauges, data tabs, diagnostics
 - Server broadcasts `reading_update`, `session_update`, `viewers` events to all subscribers
 - Share tokens stored in `shareToken` column on `test_sessions` table
+- **Live Camera**: Technician taps Video icon on Gauges → captures rear camera → streams via WebRTC peer-to-peer
+  - WebSocket server relays WebRTC signaling (offer/answer/ICE candidates) between broadcaster and viewers
+  - Manager sees live camera feed above gauges on Live View page, with expand/collapse toggle
+  - Uses `facingMode: "environment"` for rear camera (show the equipment, not face)
+  - No TURN server — works on same network; STUN via `stun.l.google.com:19302`
 - Key files: `server/websocket.ts`, `client/src/lib/websocket.ts`, `client/src/pages/live-view.tsx`
 
 ## File Structure

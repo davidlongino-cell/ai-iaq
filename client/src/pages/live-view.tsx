@@ -1,23 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
-  Gauge,
-  Thermometer,
-  Wind,
-  Snowflake,
   Fan,
   Airplay,
   CircuitBoard,
   CloudSun,
-  Settings2,
   Users,
   Radio,
+  Video,
+  VideoOff,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
 import { getSatTemp } from "@/lib/hvac-diagnostics";
-import { subscribeToSession, onSessionMessage, disconnectWs } from "@/lib/websocket";
+import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 
 function AnalogGauge({
   value,
@@ -66,7 +66,7 @@ function AnalogGauge({
   return (
     <div className="flex flex-col items-center">
       <svg viewBox="0 0 200 160" className="w-full max-w-[180px]">
-        <circle cx={cx} cy={cy} r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="636" strokeDashoffset="159" className={`text-muted/30`} style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="636" strokeDashoffset="159" className="text-muted/30" style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
         <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth="4" strokeDasharray={`${fraction * 477} 636`} strokeDashoffset="0" style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
         {ticks}
         <line
@@ -110,9 +110,54 @@ export default function LiveView() {
   const [readings, setReadings] = useState<Reading[]>([]);
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
   const [viewerCount, setViewerCount] = useState(0);
-  const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("outdoor");
+  const [cameraAvailable, setCameraAvailable] = useState(false);
+  const [videoExpanded, setVideoExpanded] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const broadcasterIdRef = useRef<string | null>(null);
+
+  const handleWebRTCOffer = (offer: RTCSessionDescriptionInit, fromId: string) => {
+    (async () => {
+      try {
+        if (peerConnectionRef.current) {
+          peerConnectionRef.current.close();
+        }
+        broadcasterIdRef.current = fromId;
+
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+        });
+        peerConnectionRef.current = pc;
+
+        pc.ontrack = (event) => {
+          if (videoRef.current && event.streams[0]) {
+            videoRef.current.srcObject = event.streams[0];
+          }
+        };
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            sendWsMessage({ type: "webrtc_ice", candidate: e.candidate, targetId: fromId });
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+            if (videoRef.current) videoRef.current.srcObject = null;
+          }
+        };
+
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendWsMessage({ type: "webrtc_answer", answer, targetId: fromId });
+      } catch (err) {
+        console.error("WebRTC answer error:", err);
+      }
+    })();
+  };
 
   useEffect(() => {
     fetch(`/api/shared/${params.token}`)
@@ -126,7 +171,6 @@ export default function LiveView() {
         setDiagnostics(data.diagnostics);
 
         subscribeToSession(data.session.id);
-        setConnected(true);
       })
       .catch((err) => setError(err.message));
 
@@ -146,11 +190,27 @@ export default function LiveView() {
         setSession(msg.session);
       } else if (msg.type === "viewers") {
         setViewerCount(msg.count);
+      } else if (msg.type === "camera_available") {
+        setCameraAvailable(msg.available);
+        if (!msg.available) {
+          peerConnectionRef.current?.close();
+          peerConnectionRef.current = null;
+          broadcasterIdRef.current = null;
+          if (videoRef.current) videoRef.current.srcObject = null;
+        }
+      } else if (msg.type === "webrtc_offer" && msg.fromId) {
+        handleWebRTCOffer(msg.offer, msg.fromId);
+      } else if (msg.type === "webrtc_ice" && msg.fromId) {
+        if (peerConnectionRef.current && msg.candidate) {
+          peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+        }
       }
     });
 
     return () => {
       unsub();
+      peerConnectionRef.current?.close();
+      peerConnectionRef.current = null;
       disconnectWs();
     };
   }, [params.token]);
@@ -192,6 +252,8 @@ export default function LiveView() {
     { id: "environment", icon: CloudSun, label: "Weather" },
   ];
 
+  const hasVideo = cameraAvailable && videoRef.current?.srcObject;
+
   return (
     <div className="min-h-screen bg-background">
       <div className="max-w-lg mx-auto p-4 space-y-3">
@@ -201,6 +263,12 @@ export default function LiveView() {
             <p className="text-xs text-muted-foreground">{session.systemType} · {session.refrigerantType}</p>
           </div>
           <div className="flex items-center gap-2">
+            {cameraAvailable && (
+              <Badge variant="outline" className="gap-1 text-[10px]" data-testid="badge-camera">
+                <Video className="w-3 h-3 text-red-500" />
+                CAM
+              </Badge>
+            )}
             <Badge variant="outline" className="gap-1" data-testid="badge-live">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
               LIVE
@@ -213,6 +281,43 @@ export default function LiveView() {
             )}
           </div>
         </div>
+
+        {cameraAvailable && (
+          <div
+            className={`relative rounded-lg overflow-hidden bg-black ${videoExpanded ? "aspect-video" : "h-48"}`}
+            data-testid="live-camera-feed"
+          >
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              className="w-full h-full object-contain"
+            />
+            <div className="absolute top-2 left-2">
+              <Badge variant="destructive" className="gap-1 text-[10px]">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                LIVE CAMERA
+              </Badge>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute top-1 right-1 text-white hover:bg-white/20 h-7 w-7"
+              onClick={() => setVideoExpanded(!videoExpanded)}
+              data-testid="button-toggle-video-size"
+            >
+              {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </Button>
+            {!videoRef.current?.srcObject && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="text-center text-white/60">
+                  <Video className="w-8 h-8 mx-auto mb-1 animate-pulse" />
+                  <p className="text-xs">Connecting to camera...</p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <AnalogGauge
