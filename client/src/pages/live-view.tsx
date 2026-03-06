@@ -157,9 +157,16 @@ export default function LiveView() {
   const [activeTab, setActiveTab] = useState<TabId>("outdoor");
   const [cameraAvailable, setCameraAvailable] = useState(false);
   const [videoExpanded, setVideoExpanded] = useState(false);
+  const [videoState, setVideoState] = useState<"waiting" | "connecting" | "connected" | "failed">("waiting");
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
+
+  const iceServers = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+  ];
 
   const handleWebRTCOffer = (offer: RTCSessionDescriptionInit, fromId: string) => {
     (async () => {
@@ -168,15 +175,16 @@ export default function LiveView() {
           peerConnectionRef.current.close();
         }
         broadcasterIdRef.current = fromId;
+        setVideoState("connecting");
 
-        const pc = new RTCPeerConnection({
-          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-        });
+        const pc = new RTCPeerConnection({ iceServers });
         peerConnectionRef.current = pc;
 
         pc.ontrack = (event) => {
           if (videoRef.current && event.streams[0]) {
             videoRef.current.srcObject = event.streams[0];
+            videoRef.current.play().catch(() => {});
+            setVideoState("connected");
           }
         };
 
@@ -187,8 +195,11 @@ export default function LiveView() {
         };
 
         pc.onconnectionstatechange = () => {
-          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+          if (pc.connectionState === "connected") {
+            setVideoState("connected");
+          } else if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
             if (videoRef.current) videoRef.current.srcObject = null;
+            setVideoState("failed");
           }
         };
 
@@ -198,6 +209,7 @@ export default function LiveView() {
         sendWsMessage({ type: "webrtc_answer", answer, targetId: fromId });
       } catch (err) {
         console.error("WebRTC answer error:", err);
+        setVideoState("failed");
       }
     })();
   };
@@ -235,11 +247,14 @@ export default function LiveView() {
         setViewerCount(msg.count);
       } else if (msg.type === "camera_available") {
         setCameraAvailable(msg.available);
-        if (!msg.available) {
+        if (msg.available) {
+          setVideoState("waiting");
+        } else {
           peerConnectionRef.current?.close();
           peerConnectionRef.current = null;
           broadcasterIdRef.current = null;
           if (videoRef.current) videoRef.current.srcObject = null;
+          setVideoState("waiting");
         }
       } else if (msg.type === "webrtc_offer" && msg.fromId) {
         handleWebRTCOffer(msg.offer, msg.fromId);
@@ -332,12 +347,22 @@ export default function LiveView() {
               ref={videoRef}
               autoPlay
               playsInline
+              muted
               className="w-full h-full object-contain"
             />
+            {videoState !== "connected" && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <p className="text-white/70 text-xs">
+                  {videoState === "waiting" ? "Waiting for camera feed..." :
+                   videoState === "connecting" ? "Connecting to camera..." :
+                   "Camera connection lost. Waiting for reconnect..."}
+                </p>
+              </div>
+            )}
             <div className="absolute top-2 left-2">
-              <Badge variant="destructive" className="gap-1 text-[10px]">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                LIVE CAMERA
+              <Badge variant={videoState === "connected" ? "destructive" : "secondary"} className="gap-1 text-[10px]">
+                <span className={`w-1.5 h-1.5 rounded-full ${videoState === "connected" ? "bg-white animate-pulse" : "bg-yellow-400"}`} />
+                {videoState === "connected" ? "LIVE CAMERA" : videoState === "connecting" ? "CONNECTING..." : "CAMERA"}
               </Badge>
             </div>
             <Button
