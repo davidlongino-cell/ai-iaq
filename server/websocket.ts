@@ -59,6 +59,14 @@ export function setupWebSocket(httpServer: Server) {
 
           if (role === "broadcaster") {
             broadcastToSession(msg.sessionId, { type: "camera_available", available: true }, ws);
+            const viewers = sessionViewers.get(msg.sessionId);
+            if (viewers) {
+              for (const v of viewers) {
+                if (v !== clientInfo && v.role === "viewer") {
+                  ws.send(JSON.stringify({ type: "viewer_joined", viewerId: v.clientId }));
+                }
+              }
+            }
           }
 
           if (role === "viewer") {
