@@ -23,6 +23,7 @@ import {
   Check,
   Video,
   VideoOff,
+  SwitchCamera,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
@@ -260,6 +261,7 @@ export default function Gauges() {
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -299,10 +301,10 @@ export default function Gauges() {
     setCameraOn(false);
   }, []);
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (facing: "environment" | "user" = "environment") => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -315,6 +317,34 @@ export default function Gauges() {
       toast({ title: "Camera Error", description: err.message || "Could not access camera", variant: "destructive" });
     }
   }, [toast, selectedSessionId]);
+
+  const flipCamera = useCallback(async () => {
+    const newFacing = facingMode === "environment" ? "user" : "environment";
+    setFacingMode(newFacing);
+
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: newFacing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+
+      peerConnectionsRef.current.forEach((pc, viewerId) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === "video");
+        const newTrack = stream.getVideoTracks()[0];
+        if (sender && newTrack) {
+          sender.replaceTrack(newTrack);
+        }
+      });
+    } catch (err: any) {
+      toast({ title: "Camera Error", description: err.message || "Could not switch camera", variant: "destructive" });
+    }
+  }, [facingMode, toast]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -700,15 +730,26 @@ export default function Gauges() {
                 BROADCASTING
               </Badge>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-1 right-1 text-white hover:bg-white/20 h-7 w-7"
-              onClick={stopCamera}
-              data-testid="button-stop-camera"
-            >
-              <VideoOff className="w-3.5 h-3.5" />
-            </Button>
+            <div className="absolute top-1 right-1 flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white hover:bg-white/20 h-7 w-7"
+                onClick={flipCamera}
+                data-testid="button-flip-camera"
+              >
+                <SwitchCamera className="w-3.5 h-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white hover:bg-white/20 h-7 w-7"
+                onClick={stopCamera}
+                data-testid="button-stop-camera"
+              >
+                <VideoOff className="w-3.5 h-3.5" />
+              </Button>
+            </div>
           </div>
         )}
 
