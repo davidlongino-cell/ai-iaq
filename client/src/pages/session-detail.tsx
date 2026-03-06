@@ -18,6 +18,8 @@ import {
   Zap,
   Cloud,
   TrendingUp,
+  Camera,
+  Trash2,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -39,6 +41,10 @@ export default function SessionDetail() {
 
   const { data: diagnostics } = useQuery<DiagnosticResult[]>({
     queryKey: ["/api/sessions", id, "diagnostics"],
+  });
+
+  const { data: sessionImages } = useQuery<{ id: string; fileName: string; fileType: string; source: string; label: string | null; createdAt: string }[]>({
+    queryKey: ["/api/sessions", id, "images"],
   });
 
   const completeMutation = useMutation({
@@ -186,6 +192,12 @@ export default function SessionDetail() {
             <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
             <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
             <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
+            {sessionImages && sessionImages.length > 0 && (
+              <TabsTrigger value="images" data-testid="tab-images">
+                <Camera className="w-3 h-3 mr-1" />
+                Images ({sessionImages.length})
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="readings" className="mt-4 space-y-4">
@@ -595,6 +607,56 @@ export default function SessionDetail() {
                   <TrendingUp className="w-10 h-10 text-muted-foreground/30 mb-3" />
                   <p className="text-muted-foreground">No performance data available</p>
                   <p className="text-sm text-muted-foreground/70 mt-1">Add readings to calculate performance</p>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="images" className="mt-4">
+            {sessionImages && sessionImages.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {sessionImages.map((img) => (
+                  <Card key={img.id}>
+                    <CardContent className="p-3 space-y-2">
+                      <img
+                        src={`/api/images/${img.id}/data`}
+                        alt={img.fileName}
+                        className="w-full rounded-lg border object-contain max-h-64 bg-muted/30"
+                        data-testid={`img-session-${img.id}`}
+                      />
+                      <div className="flex justify-between items-center">
+                        <div className="text-[10px] text-muted-foreground truncate">
+                          <p className="font-medium text-xs text-foreground">{img.fileName}</p>
+                          <p>{new Date(img.createdAt).toLocaleString()}</p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={async () => {
+                            try {
+                              await apiRequest("DELETE", `/api/images/${img.id}`);
+                              queryClient.invalidateQueries({ queryKey: ["/api/sessions", id, "images"] });
+                              toast({ title: "Image deleted" });
+                            } catch (err: any) {
+                              toast({ title: "Error", description: err.message, variant: "destructive" });
+                            }
+                          }}
+                          data-testid={`button-delete-image-${img.id}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <Camera className="w-10 h-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No images attached</p>
+                  <p className="text-sm text-muted-foreground/70 mt-1">Share thermal images from Testo Smart to attach them</p>
                 </CardContent>
               </Card>
             )}

@@ -17,8 +17,19 @@ import {
   AlertTriangle,
   CheckCircle,
   XCircle,
+  Camera,
 } from "lucide-react";
 import type { Report, TestSession } from "@shared/schema";
+
+interface SessionImage {
+  id: string;
+  sessionId: string;
+  fileName: string;
+  fileType: string;
+  source: string;
+  label: string | null;
+  createdAt: string;
+}
 
 export default function ReportDetail() {
   const { id } = useParams<{ id: string }>();
@@ -29,6 +40,11 @@ export default function ReportDetail() {
 
   const { data: session } = useQuery<TestSession>({
     queryKey: ["/api/sessions", report?.sessionId],
+    enabled: !!report?.sessionId,
+  });
+
+  const { data: sessionImages } = useQuery<SessionImage[]>({
+    queryKey: ["/api/sessions", report?.sessionId, "images"],
     enabled: !!report?.sessionId,
   });
 
@@ -289,6 +305,35 @@ export default function ReportDetail() {
                       </div>
                     );
                   })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {sessionImages && sessionImages.length > 0 && (
+            <Card className="mt-4 print:border print:shadow-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-primary print:text-black" />
+                  Thermal Images ({sessionImages.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {sessionImages.map((img) => (
+                    <div key={img.id} className="space-y-1.5">
+                      <img
+                        src={`/api/images/${img.id}/data`}
+                        alt={img.fileName}
+                        className="w-full rounded-lg border object-contain max-h-64 bg-muted/30"
+                        data-testid={`img-thermal-${img.id}`}
+                      />
+                      <div className="flex justify-between items-center text-[10px] text-muted-foreground">
+                        <span className="truncate">{img.fileName}</span>
+                        <span className="shrink-0 ml-2">{new Date(img.createdAt).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </CardContent>
             </Card>
