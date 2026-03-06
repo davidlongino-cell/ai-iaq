@@ -19,6 +19,7 @@ import {
   CheckCircle,
   XCircle,
   Camera,
+  Clipboard,
 } from "lucide-react";
 import { useState } from "react";
 import type { Report, TestSession } from "@shared/schema";
@@ -174,6 +175,68 @@ export default function ReportDetail() {
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Equipment:</span>
                       <span className="font-medium">{session.equipmentInfo}</span>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {session && (session.outdoorUnitMake || session.indoorUnitMake) && (
+            <Card className="mt-4 print:border print:shadow-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Clipboard className="w-4 h-4 text-primary print:text-black" />
+                  Equipment Information
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {session.outdoorUnitMake && (
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Outdoor Unit</p>
+                      <div className="space-y-1.5 text-sm">
+                        <DataRow label="Manufacturer" value={session.outdoorUnitMake} />
+                        {session.outdoorUnitModel && <DataRow label="Model" value={session.outdoorUnitModel} />}
+                        {session.outdoorUnitSerial && <DataRow label="Serial" value={session.outdoorUnitSerial} />}
+                        {session.outdoorUnitSpecs && typeof session.outdoorUnitSpecs === "object" && (() => {
+                          const s = session.outdoorUnitSpecs as any;
+                          return (
+                            <>
+                              {s.refrigerantType && <DataRow label="Refrigerant" value={s.refrigerantType} />}
+                              {s.tonnage && <DataRow label="Tonnage" value={`${s.tonnage} Ton`} />}
+                              {s.seerRating && <DataRow label="SEER" value={s.seerRating} />}
+                              {s.voltage && <DataRow label="Voltage" value={s.voltage} />}
+                              {s.minCircuitAmpacity && <DataRow label="MCA" value={`${s.minCircuitAmpacity}A`} />}
+                              {s.maxFuseSize && <DataRow label="Max Fuse/MOCP" value={`${s.maxFuseSize}A`} />}
+                              {s.rla && <DataRow label="RLA" value={`${s.rla}A`} />}
+                              {s.lra && <DataRow label="LRA" value={`${s.lra}A`} />}
+                              {s.yearManufactured && <DataRow label="Year" value={s.yearManufactured} />}
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                  {session.indoorUnitMake && (
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Indoor Unit</p>
+                      <div className="space-y-1.5 text-sm">
+                        <DataRow label="Manufacturer" value={session.indoorUnitMake} />
+                        {session.indoorUnitModel && <DataRow label="Model" value={session.indoorUnitModel} />}
+                        {session.indoorUnitSerial && <DataRow label="Serial" value={session.indoorUnitSerial} />}
+                        {session.indoorUnitSpecs && typeof session.indoorUnitSpecs === "object" && (() => {
+                          const s = session.indoorUnitSpecs as any;
+                          return (
+                            <>
+                              {s.voltage && <DataRow label="Voltage" value={s.voltage} />}
+                              {s.rla && <DataRow label="RLA" value={`${s.rla}A`} />}
+                              {s.lra && <DataRow label="LRA" value={`${s.lra}A`} />}
+                              {s.yearManufactured && <DataRow label="Year" value={s.yearManufactured} />}
+                            </>
+                          );
+                        })()}
+                      </div>
                     </div>
                   )}
                 </div>

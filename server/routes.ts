@@ -943,6 +943,45 @@ Example response:
       }
     }
 
+    if (session && (session.outdoorUnitMake || session.indoorUnitMake)) {
+      drawSectionHeader("Equipment Information");
+
+      if (session.outdoorUnitMake) {
+        drawSubHeader("Outdoor Unit");
+        drawDataRow("Manufacturer:", session.outdoorUnitMake);
+        if (session.outdoorUnitModel) drawDataRow("Model:", session.outdoorUnitModel);
+        if (session.outdoorUnitSerial) drawDataRow("Serial:", session.outdoorUnitSerial);
+        const oSpecs = session.outdoorUnitSpecs as any;
+        if (oSpecs) {
+          if (oSpecs.refrigerantType) drawDataRow("Refrigerant:", oSpecs.refrigerantType);
+          if (oSpecs.tonnage) drawDataRow("Tonnage:", `${oSpecs.tonnage} Ton`);
+          if (oSpecs.seerRating) drawDataRow("SEER:", oSpecs.seerRating);
+          if (oSpecs.voltage) drawDataRow("Voltage:", oSpecs.voltage);
+          if (oSpecs.minCircuitAmpacity) drawDataRow("MCA:", `${oSpecs.minCircuitAmpacity}A`);
+          if (oSpecs.maxFuseSize) drawDataRow("Max Fuse/MOCP:", `${oSpecs.maxFuseSize}A`);
+          if (oSpecs.rla) drawDataRow("RLA:", `${oSpecs.rla}A`);
+          if (oSpecs.lra) drawDataRow("LRA:", `${oSpecs.lra}A`);
+          if (oSpecs.yearManufactured) drawDataRow("Year Manufactured:", oSpecs.yearManufactured);
+        }
+        drawSeparator();
+      }
+
+      if (session.indoorUnitMake) {
+        drawSubHeader("Indoor Unit");
+        drawDataRow("Manufacturer:", session.indoorUnitMake);
+        if (session.indoorUnitModel) drawDataRow("Model:", session.indoorUnitModel);
+        if (session.indoorUnitSerial) drawDataRow("Serial:", session.indoorUnitSerial);
+        const iSpecs = session.indoorUnitSpecs as any;
+        if (iSpecs) {
+          if (iSpecs.voltage) drawDataRow("Voltage:", iSpecs.voltage);
+          if (iSpecs.rla) drawDataRow("RLA:", `${iSpecs.rla}A`);
+          if (iSpecs.lra) drawDataRow("LRA:", `${iSpecs.lra}A`);
+          if (iSpecs.yearManufactured) drawDataRow("Year Manufactured:", iSpecs.yearManufactured);
+        }
+        drawSeparator();
+      }
+    }
+
     const colW = (contentW - 12) / 3;
     const colStarts = [marginL, marginL + colW + 6, marginL + colW * 2 + 12];
 
