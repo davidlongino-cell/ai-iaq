@@ -349,6 +349,13 @@ export async function registerRoutes(
 
     const tons = session.nominalTonnage || 3;
     const btu = tons * 12000;
+    const isTXV = session.meteringDevice === "TXV" || session.meteringDevice === "EEV"
+      || session.meteringDevice === "TXV (Thermostatic Expansion Valve)" || session.meteringDevice === "EEV (Electronic Expansion Valve)";
+    const superheatTargetMin = isTXV ? 5 : 8;
+    const superheatTargetMax = isTXV ? 15 : 20;
+    const superheatTarget = Math.round((superheatTargetMin + superheatTargetMax) / 2 * 10) / 10;
+    const subcoolingTarget = isTXV ? 10 : 10;
+
     let tempSplitTarget = null;
     let tempSplitActual = null;
     if (latestReading.returnTemp != null && latestReading.outdoorAirTemp != null) {
@@ -365,6 +372,30 @@ export async function registerRoutes(
     const ap = latestReading.ahuPower ?? (latestReading.ahuVoltage && latestReading.ahuAmperage && latestReading.ahuPowerFactor
       ? latestReading.ahuVoltage * latestReading.ahuAmperage * latestReading.ahuPowerFactor : null);
     if (cp != null || ap != null) totalPower = (cp || 0) + (ap || 0);
+
+    let fanEfficacy = null;
+    if (latestReading.airflowEstimated != null && ap != null && ap > 0) {
+      fanEfficacy = Math.round((latestReading.airflowEstimated / ap) * 10) / 10;
+    }
+
+    let sensibleCapacity = null;
+    let dehumidification = null;
+    if (latestReading.returnTemp != null && latestReading.supplyTemp != null && latestReading.airflowEstimated != null) {
+      sensibleCapacity = Math.round(1.08 * latestReading.airflowEstimated * (latestReading.returnTemp - latestReading.supplyTemp));
+    }
+    if (latestReading.returnWetBulb != null && latestReading.supplyWetBulb != null) {
+      dehumidification = latestReading.returnWetBulb > latestReading.supplyWetBulb ? "Yes" : "No";
+    }
+
+    const normalizedBtu = Math.round(tons * 12000 * (latestReading.outdoorAirTemp != null ? (1 - (latestReading.outdoorAirTemp - 95) * 0.01) : 1));
+    const normalizedTons = Math.round(normalizedBtu / 12000 * 10) / 10;
+
+    let sensibleHeatRatio = null;
+    if (sensibleCapacity != null && btu > 0) {
+      sensibleHeatRatio = Math.round((sensibleCapacity / btu) * 100) / 100;
+    }
+
+    let filterFaceVelocity = null;
 
     const report = await storage.createReport({
       sessionId: session.id,
@@ -386,7 +417,9 @@ export async function registerRoutes(
         dischargeLineTemp: latestReading.dischargeLineTemp,
         outdoorAirTemp: latestReading.outdoorAirTemp,
         superheat: latestReading.superheat,
+        superheatTarget,
         subcooling: latestReading.subcooling,
+        subcoolingTarget,
         compressionRatio: latestReading.compressionRatio,
         returnTemp: latestReading.returnTemp,
         returnRh: latestReading.returnRh,
@@ -414,13 +447,18 @@ export async function registerRoutes(
       performanceCalcs: {
         nominalCapacityTons: tons,
         nominalCapacityBtu: btu,
+        normalizedCapacityTons: normalizedTons,
+        normalizedCapacityBtu: normalizedBtu,
+        sensibleCapacity,
+        sensibleHeatRatio,
+        dehumidification,
         tempSplitTarget,
         tempSplitActual,
         totalPower: totalPower ? Math.round(totalPower) : null,
         eer: totalPower && totalPower > 0 ? Math.round((btu / totalPower) * 10) / 10 : null,
         approxSeer: totalPower && totalPower > 0 ? Math.round((btu / totalPower) * 1.12 * 10) / 10 : null,
-        fanEfficacy: null,
-        filterFaceVelocity: null,
+        fanEfficacy,
+        filterFaceVelocity,
       },
     });
 

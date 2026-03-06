@@ -122,40 +122,28 @@ export default function ReportDetail() {
             <Card className="print:border print:shadow-none">
               <CardContent className="p-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">System Type:</span>
-                    <span className="font-medium">{session.systemType}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Refrigerant:</span>
-                    <span className="font-medium">{session.refrigerantType}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Nominal Tonnage:</span>
-                    <span className="font-medium">{session.nominalTonnage ?? "--"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Metering Device:</span>
-                    <span className="font-medium">{session.meteringDevice ?? "--"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">SEER:</span>
-                    <span className="font-medium">{session.seerRating ?? "--"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Nom. Airflow:</span>
-                    <span className="font-medium">{session.nominalAirflow ?? "400"} SCFM/Ton</span>
-                  </div>
                   {session.customerName && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Customer:</span>
                       <span className="font-medium">{session.customerName}</span>
                     </div>
                   )}
+                  {session.customerAddress && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Address:</span>
+                      <span className="font-medium">{session.customerAddress}</span>
+                    </div>
+                  )}
                   {session.technicianName && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Technician:</span>
                       <span className="font-medium">{session.technicianName}</span>
+                    </div>
+                  )}
+                  {session.equipmentInfo && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Equipment:</span>
+                      <span className="font-medium">{session.equipmentInfo}</span>
                     </div>
                   )}
                 </div>
@@ -189,9 +177,16 @@ export default function ReportDetail() {
                     <DataRow label="Discharge Line Temp (°F)" value={readingsSummary.dischargeLineTemp} />
                     <DataRow label="Outdoor Air Temp (°F)" value={readingsSummary.outdoorAirTemp} />
                     <Separator className="my-2" />
+                    <DataRow label="Superheat Target (°F)" value={readingsSummary.superheatTarget} />
                     <DataRow label="Superheat (°F)" value={readingsSummary.superheat} highlight />
+                    <DataRow label="Subcooling Target (°F)" value={readingsSummary.subcoolingTarget} />
                     <DataRow label="Subcooling (°F)" value={readingsSummary.subcooling} highlight />
                     <DataRow label="Compression Ratio" value={readingsSummary.compressionRatio} />
+                    <Separator className="my-2" />
+                    <DataRow label="Condenser Voltage" value={readingsSummary.condenserVoltage} />
+                    <DataRow label="Condenser Amperage" value={readingsSummary.condenserAmperage} />
+                    <DataRow label="Condenser Power Factor" value={readingsSummary.condenserPowerFactor} />
+                    <DataRow label="Condenser Power (W)" value={readingsSummary.condenserPower} />
                   </div>
                 </CardContent>
               </Card>
@@ -213,7 +208,12 @@ export default function ReportDetail() {
                     <DataRow label="Supply Wet Bulb (°F)" value={readingsSummary.supplyWetBulb} />
                     <Separator className="my-2" />
                     <DataRow label="Airflow, Estimated (SCFM)" value={readingsSummary.airflowEstimated ? readingsSummary.airflowEstimated.toLocaleString() : null} />
-                    <DataRow label="Total Ext. Static Press (inH2O)" value={readingsSummary.totalExternalStaticPressure} />
+                    <DataRow label="Total Ext. Static Pres (inH2O)" value={readingsSummary.totalExternalStaticPressure} />
+                    <Separator className="my-2" />
+                    <DataRow label="AHU Voltage" value={readingsSummary.ahuVoltage} />
+                    <DataRow label="AHU Amperage" value={readingsSummary.ahuAmperage} />
+                    <DataRow label="AHU Power Factor" value={readingsSummary.ahuPowerFactor} />
+                    <DataRow label="AHU Power (W)" value={readingsSummary.ahuPower} />
                   </div>
                 </CardContent>
               </Card>
@@ -222,11 +222,22 @@ export default function ReportDetail() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm flex items-center gap-2">
                     <Cloud className="w-4 h-4 text-primary print:text-black" />
-                    Weather & Environment
+                    System Profile & Weather Data
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pb-4">
                   <div className="space-y-1.5 text-sm">
+                    {session && (
+                      <>
+                        <DataRow label="System Type" value={session.systemType} />
+                        <DataRow label="Nominal Tonnage" value={session.nominalTonnage} />
+                        <DataRow label="Refrigerant" value={session.refrigerantType} />
+                        <DataRow label="Nom. Airflow (SCFM/Ton)" value={session.nominalAirflow ?? 400} />
+                        <DataRow label="SEER" value={session.seerRating} />
+                        <DataRow label="Metering Device" value={session.meteringDevice} />
+                        <Separator className="my-2" />
+                      </>
+                    )}
                     <DataRow label="Atmospheric Pressure (PSIA)" value={readingsSummary.atmosphericPressure} />
                     <DataRow label="Elevation (ft)" value={readingsSummary.elevation} />
                     <DataRow label="Temperature (°F)" value={readingsSummary.weatherTemp} />
@@ -246,23 +257,37 @@ export default function ReportDetail() {
               <CardContent className="pb-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
                   <div>
-                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Capacity</p>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Capacity Calculations</p>
                     <DataRow label="Nominal" value={
                       performanceCalcs.nominalCapacityTons
                         ? `${performanceCalcs.nominalCapacityTons} Tons / ${performanceCalcs.nominalCapacityBtu?.toLocaleString()} Btu/h`
                         : "--"
                     } />
+                    <DataRow label="Normalized" value={
+                      performanceCalcs.normalizedCapacityTons
+                        ? `${performanceCalcs.normalizedCapacityTons} Tons / ${performanceCalcs.normalizedCapacityBtu?.toLocaleString()} Btu/h`
+                        : "--"
+                    } />
+                    <DataRow label="Sensible" value={
+                      performanceCalcs.sensibleCapacity
+                        ? `${performanceCalcs.sensibleCapacity.toLocaleString()} Btu/h`
+                        : "--"
+                    } />
+                    <DataRow label="Sensible Heat Ratio" value={performanceCalcs.sensibleHeatRatio} />
                   </div>
                   <div>
-                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Air-side</p>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Air-side Performance</p>
                     <DataRow label="Temp Split Target" value={performanceCalcs.tempSplitTarget ? `${performanceCalcs.tempSplitTarget}°F` : "--"} />
-                    <DataRow label="Temp Split Actual" value={performanceCalcs.tempSplitActual ? `${performanceCalcs.tempSplitActual}°F` : "--"} highlight />
+                    <DataRow label="Temp Split" value={performanceCalcs.tempSplitActual ? `${performanceCalcs.tempSplitActual}°F` : "--"} highlight />
+                    <DataRow label="Dehumidification" value={performanceCalcs.dehumidification ?? "--"} />
                   </div>
                   <div>
-                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Efficiency</p>
+                    <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">System Efficiency</p>
+                    <DataRow label="Fan Efficacy" value={performanceCalcs.fanEfficacy} />
                     <DataRow label="Total Power" value={performanceCalcs.totalPower ? `${performanceCalcs.totalPower} W` : "--"} />
                     <DataRow label="EER" value={performanceCalcs.eer} />
                     <DataRow label="~SEER" value={performanceCalcs.approxSeer} />
+                    <DataRow label="Fltr. Face Velocity" value={performanceCalcs.filterFaceVelocity ? `${performanceCalcs.filterFaceVelocity} FPM` : "--"} />
                   </div>
                 </div>
               </CardContent>
