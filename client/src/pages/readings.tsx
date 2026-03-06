@@ -1268,8 +1268,10 @@ export default function Readings() {
                 <Separator />
                 <p className="text-xs text-muted-foreground">Indoor readings (if available):</p>
                 <div className="grid grid-cols-2 gap-3">
-                  {numField("returnTemp", "Return Air (°F)", "77", "°F")}
-                  {numField("supplyTemp", "Supply Air (°F)", "57", "°F")}
+                  {numField("returnTemp", "Return Temp (°F)", "77", "°F")}
+                  {numField("returnRh", "Return %RH", "50", "%")}
+                  {numField("supplyTemp", "Supply Temp (°F)", "57", "°F")}
+                  {numField("supplyRh", "Supply %RH", "90", "%")}
                 </div>
                 <Alert>
                   <Info className="h-4 w-4" />

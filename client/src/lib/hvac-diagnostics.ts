@@ -24,9 +24,8 @@ export function calcEnthalpy(tempF: number, rh: number): number {
   const pSat = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
   const pV = (rh / 100) * pSat;
   const W = 0.622 * pV / (101325 - pV);
-  const h = 1.006 * tempC + W * (2501 + 1.86 * tempC);
-  const hBtu = h * 0.43;
-  return Math.round(hBtu * 10) / 10;
+  const h = 0.240 * tempF + W * (1061 + 0.444 * tempF);
+  return Math.round(h * 10) / 10;
 }
 
 export function calcHumidityRatio(tempF: number, rh: number): number {

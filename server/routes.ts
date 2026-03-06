@@ -1197,8 +1197,8 @@ Example response:
             const pSat = 610.78 * Math.exp((17.27 * tC) / (tC + 237.3));
             const pV = (rh / 100) * pSat;
             const W = 0.622 * pV / (101325 - pV);
-            const h = 1.006 * tC + W * (2501 + 1.86 * tC);
-            return Math.round(h * 0.43 * 10) / 10;
+            const h = 0.240 * tF + W * (1061 + 0.444 * tF);
+            return Math.round(h * 10) / 10;
           };
           const _calcHR = (tF: number, rh: number) => {
             const tC = (tF - 32) * 5 / 9;
