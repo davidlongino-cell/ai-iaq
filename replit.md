@@ -36,12 +36,15 @@ Multiple data import methods using official Testo protocols:
 
 ### WiFi Live Data (Primary)
 - Uses Testo Smart app's built-in HTTP API on port 54000 (documented at github.com/testo/tjf, issue #18)
-- Server-side proxy: `GET /api/testo/live?ip=[phone-ip]` fetches `http://[phone-ip]:54000/api/data/live`
+- **Auto-detect**: Tries localhost:54000 first (same phone), then scans common subnets (192.168.1, 192.168.0, 10.0.0)
+- **Same phone**: Direct browser fetch to `http://localhost:54000/api/data/live` (Chrome allows HTTP localhost from HTTPS)
+- **Different device**: Server-side proxy `GET /api/testo/live?ip=[phone-ip]` (SSRF-protected, private IPs only)
 - Returns JSON keyed by probe serial number with DeviceId, Temperature, Pressure, Humidity etc.
 - Auto-maps probe types: 549i (pressure→lowPressure/highPressure), 115i (temp→suctionLine/liquidLine), 605i (humidity/dewpoint), 510i (static pressure), 405i (velocity/temp)
 - Auto-converts metric→imperial (°C→°F, bar→PSIG, Pa→inH2O)
 - Supports live polling (3-second intervals) and one-shot fetch
 - Phone IP saved to localStorage for persistence
+- Disconnect button to reset connection and stop polling
 
 ### App2App Callback
 - URI scheme: `testosmartprobes://start?bundleid=[bundleid]&userinfo=0`

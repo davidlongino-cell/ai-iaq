@@ -412,5 +412,50 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/testo/discover", async (req, res) => {
+    const subnet = req.query.subnet as string || "192.168.1";
+    const parts = subnet.split(".");
+    if (parts.length !== 3 || parts.some(p => isNaN(Number(p)))) {
+      res.status(400).json({ error: "Invalid subnet. Use format like 192.168.1" });
+      return;
+    }
+    const firstOctet = Number(parts[0]);
+    const secondOctet = Number(parts[1]);
+    const isPrivate =
+      (firstOctet === 10) ||
+      (firstOctet === 172 && secondOctet >= 16 && secondOctet <= 31) ||
+      (firstOctet === 192 && secondOctet === 168);
+    if (!isPrivate) {
+      res.status(403).json({ error: "Only private subnets allowed" });
+      return;
+    }
+
+    const results: { ip: string; devices: Record<string, any> }[] = [];
+    const scanRange = Array.from({ length: 254 }, (_, i) => `${subnet}.${i + 1}`);
+    const batchSize = 50;
+
+    for (let i = 0; i < scanRange.length; i += batchSize) {
+      const batch = scanRange.slice(i, i + batchSize);
+      const promises = batch.map(async (ip) => {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 1500);
+          const response = await fetch(`http://${ip}:54000/api/data/live`, {
+            signal: controller.signal,
+          });
+          clearTimeout(timeout);
+          if (response.ok) {
+            const data = await response.json();
+            results.push({ ip, devices: data });
+          }
+        } catch {
+        }
+      });
+      await Promise.all(promises);
+    }
+
+    res.json({ found: results });
+  });
+
   return httpServer;
 }

@@ -29,7 +29,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search } from "lucide-react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { TestSession, InsertReading } from "@shared/schema";
@@ -54,6 +54,8 @@ export default function Readings() {
   const [livePolling, setLivePolling] = useState(false);
   const [liveDevices, setLiveDevices] = useState<Record<string, any>>({});
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanResults, setScanResults] = useState<{ ip: string; devices: Record<string, any> }[]>([]);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -238,7 +240,15 @@ export default function Readings() {
   const fetchLiveData = useCallback(async () => {
     if (!testoIp) return;
     try {
-      const res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+      let res: Response;
+      if (testoIp === "localhost" || testoIp === "127.0.0.1") {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        res = await fetch("http://localhost:54000/api/data/live", { signal: controller.signal });
+        clearTimeout(timeout);
+      } else {
+        res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+      }
       const data = await res.json();
       if (!res.ok) {
         setWifiStatus("error");
@@ -293,6 +303,76 @@ export default function Readings() {
       setWifiError(err.message || "Network error");
     }
   }, [testoIp, applyLiveData, toast]);
+
+  const tryLocalhost = useCallback(async (): Promise<boolean> => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch("http://localhost:54000/api/data/live", {
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = await res.json();
+        setTestoIp("localhost");
+        localStorage.setItem("testoIp", "localhost");
+        setWifiStatus("connected");
+        applyLiveData(data);
+        toast({ title: "Testo Connected!", description: "Auto-connected to Testo Smart app on this device." });
+        return true;
+      }
+    } catch {
+    }
+    return false;
+  }, [applyLiveData, toast]);
+
+  const autoDiscover = useCallback(async () => {
+    setScanning(true);
+    setScanResults([]);
+    setWifiError("");
+
+    const foundLocal = await tryLocalhost();
+    if (foundLocal) {
+      setScanning(false);
+      return;
+    }
+
+    const subnets = ["192.168.1", "192.168.0", "10.0.0"];
+    const allResults: { ip: string; devices: Record<string, any> }[] = [];
+    try {
+      for (const subnet of subnets) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 15000);
+          const res = await fetch(`/api/testo/discover?subnet=${subnet}`, { signal: controller.signal });
+          clearTimeout(timeout);
+          const data = await res.json();
+          if (data.found && data.found.length > 0) {
+            allResults.push(...data.found);
+          }
+        } catch {
+        }
+        if (allResults.length > 0) break;
+      }
+      setScanResults(allResults);
+      if (allResults.length === 1) {
+        setTestoIp(allResults[0].ip);
+        localStorage.setItem("testoIp", allResults[0].ip);
+        setWifiStatus("connected");
+        applyLiveData(allResults[0].devices);
+        toast({ title: "Testo Found!", description: `Auto-detected Testo Smart at ${allResults[0].ip}` });
+      } else if (allResults.length > 1) {
+        toast({ title: "Multiple Devices Found", description: `Found ${allResults.length} Testo devices. Select one below.` });
+      } else {
+        setWifiStatus("error");
+        setWifiError("No Testo Smart app found. Make sure the Testo Smart app is open with probes connected. If on the same phone, check that the app is running in the background.");
+      }
+    } catch (err: any) {
+      setWifiStatus("error");
+      setWifiError("Network scan failed: " + (err.message || "Unknown error"));
+    }
+    setScanning(false);
+  }, [applyLiveData, toast, tryLocalhost]);
 
   useEffect(() => {
     return () => {
@@ -458,32 +538,98 @@ export default function Readings() {
 
               <TabsContent value="wifi" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  Connect to the Testo Smart app over WiFi to pull live readings directly from your probes. Both devices must be on the same network.
+                  Connect to the Testo Smart app to pull live readings directly from your probes. If this app is open on the same phone, it connects automatically.
                 </p>
+
+                {wifiStatus === "connected" ? (
+                  <div className="flex gap-2">
+                    <Button type="button" variant="default" className="flex-1" disabled>
+                      <Wifi className="w-4 h-4 mr-2" />
+                      Connected ({testoIp})
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setWifiStatus("disconnected");
+                        setTestoIp("");
+                        localStorage.removeItem("testoIp");
+                        if (pollingRef.current) clearInterval(pollingRef.current);
+                        setLivePolling(false);
+                        setLiveDevices({});
+                      }}
+                      data-testid="button-disconnect-testo"
+                    >
+                      <WifiOff className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="default"
+                    onClick={autoDiscover}
+                    disabled={scanning}
+                    className="w-full"
+                    data-testid="button-auto-detect"
+                  >
+                    {scanning ? (
+                      <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <Search className="w-4 h-4 mr-2" />
+                    )}
+                    {scanning ? "Searching for Testo Smart..." : "Auto-Detect Testo Smart"}
+                  </Button>
+                )}
+
+                {scanResults.length > 1 && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium">Multiple devices found — select one:</p>
+                    {scanResults.map((r) => (
+                      <Button
+                        key={r.ip}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full justify-start text-xs"
+                        onClick={() => {
+                          setTestoIp(r.ip);
+                          localStorage.setItem("testoIp", r.ip);
+                          setWifiStatus("connected");
+                          applyLiveData(r.devices);
+                          setScanResults([]);
+                          toast({ title: "Connected", description: `Using Testo Smart at ${r.ip}` });
+                        }}
+                        data-testid={`button-select-device-${r.ip}`}
+                      >
+                        <Wifi className="w-3 h-3 mr-2" /> {r.ip} — {Object.keys(r.devices).filter(k => k !== "AppVersion").map(k => (r.devices[k] as any)?.DeviceId || k).join(", ")}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex gap-2">
                   <Input
                     type="text"
-                    placeholder="Phone IP address (e.g. 192.168.1.42)"
-                    value={testoIp}
+                    placeholder="Or enter IP manually (e.g. 192.168.1.42)"
+                    value={testoIp === "localhost" ? "" : testoIp}
                     onChange={(e) => setTestoIp(e.target.value)}
                     data-testid="input-testo-ip"
-                    className="flex-1"
+                    className="flex-1 text-xs"
                   />
                   <Button
                     type="button"
-                    variant={wifiStatus === "connected" ? "default" : "outline"}
+                    variant="outline"
+                    size="sm"
                     onClick={connectToTesto}
-                    disabled={wifiStatus === "connecting"}
+                    disabled={wifiStatus === "connecting" || !testoIp}
                     data-testid="button-connect-testo"
                   >
                     {wifiStatus === "connecting" ? (
-                      <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
-                    ) : wifiStatus === "connected" ? (
-                      <Wifi className="w-4 h-4 mr-1" />
+                      <RefreshCw className="w-4 h-4 animate-spin" />
                     ) : (
-                      <WifiOff className="w-4 h-4 mr-1" />
+                      <Wifi className="w-4 h-4" />
                     )}
-                    {wifiStatus === "connecting" ? "Connecting..." : wifiStatus === "connected" ? "Connected" : "Connect"}
                   </Button>
                 </div>
 
@@ -550,8 +696,9 @@ export default function Readings() {
                 <Alert>
                   <Info className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    Uses the Testo Smart app's built-in HTTP API (port 54000). Open the Testo Smart app with probes connected, then enter your phone's IP address.
-                    Find your IP in your phone's WiFi settings. Readings are auto-converted from metric to imperial.
+                    <strong>Same phone:</strong> Open this app and the Testo Smart app on the same phone — tap Auto-Detect and it connects instantly.
+                    <br /><strong>Different device:</strong> Both devices must be on the same WiFi. Enter the phone's IP or use Auto-Detect to scan the network.
+                    <br />All readings auto-convert from metric to imperial (°C→°F, bar→PSIG).
                   </AlertDescription>
                 </Alert>
               </TabsContent>
