@@ -367,7 +367,7 @@ export default function Readings() {
     setA2aStatus("launched");
     setTestoLaunched(true);
     const a = document.createElement("a");
-    a.href = "testosmartprobes://start?bundleid=com.hvacpro.app&userinfo=0";
+    a.href = "testosmartprobes://start?bundleid=com.absolutebestair.hvacpro&userinfo=0";
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();

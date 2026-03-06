@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.hvacpro.app',
+  appId: 'com.absolutebestair.hvacpro',
   appName: 'HVAC Pro',
   webDir: 'dist/public',
   server: {

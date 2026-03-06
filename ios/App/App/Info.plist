@@ -50,7 +50,7 @@
                 <dict>
                         <key>CFBundleURLSchemes</key>
                         <array>
-                                <string>testoapp+com.hvacpro.app</string>
+                                <string>testoapp+com.absolutebestair.hvacpro</string>
                         </array>
                         <key>CFBundleURLName</key>
                         <string>com.hvacpro.testoCallback</string>
