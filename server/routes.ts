@@ -775,13 +775,15 @@ Example response:
     const report = await storage.getReport(req.params.id);
     if (!report) return res.status(404).json({ message: "Report not found" });
 
-    const { title, summary, readingsSummary, performanceCalcs, recommendations } = req.body;
+    const { title, summary, readingsSummary, performanceCalcs, recommendations, diagnosticData, overallStatus } = req.body;
     const updateData: any = {};
     if (title !== undefined) updateData.title = title;
     if (summary !== undefined) updateData.summary = summary;
     if (readingsSummary !== undefined) updateData.readingsSummary = readingsSummary;
     if (performanceCalcs !== undefined) updateData.performanceCalcs = performanceCalcs;
     if (recommendations !== undefined) updateData.recommendations = recommendations;
+    if (diagnosticData !== undefined) updateData.diagnosticData = diagnosticData;
+    if (overallStatus !== undefined) updateData.overallStatus = overallStatus;
 
     const updated = await storage.updateReport(req.params.id, updateData);
     res.json(updated);
@@ -1268,72 +1270,270 @@ Example response:
     ]);
 
     if (diagnosticData.length > 0) {
-      drawSectionHeader("Diagnostic Results");
+      const overallStatus = diagnosticData.some((d: any) => d.status === "fail") ? "FAIL"
+        : diagnosticData.some((d: any) => d.status === "warning") ? "WARNING" : "PASS";
 
-      const catOrder = ["Refrigerant Charge", "Compressor", "Air Distribution", "Electrical System", "Environment"];
-      const grouped: Record<string, any[]> = {};
-      for (const d of diagnosticData) {
-        if (!grouped[d.category]) grouped[d.category] = [];
-        grouped[d.category].push(d);
+      checkPage(30);
+      doc.setFillColor(248, 249, 252);
+      doc.roundedRect(marginL, y, contentW, 24, 4, 4, "F");
+      doc.setDrawColor(220, 225, 235);
+      doc.setLineWidth(0.5);
+      doc.roundedRect(marginL, y, contentW, 24, 4, 4, "S");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(30, 30, 40);
+      doc.text("SYSTEM DIAGNOSIS", marginL + 12, y + 16);
+
+      const statusBg: [number, number, number] = overallStatus === "PASS" ? [220, 252, 231]
+        : overallStatus === "WARNING" ? [254, 243, 199] : [254, 226, 226];
+      const statusFg: [number, number, number] = overallStatus === "PASS" ? [22, 101, 52]
+        : overallStatus === "WARNING" ? [133, 100, 4] : [153, 27, 27];
+      const statusBadgeW = doc.getTextWidth(overallStatus) + 24;
+      const statusBadgeX = marginL + contentW - 12 - statusBadgeW;
+
+      doc.setFillColor(...statusBg);
+      doc.roundedRect(statusBadgeX, y + 5, statusBadgeW, 14, 7, 7, "F");
+
+      const circleR = 3.5;
+      const circleX = statusBadgeX + 10;
+      const circleY = y + 12;
+      doc.setFillColor(...statusFg);
+      doc.circle(circleX, circleY, circleR, "F");
+      if (overallStatus === "PASS") {
+        doc.setDrawColor(255, 255, 255);
+        doc.setLineWidth(1.2);
+        doc.line(circleX - 1.5, circleY, circleX - 0.3, circleY + 1.5);
+        doc.line(circleX - 0.3, circleY + 1.5, circleX + 2, circleY - 1.2);
+      } else if (overallStatus === "FAIL") {
+        doc.setDrawColor(255, 255, 255);
+        doc.setLineWidth(1.2);
+        doc.line(circleX - 1.5, circleY - 1.5, circleX + 1.5, circleY + 1.5);
+        doc.line(circleX + 1.5, circleY - 1.5, circleX - 1.5, circleY + 1.5);
+      } else {
+        doc.setDrawColor(255, 255, 255);
+        doc.setLineWidth(1.2);
+        doc.line(circleX, circleY - 2, circleX, circleY + 0.5);
+        doc.circle(circleX, circleY + 2, 0.5, "F");
       }
 
-      for (const cat of catOrder) {
-        const items = grouped[cat];
-        if (!items || items.length === 0) continue;
-        drawSubHeader(cat);
-        for (const d of items) {
-          checkPage(16);
-          const statusIcon = d.status === "pass" ? "✓" : d.status === "warning" ? "⚠" : "✗";
-          const statusLabel = d.status === "pass" ? "Pass" : d.status === "warning" ? "Warning" : "Fail";
-          const badgeBg: [number, number, number] = d.status === "pass" ? [34, 139, 34] : d.status === "warning" ? [220, 160, 0] : [200, 0, 0];
-          const badgeText: [number, number, number] = [255, 255, 255];
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...statusFg);
+      doc.text(overallStatus, circleX + 6, y + 15.5);
 
-          doc.setFont("helvetica", "normal");
-          doc.setFontSize(8.5);
-          doc.setTextColor(0, 0, 0);
-          doc.text(d.parameter, marginL + 8, y);
+      y += 32;
 
-          const valStr = d.value != null ? `${d.value} ${d.unit || ""}`.trim() : "";
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(8.5);
-          doc.setTextColor(60, 60, 60);
+      const failItems = diagnosticData.filter((d: any) => d.status === "fail");
+      const warnItems = diagnosticData.filter((d: any) => d.status === "warning");
+      const passItems = diagnosticData.filter((d: any) => d.status === "pass");
+      const infoItems = diagnosticData.filter((d: any) => d.status === "info");
+      const orderedItems = [...failItems, ...warnItems, ...passItems, ...infoItems];
 
-          const badgeW = doc.getTextWidth(statusLabel) + 10;
-          const badgeH = 11;
-          const badgeX = marginL + contentW - 8 - badgeW;
-          const badgeY = y - 8;
-          const valX = badgeX - 8;
+      for (const d of orderedItems) {
+        const hasMessage = d.message && d.status !== "pass" && d.status !== "info";
+        const itemH = hasMessage ? 28 : 18;
+        checkPage(itemH);
 
-          doc.text(valStr, valX, y, { align: "right" });
-
-          doc.setFillColor(...badgeBg);
-          doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 3, 3, "F");
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(6.5);
-          doc.setTextColor(...badgeText);
-          doc.text(statusLabel, badgeX + badgeW / 2, badgeY + 7.5, { align: "center" });
-
-          doc.setTextColor(0, 0, 0);
-          y += 15;
+        if (d.status === "fail") {
+          doc.setFillColor(254, 242, 242);
+          doc.roundedRect(marginL + 4, y - 6, contentW - 8, itemH, 3, 3, "F");
+        } else if (d.status === "warning") {
+          doc.setFillColor(255, 251, 235);
+          doc.roundedRect(marginL + 4, y - 6, contentW - 8, itemH, 3, 3, "F");
         }
-        y += 4;
+
+        const dotColor: [number, number, number] = d.status === "fail" ? [239, 68, 68]
+          : d.status === "warning" ? [245, 158, 11]
+          : d.status === "pass" ? [34, 197, 94]
+          : [148, 163, 184];
+        doc.setFillColor(...dotColor);
+        doc.circle(marginL + 16, y, 4, "F");
+
+        if (d.status === "pass") {
+          doc.setDrawColor(255, 255, 255);
+          doc.setLineWidth(1);
+          doc.line(marginL + 14.5, y, marginL + 15.7, y + 1.2);
+          doc.line(marginL + 15.7, y + 1.2, marginL + 17.5, y - 1);
+        } else if (d.status === "fail") {
+          doc.setDrawColor(255, 255, 255);
+          doc.setLineWidth(1);
+          doc.line(marginL + 14.5, y - 1.5, marginL + 17.5, y + 1.5);
+          doc.line(marginL + 17.5, y - 1.5, marginL + 14.5, y + 1.5);
+        } else if (d.status === "warning") {
+          doc.setDrawColor(255, 255, 255);
+          doc.setLineWidth(1);
+          doc.line(marginL + 16, y - 2, marginL + 16, y + 0.3);
+          doc.setFillColor(255, 255, 255);
+          doc.circle(marginL + 16, y + 1.5, 0.6, "F");
+        }
+
+        const valStr = d.value != null ? `${d.parameter}: ${d.value} ${d.unit || ""}`.trim() : d.parameter;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 30, 40);
+        doc.text(valStr, marginL + 26, y + 3);
+
+        if (hasMessage) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(7);
+          doc.setTextColor(100, 100, 110);
+          const msgLines = doc.splitTextToSize(d.message, contentW - 48);
+          doc.text(msgLines[0], marginL + 26, y + 14);
+        }
+
+        y += itemH + 2;
       }
+      y += 4;
     }
 
     if (recommendations.length > 0) {
-      drawSectionHeader("Recommendations");
+      checkPage(30);
+      doc.setFillColor(248, 249, 252);
+      doc.roundedRect(marginL, y, contentW, 22, 4, 4, "F");
+      doc.setDrawColor(220, 225, 235);
+      doc.setLineWidth(0.5);
+      doc.roundedRect(marginL, y, contentW, 22, 4, 4, "S");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(30, 30, 40);
+      doc.text("RECOMMENDATIONS", marginL + 12, y + 15);
+      y += 30;
+
+      const recChecks = generateRecommendations(diagnosticData);
+      const fullRecs: { priority: string; title: string; detail: string; rootCause: string }[] = [];
+
       for (const rec of recommendations) {
-        checkPage(20);
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        doc.setTextColor(0, 0, 0);
-        const lines = doc.splitTextToSize(`• ${rec}`, contentW - 20);
-        for (const line of lines) {
-          checkPage(12);
-          doc.text(line, marginL + 8, y);
-          y += 12;
+        let priority = "medium";
+        let title = "";
+        let rootCause = "";
+
+        if (rec.includes("CRITICAL:") || rec.includes("IMMEDIATE ACTION")) priority = "critical";
+        else if (rec.includes("risk of") || rec.includes("classic indicator") || rec.includes("dangerously")) priority = "critical";
+        else if (rec.includes("exceeds") || rec.includes("above") || rec.includes("below target")) priority = "high";
+        else if (rec.includes("All measured parameters")) priority = "low";
+
+        const firstSentence = rec.split(". ")[0] || rec;
+        if (rec.includes("superheat") && rec.includes("subcooling") && rec.includes("undercharged")) {
+          title = "System Undercharged";
+          rootCause = "Insufficient refrigerant reduces evaporator flooding and liquid in the condenser.";
+        } else if (rec.includes("superheat") && rec.includes("subcooling") && (rec.includes("overcharged") || rec.includes("excessive"))) {
+          title = "System Overcharged";
+          rootCause = "Excess refrigerant floods the evaporator and backs up liquid in the condenser.";
+        } else if (rec.includes("airflow") && rec.includes("evaporator") && rec.includes("superheat")) {
+          title = "Low Evaporator Airflow Causing High Superheat";
+          rootCause = "Reduced airflow means less heat transfer to the refrigerant.";
+        } else if (rec.includes("Superheat") && rec.includes("above")) {
+          title = "Elevated Superheat";
+          rootCause = "Insufficient refrigerant flow through the metering device.";
+        } else if (rec.includes("Superheat") && rec.includes("risk")) {
+          title = "Low Superheat - Compressor Flood Risk";
+          rootCause = "Metering device overfeeding or excessive airflow.";
+        } else if (rec.includes("Subcooling") && rec.includes("exceeds")) {
+          title = "High Subcooling - Possible Restriction";
+          rootCause = "Liquid refrigerant backed up in condenser from restriction or excess charge.";
+        } else if (rec.includes("Subcooling") && rec.includes("below")) {
+          title = "Low Subcooling - Condenser Issue";
+          rootCause = "Insufficient heat rejection at the condenser.";
+        } else if (rec.includes("Compression ratio")) {
+          title = "Excessive Compression Ratio";
+          rootCause = "Large pressure differential from poor heat rejection or low suction pressure.";
+        } else if (rec.includes("Discharge") && rec.includes("temperature")) {
+          title = "High Discharge Temperature";
+          rootCause = "Heat of compression exceeds condenser's rejection capacity.";
+        } else if (rec.includes("Temperature split") && rec.includes("exceeds")) {
+          title = "Temperature Split Too High";
+          rootCause = "Low airflow causes excessive temperature drop across the coil.";
+        } else if (rec.includes("Temperature split") && rec.includes("below")) {
+          title = "Temperature Split Too Low";
+          rootCause = "System not removing enough heat from the air.";
+        } else if (rec.includes("static pressure") && rec.includes("exceeds")) {
+          title = "High Static Pressure";
+          rootCause = "Airflow restriction in the duct system.";
+        } else if (rec.includes("static pressure") && rec.includes("low")) {
+          title = "Very Low Static Pressure - Possible Duct Leak";
+          rootCause = "Air escaping the duct system before reaching conditioned space.";
+        } else if (rec.includes("Condenser voltage")) {
+          title = "Condenser Voltage Issue";
+          rootCause = "Voltage supply irregularity affecting condenser equipment.";
+        } else if (rec.includes("Air handler voltage") || rec.includes("AHU")) {
+          title = "AHU Voltage Issue";
+          rootCause = "Voltage irregularity at the air handler affecting motor performance.";
+        } else if (rec.includes("airflow") && rec.includes("350-400")) {
+          title = "Low System Airflow";
+          rootCause = "Insufficient airflow for proper heat exchange.";
+        } else if (rec.includes("compressor") && rec.includes("severe stress")) {
+          title = "Compressor Under Severe Stress";
+          rootCause = "Multiple system failures compounding on compressor.";
+        } else if (rec.includes("airflow restriction") && rec.includes("primary issue")) {
+          title = "Airflow Restriction - Root Cause";
+          rootCause = "Restricted airflow cascading into charge symptoms.";
+        } else if (rec.includes("All measured parameters")) {
+          title = "System Operating Normally";
+          rootCause = "No issues detected.";
+        } else {
+          title = firstSentence.length > 50 ? firstSentence.substring(0, 50) + "..." : firstSentence;
+          rootCause = "";
         }
-        y += 2;
+
+        fullRecs.push({ priority, title, detail: rec, rootCause });
+      }
+
+      const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+      fullRecs.sort((a, b) => (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2));
+
+      for (const rec of fullRecs) {
+        const detailLines = doc.splitTextToSize(rec.detail, contentW - 30);
+        const rootLines = rec.rootCause ? doc.splitTextToSize("Root cause: " + rec.rootCause, contentW - 30) : [];
+        const blockH = 18 + detailLines.length * 10 + (rootLines.length > 0 ? rootLines.length * 9 + 4 : 0) + 8;
+        checkPage(blockH);
+
+        const cardBg: [number, number, number] = rec.priority === "critical" ? [254, 242, 242]
+          : rec.priority === "high" ? [255, 251, 235]
+          : rec.priority === "low" ? [240, 253, 244]
+          : [241, 245, 249];
+        doc.setFillColor(...cardBg);
+        doc.roundedRect(marginL + 4, y - 4, contentW - 8, blockH, 4, 4, "F");
+
+        const pBadgeBg: [number, number, number] = rec.priority === "critical" ? [220, 38, 38]
+          : rec.priority === "high" ? [217, 119, 6]
+          : rec.priority === "low" ? [22, 163, 74]
+          : [59, 130, 246];
+        const pLabel = rec.priority.toUpperCase();
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6);
+        const pBadgeW = doc.getTextWidth(pLabel) + 8;
+        doc.setFillColor(...pBadgeBg);
+        doc.roundedRect(marginL + 12, y, pBadgeW, 10, 3, 3, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.text(pLabel, marginL + 12 + pBadgeW / 2, y + 7, { align: "center" });
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 30, 40);
+        doc.text(rec.title, marginL + 12 + pBadgeW + 6, y + 7);
+
+        let dy = y + 18;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(55, 65, 81);
+        for (const line of detailLines) {
+          doc.text(line, marginL + 12, dy);
+          dy += 10;
+        }
+
+        if (rootLines.length > 0) {
+          dy += 2;
+          doc.setFont("helvetica", "italic");
+          doc.setFontSize(7);
+          doc.setTextColor(107, 114, 128);
+          for (const line of rootLines) {
+            doc.text(line, marginL + 12, dy);
+            dy += 9;
+          }
+        }
+
+        y += blockH + 4;
       }
     }
 

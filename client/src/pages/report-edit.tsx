@@ -6,11 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { ArrowLeft, Save, RotateCcw, Trash2, Calculator } from "lucide-react";
+import { ArrowLeft, Save, RotateCcw, Trash2, Calculator, XCircle, AlertTriangle, CheckCircle2, Info, RefreshCw } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { getSatTemp, calculateSuperheat, calculateSubcooling, calculateCompressionRatio } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculateSuperheat, calculateSubcooling, calculateCompressionRatio, runDiagnostics, generateStructuredRecommendations, getOverallStatus, generateRecommendations } from "@/lib/hvac-diagnostics";
+import type { DiagnosticCheck, HvacRecommendation } from "@/lib/hvac-diagnostics";
 import type { Report, TestSession } from "@shared/schema";
 
 export default function ReportEdit() {
@@ -45,12 +46,28 @@ export default function ReportEdit() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const liveChecks = session ? runDiagnostics(
+        readings as any,
+        session.refrigerantType,
+        session.systemType,
+        session.nominalTonnage,
+        session.nominalAirflow ?? 400,
+        session.meteringDevice
+      ) : [];
+      const liveStatus = getOverallStatus(liveChecks);
+      const diagnosticData = liveChecks.map(c => ({
+        category: c.category, parameter: c.parameter, value: c.value,
+        unit: c.unit, status: c.status, targetMin: c.targetMin, targetMax: c.targetMax,
+        message: c.message,
+      }));
       return apiRequest("PATCH", `/api/reports/${id}`, {
         title,
         summary,
         readingsSummary: readings,
         performanceCalcs: perfCalcs,
         recommendations: recs,
+        diagnosticData,
+        overallStatus: liveStatus,
       });
     },
     onSuccess: () => {
@@ -460,45 +477,172 @@ export default function ReportEdit() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Recommendations</CardTitle>
-          </CardHeader>
-          <CardContent className="pb-4 space-y-2">
-            {recs.map((rec, i) => (
-              <div key={i} className="flex items-start gap-2">
-                <Textarea
-                  value={rec}
-                  onChange={(e) => {
-                    const updated = [...recs];
-                    updated[i] = e.target.value;
-                    setRecs(updated);
-                  }}
-                  rows={1}
-                  className="text-sm"
-                  data-testid={`input-recommendation-${i}`}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={() => setRecs(recs.filter((_, idx) => idx !== i))}
-                  data-testid={`button-remove-rec-${i}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            ))}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setRecs([...recs, ""])}
-              data-testid="button-add-recommendation"
-            >
-              Add Recommendation
-            </Button>
-          </CardContent>
-        </Card>
+        {(() => {
+          const liveChecks = session ? runDiagnostics(
+            readings as any,
+            session.refrigerantType,
+            session.systemType,
+            session.nominalTonnage,
+            session.nominalAirflow ?? 400,
+            session.meteringDevice
+          ) : [];
+          const liveStatus = getOverallStatus(liveChecks);
+          const liveStructured = generateStructuredRecommendations(liveChecks);
+          const failChecks = liveChecks.filter(c => c.status === "fail");
+          const warnChecks = liveChecks.filter(c => c.status === "warning");
+          const passChecks = liveChecks.filter(c => c.status === "pass");
+
+          const StatusIcon = ({ status }: { status: string }) => {
+            if (status === "fail") return <XCircle className="w-4 h-4 text-red-500 shrink-0" />;
+            if (status === "warning") return <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />;
+            if (status === "pass") return <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />;
+            return <Info className="w-4 h-4 text-muted-foreground shrink-0" />;
+          };
+
+          const PriorityBadge = ({ priority }: { priority: HvacRecommendation["priority"] }) => {
+            const colors: Record<string, string> = {
+              critical: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+              high: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+              medium: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+              low: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
+            };
+            return (
+              <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${colors[priority]}`}>
+                {priority}
+              </span>
+            );
+          };
+
+          return (
+            <>
+              <Card>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-sm">System Diagnosis</CardTitle>
+                    {liveChecks.length > 0 && (
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        liveStatus === "pass" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                        : liveStatus === "warning" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+                        : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
+                      }`} data-testid="badge-live-status">
+                        {liveStatus === "pass" ? <CheckCircle2 className="w-3 h-3" /> : liveStatus === "warning" ? <AlertTriangle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                        {liveStatus.toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                </CardHeader>
+                <CardContent className="pb-4">
+                  {liveChecks.length === 0 && (
+                    <p className="text-sm text-muted-foreground text-center py-4">Enter readings above to see live diagnostics</p>
+                  )}
+                  {liveChecks.length > 0 && (
+                    <div className="space-y-1.5">
+                      {failChecks.map((c, i) => (
+                        <div key={`fail-${i}`} className="flex items-start gap-2 p-2 rounded bg-red-50 dark:bg-red-900/10" data-testid={`live-check-fail-${i}`}>
+                          <StatusIcon status="fail" />
+                          <div>
+                            <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                            <p className="text-[11px] text-muted-foreground">{c.message}</p>
+                          </div>
+                        </div>
+                      ))}
+                      {warnChecks.map((c, i) => (
+                        <div key={`warn-${i}`} className="flex items-start gap-2 p-2 rounded bg-amber-50 dark:bg-amber-900/10" data-testid={`live-check-warn-${i}`}>
+                          <StatusIcon status="warning" />
+                          <div>
+                            <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                            <p className="text-[11px] text-muted-foreground">{c.message}</p>
+                          </div>
+                        </div>
+                      ))}
+                      {passChecks.map((c, i) => (
+                        <div key={`pass-${i}`} className="flex items-start gap-2 p-2 rounded" data-testid={`live-check-pass-${i}`}>
+                          <StatusIcon status="pass" />
+                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {liveStructured.length > 0 && (
+                    <>
+                      <Separator className="my-3" />
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recommendations</p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-6 text-[10px]"
+                          onClick={() => {
+                            const newRecs = generateRecommendations(liveChecks);
+                            setRecs(newRecs);
+                            toast({ title: "Recommendations updated from diagnosis" });
+                          }}
+                          data-testid="button-apply-recommendations"
+                        >
+                          <RefreshCw className="w-3 h-3 mr-1" />
+                          Apply to Report
+                        </Button>
+                      </div>
+                      <div className="space-y-3">
+                        {liveStructured.map((rec, i) => (
+                          <div key={i} className="space-y-1" data-testid={`live-rec-${i}`}>
+                            <div className="flex items-center gap-2">
+                              <PriorityBadge priority={rec.priority} />
+                              <span className="text-xs font-semibold">{rec.title}</span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed pl-1">{rec.detail}</p>
+                            <p className="text-[10px] text-muted-foreground/70 italic pl-1">Root cause: {rec.rootCause}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Report Recommendations</CardTitle>
+                </CardHeader>
+                <CardContent className="pb-4 space-y-2">
+                  {recs.map((rec, i) => (
+                    <div key={i} className="flex items-start gap-2">
+                      <Textarea
+                        value={rec}
+                        onChange={(e) => {
+                          const updated = [...recs];
+                          updated[i] = e.target.value;
+                          setRecs(updated);
+                        }}
+                        rows={1}
+                        className="text-sm"
+                        data-testid={`input-recommendation-${i}`}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0"
+                        onClick={() => setRecs(recs.filter((_, idx) => idx !== i))}
+                        data-testid={`button-remove-rec-${i}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRecs([...recs, ""])}
+                    data-testid="button-add-recommendation"
+                  >
+                    Add Recommendation
+                  </Button>
+                </CardContent>
+              </Card>
+            </>
+          );
+        })()}
 
         <div className="flex justify-end pb-8">
           <Button
