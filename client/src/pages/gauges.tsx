@@ -301,9 +301,31 @@ export default function Gauges() {
     setCameraOn(false);
   }, []);
 
+  const getMediaDevices = useCallback(() => {
+    if (navigator.mediaDevices?.getUserMedia) {
+      return navigator.mediaDevices;
+    }
+    const nav = navigator as any;
+    const legacyGetUserMedia = nav.getUserMedia || nav.webkitGetUserMedia || nav.mozGetUserMedia;
+    if (legacyGetUserMedia) {
+      return {
+        getUserMedia: (constraints: MediaStreamConstraints) =>
+          new Promise<MediaStream>((resolve, reject) => {
+            legacyGetUserMedia.call(navigator, constraints, resolve, reject);
+          }),
+      };
+    }
+    return null;
+  }, []);
+
   const startCamera = useCallback(async (facing: "environment" | "user" = "environment") => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const devices = getMediaDevices();
+      if (!devices) {
+        toast({ title: "Camera Unavailable", description: "Camera access is not supported in this browser. Try opening the app directly in Safari.", variant: "destructive" });
+        return;
+      }
+      const stream = await devices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
@@ -316,7 +338,7 @@ export default function Gauges() {
     } catch (err: any) {
       toast({ title: "Camera Error", description: err.message || "Could not access camera", variant: "destructive" });
     }
-  }, [toast, selectedSessionId]);
+  }, [toast, selectedSessionId, getMediaDevices]);
 
   const flipCamera = useCallback(async () => {
     const newFacing = facingMode === "environment" ? "user" : "environment";
@@ -325,7 +347,9 @@ export default function Gauges() {
     streamRef.current?.getTracks().forEach((t) => t.stop());
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const devices = getMediaDevices();
+      if (!devices) return;
+      const stream = await devices.getUserMedia({
         video: { facingMode: newFacing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
@@ -344,7 +368,7 @@ export default function Gauges() {
     } catch (err: any) {
       toast({ title: "Camera Error", description: err.message || "Could not switch camera", variant: "destructive" });
     }
-  }, [facingMode, toast]);
+  }, [facingMode, toast, getMediaDevices]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
