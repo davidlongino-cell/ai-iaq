@@ -42,12 +42,21 @@ export async function setupVite(server: Server, app: Express) {
         "index.html",
       );
 
-      // always reload the index.html file from disk incase it changes
       let template = await fs.promises.readFile(clientTemplate, "utf-8");
       template = template.replace(
         `src="/src/main.tsx"`,
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
+
+      const compiledCssPath = path.resolve(import.meta.dirname, "..", "client", "public", "compiled.css");
+      try {
+        const compiledCss = await fs.promises.readFile(compiledCssPath, "utf-8");
+        template = template.replace(
+          `<link rel="stylesheet" href="/compiled.css" />`,
+          `<style>${compiledCss}</style>`,
+        );
+      } catch {}
+
       const page = await vite.transformIndexHtml(url, template);
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
