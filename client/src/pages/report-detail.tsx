@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
+import { isCapacitorNative } from "@/lib/testo-ble";
 import {
   ArrowLeft,
   Download,
+  Share2,
   FileText,
   Pencil,
   Thermometer,
@@ -57,17 +59,35 @@ export default function ReportDetail() {
     if (!report) return;
     setDownloading(true);
     try {
-      const response = await fetch(`/api/reports/${report.id}/pdf`);
-      if (!response.ok) throw new Error("Failed to generate PDF");
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const pdfUrl = `/api/reports/${report.id}/pdf`;
+      const fileName = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
+
+      if (isCapacitorNative()) {
+        const response = await fetch(pdfUrl);
+        if (!response.ok) throw new Error("Failed to generate PDF");
+        const blob = await response.blob();
+        const file = new File([blob], fileName, { type: "application/pdf" });
+
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: fileName });
+        } else {
+          const url = URL.createObjectURL(blob);
+          window.open(url, "_blank");
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+      } else {
+        const response = await fetch(pdfUrl);
+        if (!response.ok) throw new Error("Failed to generate PDF");
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
     } catch (e) {
       console.error("PDF download failed:", e);
     } finally {
@@ -132,8 +152,8 @@ export default function ReportDetail() {
               </Button>
             </Link>
             <Button variant="outline" onClick={handleDownloadPdf} disabled={downloading} data-testid="button-download-pdf">
-              <Download className="w-4 h-4 mr-2" />
-              {downloading ? "Generating..." : "Download PDF"}
+              {isCapacitorNative() ? <Share2 className="w-4 h-4 mr-2" /> : <Download className="w-4 h-4 mr-2" />}
+              {downloading ? "Generating..." : isCapacitorNative() ? "Share PDF" : "Download PDF"}
             </Button>
           </div>
         </div>
