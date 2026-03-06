@@ -305,14 +305,6 @@ export default function LiveView() {
             >
               {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </Button>
-            {!videoRef.current?.srcObject && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-center text-white/60">
-                  <Video className="w-8 h-8 mx-auto mb-1 animate-pulse" />
-                  <p className="text-xs">Connecting to camera...</p>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
