@@ -396,41 +396,101 @@ function runServerDiagnostics(reading: any, refrigerant: string, systemType: str
 
 function generateRecommendations(checks: any[]): string[] {
   const recs: string[] = [];
-  for (const c of checks) {
-    if (c.status !== "fail" && c.status !== "warning") continue;
-    if (c.parameter === "Superheat" && c.value < 5) {
-      recs.push("Check refrigerant charge - system may be overcharged");
-      recs.push("Verify metering device operation");
+  const get = (param: string) => checks.find((c: any) => c.parameter === param);
+
+  const sh = get("Superheat");
+  const sc = get("Subcooling");
+  const cr = get("Compression Ratio");
+  const dt = get("Temperature Split");
+  const esp = get("Total External Static Pressure");
+  const dlt = get("Discharge Line Temp");
+  const cv = get("Condenser Voltage");
+  const av = get("AHU Voltage");
+  const af = get("Estimated Airflow");
+
+  const shVal = sh?.value ?? null;
+  const scVal = sc?.value ?? null;
+  const crVal = cr?.value ?? null;
+  const dtVal = dt?.value ?? null;
+  const espVal = esp?.value ?? null;
+  const dltVal = dlt?.value ?? null;
+
+  const isBad = (c: any) => c && (c.status === "fail" || c.status === "warning");
+  const shHigh = isBad(sh) && shVal !== null && shVal > 15;
+  const shLow = isBad(sh) && shVal !== null && shVal < 5;
+  const scHigh = isBad(sc) && scVal !== null && scVal > 14;
+  const scLow = isBad(sc) && scVal !== null && scVal < 5;
+  const crHigh = isBad(cr) && crVal !== null && crVal > 3.5;
+  const espHigh = isBad(esp) && espVal !== null && espVal > 0.5;
+  const dtLow = isBad(dt) && dtVal !== null && dtVal < 14;
+  const dtHigh = isBad(dt) && dtVal !== null && dtVal > 22;
+  const dltHigh = isBad(dlt) && dltVal !== null && dltVal > 225;
+  const afLow = isBad(af);
+
+  if (shHigh && scLow) {
+    recs.push(`High superheat (${shVal}°F) combined with low subcooling (${scVal}°F) is a classic indicator of insufficient refrigerant charge. Perform a leak search on all brazed joints, service valves, and the evaporator coil. If no leaks are found, weigh in refrigerant per manufacturer specifications.`);
+  } else if (shLow && scHigh) {
+    recs.push(`Low superheat (${shVal}°F) and high subcooling (${scVal}°F) indicate excessive refrigerant charge. Risk of liquid slugging the compressor. Recover excess refrigerant and weigh charge to manufacturer specs. If a TXV system, verify the TXV sensing bulb is properly insulated and mounted at 4 or 8 o'clock on the suction line.`);
+  } else if (shHigh) {
+    if (espHigh || afLow) {
+      recs.push(`High superheat (${shVal}°F) with ${espHigh ? `elevated static pressure (${espVal} inH₂O)` : "low airflow"} suggests restricted airflow across the evaporator. Check: dirty air filter, dirty evaporator coil, closed supply registers, undersized return grille, collapsed flex duct, or incorrect blower speed. Correct airflow first, then reassess superheat.`);
+    } else {
+      recs.push(`Superheat reading of ${shVal}°F is above the target range. Possible causes: low refrigerant charge, metering device restriction, or partially blocked liquid line filter-drier. On piston systems, verify correct piston orifice size.`);
     }
-    if (c.parameter === "Superheat" && c.value > 20) {
-      recs.push("Check refrigerant charge - system may be undercharged");
-      recs.push("Inspect for refrigerant leaks");
-    }
-    if (c.parameter === "Subcooling" && c.value < 5) {
-      recs.push("System likely low on refrigerant");
-      recs.push("Check condenser coil for restrictions");
-    }
-    if (c.parameter === "Subcooling" && c.value > 14) {
-      recs.push("System may be overcharged");
-      recs.push("Check for liquid line restriction");
-    }
-    if (c.parameter === "Temperature Split") {
-      recs.push("Check evaporator coil condition");
-      recs.push("Verify blower speed and airflow");
-    }
-    if (c.parameter.includes("Static Pressure")) {
-      recs.push("Inspect and replace air filter");
-      recs.push("Check ductwork for restrictions");
-    }
-    if (c.parameter === "Compression Ratio") {
-      recs.push("Check condenser airflow and coil cleanliness");
-      recs.push("Verify refrigerant charge levels");
-    }
-    if (c.parameter.includes("Voltage")) {
-      recs.push("Check electrical connections and wire sizing");
-    }
+  } else if (shLow) {
+    recs.push(`Superheat of ${shVal}°F risks liquid refrigerant reaching the compressor. On TXV systems: check sensing bulb contact and insulation. On piston systems: verify correct piston size and check for overcharge. Monitor compressor amperage for signs of liquid slugging.`);
   }
-  return [...new Set(recs)];
+
+  if (scHigh && !shLow) {
+    recs.push(`Subcooling of ${scVal}°F exceeds target. Check filter-drier for temperature drop (>2°F = restriction). Also check for kinked liquid line, closed service valve, or non-condensables in the system.`);
+  } else if (scLow && !shHigh) {
+    recs.push(`Subcooling of ${scVal}°F is below target. Check condenser for dirty coils, restricted airflow, debris within 2 feet, and correct fan rotation. Verify refrigerant charge.`);
+  }
+
+  if (crHigh) {
+    recs.push(`Compression ratio of ${crVal}:1 exceeds normal range (2.0-3.5:1). Check condenser coil cleanliness, condenser fan operation, and evaporator airflow. High compression ratios reduce compressor oil viscosity and can lead to premature failure.`);
+  }
+
+  if (dltHigh) {
+    recs.push(`Discharge line temperature of ${dltVal}°F exceeds safe limits. ${dltVal! > 250 ? "IMMEDIATE ACTION REQUIRED - risk of compressor oil breakdown." : "Monitor closely."} Check: refrigerant charge, condenser airflow, condenser fan, non-condensables, and compressor valve wear. Temps above 225°F accelerate oil carbonization.`);
+  }
+
+  if (dtHigh) {
+    recs.push(`Temperature split of ${dtVal}°F exceeds normal range (14-22°F), indicating insufficient airflow. Check: dirty air filter, dirty/iced evaporator coil, blower speed setting, blower wheel buildup, closed supply registers, crushed flex duct, and return grille sizing.`);
+  } else if (dtLow) {
+    recs.push(`Temperature split of ${dtVal}°F is below normal range (14-22°F), indicating reduced cooling capacity. Possible causes: low refrigerant charge, excessive airflow (blower set too high), dirty condenser, or compressor not running at full capacity.`);
+  }
+
+  if (espHigh && !dtHigh) {
+    recs.push(`Total external static pressure of ${espVal} inH₂O exceeds 0.5 inH₂O maximum. Check: dirty air filter, undersized ductwork, excessive duct length, closed dampers, and undersized return grille.`);
+  }
+
+  if (isBad(cv) && cv.value !== null) {
+    const low = cv.value < 215;
+    recs.push(`Condenser voltage of ${cv.value}V is ${low ? "below" : "above"} acceptable range. ${low ? "Low voltage increases amperage draw and causes motor overheating. Check wire gauge, loose connections, and shared circuits." : "High voltage can damage capacitors and control boards. Check utility supply and transformer taps."}`);
+  }
+
+  if (isBad(av) && av.value !== null) {
+    recs.push(`Air handler voltage of ${av.value}V is outside acceptable range. Check electrical connections, circuit breaker, wire gauge, and transformer output. Incorrect voltage affects blower motor speed and can damage ECM controllers.`);
+  }
+
+  if (afLow && !dtHigh && !espHigh) {
+    recs.push("Estimated airflow is below 350-400 CFM/ton target. Low airflow reduces capacity, risks coil icing, and increases indoor humidity. Check filter, blower speed, duct sizing, and return grille area (min 2 sq ft per ton).");
+  }
+
+  if (shHigh && dltHigh && crHigh) {
+    recs.push("CRITICAL: High superheat + high discharge temp + high compression ratio = compressor operating under severe stress. Immediate service needed. Prioritize: (1) condenser fan/coil, (2) refrigerant charge, (3) evaporator airflow. Continued operation risks compressor failure.");
+  }
+
+  if (espHigh && shHigh && dtHigh) {
+    recs.push("CRITICAL: High static pressure + high superheat + high temp split all point to severe airflow restriction as the primary issue. Fix airflow FIRST (filter, coil, ductwork) before adjusting refrigerant charge.");
+  }
+
+  if (checks.every((c: any) => c.status === "pass" || c.status === "info")) {
+    recs.push("All measured parameters are within acceptable ranges. System is operating as designed. Document these baseline readings for future comparison. Schedule preventive maintenance per manufacturer recommendations.");
+  }
+
+  return recs;
 }
 
 export async function registerRoutes(

@@ -692,54 +692,231 @@ export function getOverallStatus(checks: DiagnosticCheck[]): "pass" | "warning" 
   return "pass";
 }
 
+export interface HvacRecommendation {
+  priority: "critical" | "high" | "medium" | "low";
+  category: string;
+  title: string;
+  detail: string;
+  rootCause: string;
+}
+
 export function generateRecommendations(checks: DiagnosticCheck[]): string[] {
-  const recs: string[] = [];
-  for (const check of checks) {
-    if (check.status === "fail" || check.status === "warning") {
-      if (check.parameter === "Superheat" && check.value !== null) {
-        if (check.value < 5) {
-          recs.push("Check refrigerant charge - system may be overcharged");
-          recs.push("Verify metering device operation (TXV/piston)");
-          recs.push("Check for restricted return airflow");
-        } else if (check.value > 20) {
-          recs.push("Check refrigerant charge - system may be undercharged");
-          recs.push("Inspect for refrigerant leaks");
-          recs.push("Check metering device for restrictions");
-        }
-      }
-      if (check.parameter === "Subcooling" && check.value !== null) {
-        if (check.value < 5) {
-          recs.push("System likely low on refrigerant charge");
-          recs.push("Check condenser coil for airflow restrictions");
-        } else if (check.value > 14) {
-          recs.push("System may be overcharged");
-          recs.push("Check for liquid line restriction");
-        }
-      }
-      if (check.parameter === "Temperature Split") {
-        recs.push("Check evaporator coil for ice/dirt buildup");
-        recs.push("Verify blower speed and airflow");
-      }
-      if (check.parameter === "Total External Static Pressure" && check.value !== null && check.value > 0.5) {
-        recs.push("Inspect and replace air filter if dirty");
-        recs.push("Check for duct restrictions or undersized ductwork");
-      }
-      if (check.parameter === "Compression Ratio" && check.value !== null && check.value > 3.5) {
-        recs.push("High compression ratio indicates system stress");
-        recs.push("Check condenser airflow and coil cleanliness");
-        recs.push("Verify refrigerant charge levels");
-      }
-      if (check.parameter === "Discharge Line Temp" && check.value !== null && check.value > 225) {
-        recs.push("Check compressor valves and operation");
-        recs.push("Verify condenser airflow and coil cleanliness");
-      }
-      if (check.parameter.includes("Voltage")) {
-        recs.push("Check electrical connections and wire sizing");
-        recs.push("Verify utility voltage at disconnect");
-      }
+  const structured = generateStructuredRecommendations(checks);
+  return structured.map(r => r.detail);
+}
+
+export function generateStructuredRecommendations(checks: DiagnosticCheck[]): HvacRecommendation[] {
+  const recs: HvacRecommendation[] = [];
+  const get = (param: string) => checks.find(c => c.parameter === param);
+
+  const sh = get("Superheat");
+  const sc = get("Subcooling");
+  const cr = get("Compression Ratio");
+  const dt = get("Temperature Split");
+  const esp = get("Total External Static Pressure");
+  const dlt = get("Discharge Line Temp");
+  const cv = get("Condenser Voltage");
+  const av = get("AHU Voltage");
+  const af = get("Estimated Airflow");
+
+  const shVal = sh?.value ?? null;
+  const scVal = sc?.value ?? null;
+  const crVal = cr?.value ?? null;
+  const dtVal = dt?.value ?? null;
+  const espVal = esp?.value ?? null;
+  const dltVal = dlt?.value ?? null;
+  const afVal = af?.value ?? null;
+
+  const shHigh = sh && (sh.status === "fail" || sh.status === "warning") && shVal !== null && shVal > 15;
+  const shLow = sh && (sh.status === "fail" || sh.status === "warning") && shVal !== null && shVal < 5;
+  const scHigh = sc && (sc.status === "fail" || sc.status === "warning") && scVal !== null && scVal > 14;
+  const scLow = sc && (sc.status === "fail" || sc.status === "warning") && scVal !== null && scVal < 5;
+  const crHigh = cr && (cr.status === "fail" || cr.status === "warning") && crVal !== null && crVal > 3.5;
+  const espHigh = esp && (esp.status === "fail" || esp.status === "warning") && espVal !== null && espVal > 0.5;
+  const dtLow = dt && (dt.status === "fail" || dt.status === "warning") && dtVal !== null && dtVal < 14;
+  const dtHigh = dt && (dt.status === "fail" || dt.status === "warning") && dtVal !== null && dtVal > 22;
+  const dltHigh = dlt && (dlt.status === "fail" || dlt.status === "warning") && dltVal !== null && dltVal > 225;
+  const afLow = af && (af.status === "fail" || af.status === "warning") && afVal !== null;
+
+  if (shHigh && scLow) {
+    recs.push({
+      priority: "critical", category: "Refrigerant Charge",
+      title: "System Undercharged",
+      detail: `High superheat (${shVal}°F) combined with low subcooling (${scVal}°F) is a classic indicator of insufficient refrigerant charge. Perform a leak search on all brazed joints, service valves, and the evaporator coil. If no leaks are found, weigh in refrigerant per manufacturer specifications.`,
+      rootCause: "Insufficient refrigerant in the system reduces both evaporator flooding and liquid in the condenser."
+    });
+  } else if (shLow && scHigh) {
+    recs.push({
+      priority: "critical", category: "Refrigerant Charge",
+      title: "System Overcharged",
+      detail: `Low superheat (${shVal}°F) and high subcooling (${scVal}°F) indicate excessive refrigerant charge. Risk of liquid slugging the compressor. Recover excess refrigerant and weigh charge to manufacturer specs. If a TXV system, also verify the TXV sensing bulb is properly insulated and mounted at 4 or 8 o'clock on the suction line.`,
+      rootCause: "Excess refrigerant floods the evaporator and backs up liquid in the condenser."
+    });
+  } else if (shHigh && !scLow) {
+    if (espHigh || afLow) {
+      recs.push({
+        priority: "critical", category: "Airflow",
+        title: "Low Evaporator Airflow Causing High Superheat",
+        detail: `High superheat (${shVal}°F) with ${espHigh ? `elevated static pressure (${espVal} inH₂O)` : "low airflow"} suggests restricted airflow across the evaporator is the root cause rather than charge. Check: dirty/restrictive air filter, dirty evaporator coil, closed/blocked supply registers, undersized return grille, collapsed flex duct, or blower running at incorrect speed. Correct airflow first, then reassess superheat.`,
+        rootCause: "Reduced airflow means less heat transfer to the refrigerant, starving the evaporator and raising superheat."
+      });
+    } else {
+      recs.push({
+        priority: "high", category: "Refrigerant Charge",
+        title: "Elevated Superheat",
+        detail: `Superheat reading of ${shVal}°F is above the target range. Possible causes: low refrigerant charge, metering device restriction (check for icing at the metering device inlet), or a partially blocked liquid line filter-drier. On piston systems, verify correct piston orifice size for the outdoor unit tonnage and refrigerant type.`,
+        rootCause: "Insufficient refrigerant flow through the metering device relative to the heat load."
+      });
+    }
+  } else if (shLow && !scHigh) {
+    recs.push({
+      priority: "high", category: "Refrigerant Charge",
+      title: "Low Superheat - Compressor Flood Risk",
+      detail: `Superheat of ${shVal}°F risks liquid refrigerant reaching the compressor. On TXV systems: check that the sensing bulb has good thermal contact with the suction line and is properly insulated. On piston systems: verify correct piston size, check for overcharge, and confirm airflow is not excessive. Monitor compressor amperage for signs of liquid slugging.`,
+      rootCause: "Too much refrigerant boiling in the evaporator, often from metering device overfeeding or excessive airflow."
+    });
+  }
+
+  if (scHigh && !shLow) {
+    recs.push({
+      priority: "high", category: "Refrigerant Charge",
+      title: "High Subcooling - Possible Liquid Line Restriction",
+      detail: `Subcooling of ${scVal}°F exceeds the target range. If superheat is also high, the system is likely undercharged with a liquid line restriction. Check the filter-drier for a temperature drop across it (more than 2°F indicates restriction). Also check for kinked liquid line, closed service valve, or a non-condensable gas (air) in the system. If the system was recently overcharged, recover to manufacturer specs.`,
+      rootCause: "Liquid refrigerant is being backed up in the condenser, either from restriction downstream or excess charge."
+    });
+  } else if (scLow && !shHigh) {
+    recs.push({
+      priority: "high", category: "Condenser",
+      title: "Low Subcooling - Condenser Issue",
+      detail: `Subcooling of ${scVal}°F is below target. Check condenser for: dirty coils (wash if needed), restricted airflow (debris, vegetation within 2 feet), condenser fan motor running at correct speed, and correct fan rotation. On hot days above 95°F, reduced subcooling may be partially due to high ambient. Also verify refrigerant charge level.`,
+      rootCause: "Insufficient heat rejection at the condenser allows refrigerant to leave without adequate liquid subcooling."
+    });
+  }
+
+  if (crHigh) {
+    recs.push({
+      priority: "high", category: "Compressor",
+      title: "Excessive Compression Ratio",
+      detail: `Compression ratio of ${crVal}:1 exceeds normal range (2.0-3.5:1). This increases compressor wear, reduces efficiency, and elevates discharge temperatures. Check: condenser coil cleanliness, condenser fan operation, adequate airflow clearance around the unit, and evaporator airflow. High compression ratios reduce compressor oil viscosity and can lead to premature failure.`,
+      rootCause: "Large pressure differential between suction and discharge, typically from poor heat rejection or low suction pressure."
+    });
+  }
+
+  if (dltHigh) {
+    const additionalContext = crHigh
+      ? " The high compression ratio is likely contributing to elevated discharge temperatures."
+      : "";
+    recs.push({
+      priority: "critical", category: "Compressor",
+      title: "High Discharge Temperature",
+      detail: `Discharge line temperature of ${dltVal}°F exceeds safe limits. ${dltVal! > 250 ? "IMMEDIATE ACTION REQUIRED - risk of compressor oil breakdown and thermal damage." : "Monitor closely."} Check: low superheat causing liquid slugging (no), high superheat from undercharge or restricted airflow, dirty condenser, failed condenser fan, non-condensables in system, or compressor valve wear.${additionalContext} Discharge temps above 225°F accelerate oil carbonization and reduce compressor lifespan.`,
+      rootCause: "Heat of compression plus superheat exceeds the condenser's ability to reject heat."
+    });
+  }
+
+  if (dtHigh) {
+    recs.push({
+      priority: "high", category: "Air Distribution",
+      title: "Temperature Split Too High",
+      detail: `Temperature split of ${dtVal}°F exceeds the normal 14-22°F range, indicating insufficient airflow across the evaporator coil. Check: dirty air filter, dirty or iced evaporator coil, blower motor speed setting (should be on correct tap for cooling), blower wheel buildup, closed or blocked supply registers, crushed flex duct, and return grille sizing. ${espHigh ? `The elevated static pressure (${espVal} inH₂O) confirms airflow restriction.` : "Measure total external static pressure to confirm."}`,
+      rootCause: "Low airflow causes the air to stay in contact with the coil longer, creating an excessive temperature drop."
+    });
+  } else if (dtLow) {
+    const chargeProblem = shHigh ? " The elevated superheat suggests a charge issue may be contributing." : "";
+    recs.push({
+      priority: "high", category: "Air Distribution",
+      title: "Temperature Split Too Low",
+      detail: `Temperature split of ${dtVal}°F is below the normal 14-22°F range, indicating reduced cooling capacity. Possible causes: low refrigerant charge, excessive airflow (blower set too high), dirty condenser reducing system capacity, or compressor not running at full capacity.${chargeProblem} On multi-speed systems, verify the blower is set to the correct cooling speed tap.`,
+      rootCause: "The system is not removing enough heat from the air passing over the evaporator."
+    });
+  }
+
+  if (espHigh && !dtHigh) {
+    recs.push({
+      priority: "high", category: "Air Distribution",
+      title: "High Static Pressure",
+      detail: `Total external static pressure of ${espVal} inH₂O exceeds the recommended 0.5 inH₂O maximum. This reduces airflow and system efficiency. Check: dirty/restrictive air filter (upgrade to appropriate MERV rating), undersized ductwork, excessive duct length or fittings, closed dampers, and undersized return grille. Consider measuring individual supply and return static to isolate the restriction. Ductwork should be designed for no more than 0.08 inH₂O per 100 ft of equivalent length.`,
+      rootCause: "Airflow restriction in the duct system forces the blower to work against excessive resistance."
+    });
+  }
+
+  if (espVal !== null && espVal < 0.1 && esp?.status !== "pass") {
+    recs.push({
+      priority: "medium", category: "Air Distribution",
+      title: "Very Low Static Pressure - Possible Duct Leak",
+      detail: `Total external static pressure of ${espVal} inH₂O is unusually low. This often indicates significant duct leakage, a disconnected duct run, or the static pressure probe placement needs adjustment. Inspect ductwork for disconnected joints, especially in unconditioned spaces (attic, crawlspace). Duct leakage testing (duct blaster) is recommended. Typical duct leakage rates are 25-40% in older systems.`,
+      rootCause: "Air is escaping the duct system before reaching the conditioned space."
+    });
+  }
+
+  if (cv && (cv.status === "fail" || cv.status === "warning") && cv.value !== null) {
+    const v = cv.value;
+    const low = v < 215;
+    recs.push({
+      priority: v < 207 || v > 253 ? "critical" : "medium",
+      category: "Electrical",
+      title: `Condenser Voltage ${low ? "Low" : "High"}`,
+      detail: `Condenser voltage of ${v}V is ${low ? "below" : "above"} the acceptable ±10% range for 230V nominal (207-253V). ${low ? "Low voltage increases amperage draw, causes motor overheating, and can damage the compressor. Check: wire gauge adequate for the circuit length, loose connections at the disconnect or contactor, utility supply voltage, and shared circuits with other high-draw loads." : "High voltage can damage capacitors and control boards. Check: utility supply, transformer taps, and main panel voltage."} Measure voltage under load at the contactor to get accurate readings.`,
+      rootCause: low ? "Insufficient voltage supply due to undersized wiring, loose connections, or utility issues." : "Excessive supply voltage from utility or transformer settings."
+    });
+  }
+
+  if (av && (av.status === "fail" || av.status === "warning") && av.value !== null) {
+    const v = av.value;
+    recs.push({
+      priority: v < 108 || v > 132 ? "critical" : "medium",
+      category: "Electrical",
+      title: `AHU Voltage ${v < 120 ? "Low" : "High"}`,
+      detail: `Air handler voltage of ${v}V is outside the acceptable ±10% range for 120V nominal (108-132V). Check electrical connections, circuit breaker, wire gauge for the run length, and verify the transformer output if the AHU uses a step-down transformer. Incorrect voltage affects blower motor speed and can damage ECM motor controllers.`,
+      rootCause: "Voltage irregularity at the air handler affecting motor performance."
+    });
+  }
+
+  if (afLow && af?.value !== null) {
+    const alreadyCoveredByDt = dtHigh && espHigh;
+    if (!alreadyCoveredByDt) {
+      recs.push({
+        priority: "high", category: "Air Distribution",
+        title: "Low System Airflow",
+        detail: `Estimated airflow is below the recommended 350-400 CFM per ton for cooling. Low airflow reduces capacity, lowers evaporator temperatures (risk of coil icing), and increases humidity in the space. Check: filter condition, blower speed setting, duct sizing, return grille area (minimum 2 sq ft per ton), and supply register restrictions. On ECM motors, verify the motor is ramping to the correct speed.`,
+        rootCause: "Airflow through the system is insufficient for proper heat exchange at the evaporator."
+      });
     }
   }
-  return [...new Set(recs)];
+
+  if (shHigh && dltHigh && crHigh) {
+    recs.push({
+      priority: "critical", category: "System",
+      title: "Compressor Operating Under Severe Stress",
+      detail: "The combination of high superheat, high discharge temperature, and high compression ratio indicates the compressor is operating well outside its envelope. Immediate service is needed. Prioritize: (1) check condenser fan and coil, (2) check refrigerant charge, (3) verify evaporator airflow. Continued operation risks compressor failure.",
+      rootCause: "Multiple system failures compounding to create extreme compressor operating conditions."
+    });
+  }
+
+  if (espHigh && shHigh && dtHigh) {
+    recs.push({
+      priority: "critical", category: "System",
+      title: "Airflow Restriction Affecting Entire System",
+      detail: "High static pressure, high superheat, and high temperature split all point to a severe airflow restriction as the primary issue. The evaporator cannot transfer adequate heat to the refrigerant due to low airflow. Fix the airflow problem FIRST (filter, coil, ductwork) before adjusting refrigerant charge.",
+      rootCause: "Restricted airflow is the root cause cascading into charge symptoms."
+    });
+  }
+
+  if (checks.every(c => c.status === "pass" || c.status === "info")) {
+    recs.push({
+      priority: "low", category: "System",
+      title: "System Operating Normally",
+      detail: "All measured parameters are within acceptable ranges. The system appears to be operating as designed. Recommend documenting these baseline readings for future comparison. Schedule preventive maintenance per manufacturer recommendations.",
+      rootCause: "No issues detected."
+    });
+  }
+
+  recs.sort((a, b) => {
+    const order = { critical: 0, high: 1, medium: 2, low: 3 };
+    return order[a.priority] - order[b.priority];
+  });
+
+  return recs;
 }
 
 function barToPsig(bar: number): number {

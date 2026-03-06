@@ -24,13 +24,17 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - `reports`: Generated reports with JSONB for diagnostic data, readings summary, recommendations, performance calcs
 
 ## Diagnostic Algorithms
-- Superheat/Subcooling calculation from P-T charts (R-410A, R-22, R-407C, R-134a)
+- Superheat/Subcooling calculation from P-T charts (14 refrigerants including R-410A, R-22, R-407C, R-134a)
 - Compression ratio calculation
 - Temperature split analysis with target calculation
 - Static pressure evaluation
 - Airflow CFM/ton analysis
 - Discharge temperature monitoring
 - Voltage range checks
+- **Psychrometric calculations**: Wet bulb (Stull approximation), dew point (Magnus formula), enthalpy, humidity ratio, specific volume — auto-calculated from dry bulb temp + RH
+- **Cross-parameter correlation engine**: Analyzes multiple readings together for root-cause diagnosis (e.g., high superheat + low subcooling = undercharged; airflow restriction cascading into charge symptoms)
+- **Structured recommendations**: Priority-ranked (critical/high/medium/low) with titles, detailed action steps, and root cause explanations
+- **Diagnosis tab on Gauges page**: Real-time diagnostic checks with color-coded pass/warning/fail results and structured recommendations
 
 ## Testo Integration
 Multiple data import methods using official Testo protocols:

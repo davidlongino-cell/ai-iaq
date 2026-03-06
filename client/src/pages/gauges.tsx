@@ -25,11 +25,17 @@ import {
   VideoOff,
   SwitchCamera,
   ScanLine,
+  ClipboardCheck,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  Info,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, runDiagnostics, generateStructuredRecommendations, getOverallStatus } from "@/lib/hvac-diagnostics";
+import type { HvacRecommendation } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -242,7 +248,7 @@ function DataRow({ label, value, unit, highlight }: { label: string; value: any;
   );
 }
 
-type TabId = "info" | "outdoor" | "indoor" | "electrical" | "environment";
+type TabId = "info" | "outdoor" | "indoor" | "electrical" | "environment" | "diagnosis";
 
 const tabIcons: { id: TabId; icon: any; label: string }[] = [
   { id: "info", icon: Settings2, label: "Config" },
@@ -250,6 +256,7 @@ const tabIcons: { id: TabId; icon: any; label: string }[] = [
   { id: "indoor", icon: Airplay, label: "Air Handler" },
   { id: "electrical", icon: CircuitBoard, label: "Electrical" },
   { id: "environment", icon: CloudSun, label: "Weather" },
+  { id: "diagnosis", icon: ClipboardCheck, label: "Diagnosis" },
 ];
 
 export default function Gauges() {
@@ -732,6 +739,118 @@ export default function Gauges() {
             </Card>
           </>
         );
+
+      case "diagnosis": {
+        const checks = latestReading && session ? runDiagnostics(
+          latestReading,
+          session.refrigerantType,
+          session.systemType,
+          session.nominalTonnage,
+          session.nominalAirflow ?? 400,
+          session.meteringDevice
+        ) : [];
+        const overallStatus = getOverallStatus(checks);
+        const structured = generateStructuredRecommendations(checks);
+        const failChecks = checks.filter(c => c.status === "fail");
+        const warnChecks = checks.filter(c => c.status === "warning");
+        const passChecks = checks.filter(c => c.status === "pass");
+
+        const StatusIcon = ({ status }: { status: string }) => {
+          if (status === "fail") return <XCircle className="w-4 h-4 text-red-500 shrink-0" />;
+          if (status === "warning") return <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />;
+          if (status === "pass") return <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />;
+          return <Info className="w-4 h-4 text-muted-foreground shrink-0" />;
+        };
+
+        const PriorityBadge = ({ priority }: { priority: HvacRecommendation["priority"] }) => {
+          const colors = {
+            critical: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+            high: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+            medium: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+            low: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
+          };
+          return (
+            <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${colors[priority]}`} data-testid={`badge-priority-${priority}`}>
+              {priority}
+            </span>
+          );
+        };
+
+        return (
+          <>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">System Diagnosis</p>
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                    overallStatus === "pass" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                    : overallStatus === "warning" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+                    : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
+                  }`} data-testid="badge-overall-status">
+                    {overallStatus === "pass" ? <CheckCircle2 className="w-3 h-3" /> : overallStatus === "warning" ? <AlertTriangle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                    {overallStatus.toUpperCase()}
+                  </span>
+                </div>
+
+                {!latestReading && (
+                  <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-readings">No readings available for diagnosis</p>
+                )}
+
+                {checks.length > 0 && (
+                  <div className="space-y-1.5">
+                    {failChecks.map((c, i) => (
+                      <div key={`fail-${i}`} className="flex items-start gap-2 p-2 rounded bg-red-50 dark:bg-red-900/10" data-testid={`check-fail-${i}`}>
+                        <StatusIcon status="fail" />
+                        <div>
+                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                          <p className="text-[11px] text-muted-foreground">{c.message}</p>
+                        </div>
+                      </div>
+                    ))}
+                    {warnChecks.map((c, i) => (
+                      <div key={`warn-${i}`} className="flex items-start gap-2 p-2 rounded bg-amber-50 dark:bg-amber-900/10" data-testid={`check-warn-${i}`}>
+                        <StatusIcon status="warning" />
+                        <div>
+                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                          <p className="text-[11px] text-muted-foreground">{c.message}</p>
+                        </div>
+                      </div>
+                    ))}
+                    {passChecks.map((c, i) => (
+                      <div key={`pass-${i}`} className="flex items-start gap-2 p-2 rounded" data-testid={`check-pass-${i}`}>
+                        <StatusIcon status="pass" />
+                        <div>
+                          <p className="text-xs font-semibold">{c.parameter}: {c.value !== null ? `${c.value} ${c.unit}` : "--"}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {structured.length > 0 && (
+              <Card>
+                <CardContent className="p-4">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Recommendations</p>
+                  <div className="space-y-3">
+                    {structured.map((rec, i) => (
+                      <div key={i} className="space-y-1" data-testid={`recommendation-${i}`}>
+                        <div className="flex items-center gap-2">
+                          <PriorityBadge priority={rec.priority} />
+                          <span className="text-xs font-semibold">{rec.title}</span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed pl-1">{rec.detail}</p>
+                        <p className="text-[10px] text-muted-foreground/70 italic pl-1">Root cause: {rec.rootCause}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </>
+        );
+      }
 
       case "environment": {
         const wt = liveWeather?.weatherTemp ?? latestReading?.weatherTemp;
