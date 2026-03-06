@@ -702,7 +702,12 @@ export default function Gauges() {
         const sGrains = sHR != null ? Math.round(sHR * 7000 * 10) / 10 : null;
         const rSpecVol = (rTemp != null && rRh != null) ? calcSpecificVolume(rTemp, rRh) : null;
         const sSpecVol = (sTemp != null && sRh != null) ? calcSpecificVolume(sTemp, sRh) : null;
-        const airflow = latestReading?.airflowEstimated;
+        const measuredAirflow = latestReading?.airflowEstimated;
+        const tons = session?.nominalTonnage || 3;
+        const cfmPerTon = session?.nominalAirflow || 400;
+        const estimatedAirflow = Math.round(tons * cfmPerTon);
+        const airflow = measuredAirflow ?? estimatedAirflow;
+        const airflowIsMeasured = measuredAirflow != null;
         const sensibleBtu = (rTemp != null && sTemp != null && airflow != null) ? Math.round(1.08 * airflow * (rTemp - sTemp)) : null;
         const totalBtu = (rEnthalpy != null && sEnthalpy != null && airflow != null) ? Math.round(4.5 * airflow * (rEnthalpy - sEnthalpy)) : null;
         const latentBtu = (totalBtu != null && sensibleBtu != null) ? totalBtu - sensibleBtu : null;
@@ -747,7 +752,7 @@ export default function Gauges() {
                 <DataRow label="Latent Capacity" value={latentBtu?.toLocaleString()} unit="Btu/h" desc="The cooling capacity spent removing moisture from the air. You can't feel this with a thermometer — it's the hidden energy needed to condense water out of the air. In humid climates, latent can be 30-40% of total load. Low latent capacity = muggy house." />
                 <DataRow label="Total Capacity" value={totalBtu?.toLocaleString()} unit="Btu/h" highlight desc="Sensible + Latent combined, calculated from enthalpy (4.5 x CFM x enthalpy difference). This gives you the best picture of total cooling output when airflow measurement is accurate. Compare this to the unit's rated capacity — but keep in mind the result is only as good as your airflow and temperature readings." />
                 <DataRow label="Sensible Heat Ratio" value={shr?.toFixed(2)} unit="" desc="The fraction of total capacity going to temperature reduction vs. moisture removal. SHR of 0.75 means 75% of cooling goes to lowering temp and 25% to removing moisture. Lower SHR = more dehumidification. Typical range is 0.65-0.80. If SHR is near 1.0, the system isn't dehumidifying at all." />
-                <DataRow label="Airflow Estimated" value={airflow?.toFixed(0)} unit="SCFM" desc="Estimated air volume moving through the system. Target is 350-450 CFM per ton. Too low = poor capacity and potential coil icing. Too high = poor dehumidification because air moves across the coil too fast to condense moisture." />
+                <DataRow label={airflowIsMeasured ? "Airflow (Measured)" : "Airflow (Est.)"} value={airflow?.toFixed(0)} unit="SCFM" desc={airflowIsMeasured ? "Measured air volume moving through the system. Target is 350-450 CFM per ton." : `Estimated from tonnage (${tons}T × ${cfmPerTon} CFM/ton = ${estimatedAirflow} CFM). Enter a measured value in Readings for more accurate capacity calculations.`} />
                 <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" desc="The total air resistance the blower pushes against — measured across the air handler. Normal range is 0.20-0.50 inH2O. High static means restricted airflow from dirty filters, undersized ducts, or closed dampers. It's like blood pressure for the duct system." />
               </CardContent>
             </Card>

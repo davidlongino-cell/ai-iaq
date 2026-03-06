@@ -547,10 +547,11 @@ Example response:
       fanEfficacy = Math.round((latestReading.airflowEstimated / ap) * 10) / 10;
     }
 
+    const estimatedAirflow = latestReading.airflowEstimated ?? Math.round((session.nominalTonnage || 3) * (session.nominalAirflow || 400));
     let sensibleCapacity = null;
     let dehumidification = null;
-    if (latestReading.returnTemp != null && latestReading.supplyTemp != null && latestReading.airflowEstimated != null) {
-      sensibleCapacity = Math.round(1.08 * latestReading.airflowEstimated * (latestReading.returnTemp - latestReading.supplyTemp));
+    if (latestReading.returnTemp != null && latestReading.supplyTemp != null && estimatedAirflow != null) {
+      sensibleCapacity = Math.round(1.08 * estimatedAirflow * (latestReading.returnTemp - latestReading.supplyTemp));
     }
     if (latestReading.returnWetBulb != null && latestReading.supplyWetBulb != null) {
       dehumidification = latestReading.returnWetBulb > latestReading.supplyWetBulb ? "Yes" : "No";
@@ -594,7 +595,7 @@ Example response:
         supplyTemp: latestReading.supplyTemp,
         supplyRh: latestReading.supplyRh,
         supplyWetBulb: latestReading.supplyWetBulb,
-        airflowEstimated: latestReading.airflowEstimated,
+        airflowEstimated: latestReading.airflowEstimated ?? estimatedAirflow,
         totalExternalStaticPressure: latestReading.totalExternalStaticPressure,
         condenserVoltage: latestReading.condenserVoltage,
         condenserAmperage: latestReading.condenserAmperage,
