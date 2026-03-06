@@ -502,9 +502,18 @@ export async function registerRoutes(
 
   app.get("/api/download/full-project", (_req, res) => {
     try {
+      const cwd = process.cwd();
+      const buildDir = path.resolve(cwd, "dist/public");
+      if (!fs.existsSync(buildDir)) {
+        try { execSync("npm run build", { cwd }); } catch {}
+      }
       const tarPath = "/tmp/hvac-pro-full-project.tar.gz";
       try { fs.unlinkSync(tarPath); } catch {}
-      execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ ios/ capacitor.config.ts package.json client/ server/ shared/`);
+      const dirs = ["android/", "ios/", "capacitor.config.ts", "package.json", "package-lock.json", "client/", "server/", "shared/", "tsconfig.json", "vite.config.ts", "drizzle.config.ts", "theme.json"];
+      if (fs.existsSync(path.resolve(cwd, "dist/public"))) dirs.push("dist/public/");
+      if (fs.existsSync(path.resolve(cwd, "script"))) dirs.push("script/");
+      const existing = dirs.filter(d => fs.existsSync(path.resolve(cwd, d)));
+      execSync(`tar czf ${tarPath} -C ${cwd} ${existing.join(" ")}`);
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-full-project.tar.gz");
       res.setHeader("Content-Length", fs.statSync(tarPath).size.toString());
