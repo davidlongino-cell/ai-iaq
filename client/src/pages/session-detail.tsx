@@ -140,15 +140,15 @@ export default function SessionDetail() {
                 Add Reading
               </Button>
             </Link>
-            {session.status === "active" && (
+            {(session.status === "active" || session.status === "completed") && (
               <Button
                 variant="outline"
                 onClick={() => completeMutation.mutate()}
-                disabled={completeMutation.isPending}
+                disabled={completeMutation.isPending || session.status === "completed"}
                 data-testid="button-complete-session"
               >
                 <CheckCircle className="w-4 h-4 mr-2" />
-                Complete
+                {session.status === "completed" ? "Completed" : "Complete"}
               </Button>
             )}
             <Button

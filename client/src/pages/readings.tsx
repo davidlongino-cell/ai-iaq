@@ -299,6 +299,8 @@ export default function Readings() {
       }
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "readings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "diagnostics"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/diagnostics/recent"] });
       toast({ title: "Reading Saved", description: "Measurement data has been recorded and diagnostics updated." });
       navigate(`/sessions/${sessionId}`);

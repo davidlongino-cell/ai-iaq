@@ -704,6 +704,11 @@ Example response:
     const parsed = insertReadingSchema.safeParse(body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
 
+    if (session.status === "completed") {
+      await storage.updateSession(session.id, { status: "active", completedAt: null });
+      broadcastToSession(session.id, { type: "session_update", session: { ...session, status: "active", completedAt: null } });
+    }
+
     const reading = await storage.createReading(parsed.data);
 
     await storage.deleteDiagnosticsBySession(session.id);
