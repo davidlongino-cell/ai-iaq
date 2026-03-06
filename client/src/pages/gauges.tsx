@@ -34,7 +34,7 @@ import {
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, runDiagnostics, generateStructuredRecommendations, getOverallStatus } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus } from "@/lib/hvac-diagnostics";
 import type { HvacRecommendation } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
@@ -671,6 +671,18 @@ export default function Gauges() {
         const rEnthalpy = (rTemp != null && rRh != null) ? calcEnthalpy(rTemp, rRh) : null;
         const sEnthalpy = (sTemp != null && sRh != null) ? calcEnthalpy(sTemp, sRh) : null;
         const enthalpyDiff = (rEnthalpy != null && sEnthalpy != null) ? Math.round((rEnthalpy - sEnthalpy) * 10) / 10 : null;
+        const rHR = (rTemp != null && rRh != null) ? calcHumidityRatio(rTemp, rRh) : null;
+        const sHR = (sTemp != null && sRh != null) ? calcHumidityRatio(sTemp, sRh) : null;
+        const rGrains = rHR != null ? Math.round(rHR * 7000 * 10) / 10 : null;
+        const sGrains = sHR != null ? Math.round(sHR * 7000 * 10) / 10 : null;
+        const rSpecVol = (rTemp != null && rRh != null) ? calcSpecificVolume(rTemp, rRh) : null;
+        const sSpecVol = (sTemp != null && sRh != null) ? calcSpecificVolume(sTemp, sRh) : null;
+        const airflow = latestReading?.airflowEstimated;
+        const sensibleBtu = (rTemp != null && sTemp != null && airflow != null) ? Math.round(1.08 * airflow * (rTemp - sTemp)) : null;
+        const totalBtu = (rEnthalpy != null && sEnthalpy != null && airflow != null) ? Math.round(4.5 * airflow * (rEnthalpy - sEnthalpy)) : null;
+        const latentBtu = (totalBtu != null && sensibleBtu != null) ? totalBtu - sensibleBtu : null;
+        const shr = (totalBtu != null && sensibleBtu != null && totalBtu > 0) ? Math.round((sensibleBtu / totalBtu) * 100) / 100 : null;
+        const grainsDiff = (rGrains != null && sGrains != null) ? Math.round((rGrains - sGrains) * 10) / 10 : null;
 
         return (
           <>
@@ -688,6 +700,9 @@ export default function Gauges() {
                 <DataRow label="Wet Bulb" value={rWetBulb?.toFixed(1)} unit="°F" />
                 <DataRow label="Dew Point" value={rDewPoint?.toFixed(1)} unit="°F" />
                 <DataRow label="Enthalpy" value={rEnthalpy?.toFixed(1)} unit="Btu/lb" />
+                <DataRow label="Grains of Moisture" value={rGrains?.toFixed(1)} unit="gr/lb" />
+                <DataRow label="Humidity Ratio" value={rHR != null ? (rHR * 1000).toFixed(2) : undefined} unit="g/kg" />
+                <DataRow label="Specific Volume" value={rSpecVol?.toFixed(2)} unit="ft³/lb" />
                 <div className="border-t my-2" />
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Supply Air</p>
                 <DataRow label="Temperature" value={sTemp?.toFixed(1)} unit="°F" />
@@ -695,11 +710,19 @@ export default function Gauges() {
                 <DataRow label="Wet Bulb" value={sWetBulb?.toFixed(1)} unit="°F" />
                 <DataRow label="Dew Point" value={sDewPoint?.toFixed(1)} unit="°F" />
                 <DataRow label="Enthalpy" value={sEnthalpy?.toFixed(1)} unit="Btu/lb" />
+                <DataRow label="Grains of Moisture" value={sGrains?.toFixed(1)} unit="gr/lb" />
+                <DataRow label="Humidity Ratio" value={sHR != null ? (sHR * 1000).toFixed(2) : undefined} unit="g/kg" />
+                <DataRow label="Specific Volume" value={sSpecVol?.toFixed(2)} unit="ft³/lb" />
                 <div className="border-t my-2" />
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Performance</p>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Performance & Capacity</p>
                 <DataRow label="Temperature Split" value={tempSplit?.toFixed(1)} unit="°F" highlight />
                 <DataRow label="Enthalpy Difference" value={enthalpyDiff?.toFixed(1)} unit="Btu/lb" />
-                <DataRow label="Airflow Estimated" value={latestReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
+                <DataRow label="Grains Removed" value={grainsDiff?.toFixed(1)} unit="gr/lb" />
+                <DataRow label="Sensible Capacity" value={sensibleBtu?.toLocaleString()} unit="Btu/h" />
+                <DataRow label="Latent Capacity" value={latentBtu?.toLocaleString()} unit="Btu/h" />
+                <DataRow label="Total Capacity" value={totalBtu?.toLocaleString()} unit="Btu/h" highlight />
+                <DataRow label="Sensible Heat Ratio" value={shr?.toFixed(2)} unit="" />
+                <DataRow label="Airflow Estimated" value={airflow?.toFixed(0)} unit="SCFM" />
                 <DataRow label="Total Ext. Static" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
               </CardContent>
             </Card>

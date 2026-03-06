@@ -1200,14 +1200,42 @@ Example response:
             const h = 1.006 * tC + W * (2501 + 1.86 * tC);
             return Math.round(h * 0.43 * 10) / 10;
           };
+          const _calcHR = (tF: number, rh: number) => {
+            const tC = (tF - 32) * 5 / 9;
+            const pSat = 610.78 * Math.exp((17.27 * tC) / (tC + 237.3));
+            const pV = (rh / 100) * pSat;
+            return 0.622 * pV / (101325 - pV);
+          };
+          const _calcSpecVol = (tF: number, rh: number) => {
+            const tC = (tF - 32) * 5 / 9;
+            const pSat = 610.78 * Math.exp((17.27 * tC) / (tC + 237.3));
+            const pV = (rh / 100) * pSat;
+            const W = 0.622 * pV / (101325 - pV);
+            const v = (287.058 * (tC + 273.15) * (1 + 1.6078 * W)) / 101325;
+            return Math.round(v * 35.3147 * 100) / 100;
+          };
 
           const rWB = (rs.returnTemp != null && rs.returnRh != null) ? _calcWB(rs.returnTemp, rs.returnRh) : null;
           const rDP = (rs.returnTemp != null && rs.returnRh != null) ? _calcDP(rs.returnTemp, rs.returnRh) : null;
           const rEnthalpy = (rs.returnTemp != null && rs.returnRh != null) ? _calcEnthalpy(rs.returnTemp, rs.returnRh) : null;
+          const rHR = (rs.returnTemp != null && rs.returnRh != null) ? _calcHR(rs.returnTemp, rs.returnRh) : null;
+          const rGrains = rHR != null ? Math.round(rHR * 7000 * 10) / 10 : null;
+          const rHRdisplay = rHR != null ? Math.round(rHR * 1000 * 100) / 100 : null;
+          const rSpecVol = (rs.returnTemp != null && rs.returnRh != null) ? _calcSpecVol(rs.returnTemp, rs.returnRh) : null;
           const sWB = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcWB(rs.supplyTemp, rs.supplyRh) : null;
           const sDP = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcDP(rs.supplyTemp, rs.supplyRh) : null;
           const sEnthalpy = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcEnthalpy(rs.supplyTemp, rs.supplyRh) : null;
+          const sHR = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcHR(rs.supplyTemp, rs.supplyRh) : null;
+          const sGrains = sHR != null ? Math.round(sHR * 7000 * 10) / 10 : null;
+          const sHRdisplay = sHR != null ? Math.round(sHR * 1000 * 100) / 100 : null;
+          const sSpecVol = (rs.supplyTemp != null && rs.supplyRh != null) ? _calcSpecVol(rs.supplyTemp, rs.supplyRh) : null;
           const enthalpyDiff = (rEnthalpy != null && sEnthalpy != null) ? Math.round((rEnthalpy - sEnthalpy) * 10) / 10 : null;
+          const grainsDiff = (rGrains != null && sGrains != null) ? Math.round((rGrains - sGrains) * 10) / 10 : null;
+          const airflow = rs.airflowEstimated;
+          const sensibleBtu = (rs.returnTemp != null && rs.supplyTemp != null && airflow != null) ? Math.round(1.08 * airflow * (rs.returnTemp - rs.supplyTemp)) : null;
+          const totalBtu = (rEnthalpy != null && sEnthalpy != null && airflow != null) ? Math.round(4.5 * airflow * (rEnthalpy - sEnthalpy)) : null;
+          const latentBtu = (totalBtu != null && sensibleBtu != null) ? totalBtu - sensibleBtu : null;
+          const shrCalc = (totalBtu != null && sensibleBtu != null && totalBtu > 0) ? Math.round((sensibleBtu / totalBtu) * 100) / 100 : null;
 
           const rows: [string, string][] = [
             ["Return Temp (°F)", fmt(rs.returnTemp)],
@@ -1215,13 +1243,24 @@ Example response:
             ["Return Wet Bulb (°F)", String(rs.returnWetBulb ?? rWB ?? "--")],
             ["Return Dew Point (°F)", String(rDP ?? rs.dewPoint ?? "--")],
             ["Return Enthalpy (Btu/lb)", rEnthalpy != null ? String(rEnthalpy) : "--"],
+            ["Return Grains (gr/lb)", rGrains != null ? String(rGrains) : "--"],
+            ["Return Humidity Ratio (g/kg)", rHRdisplay != null ? String(rHRdisplay) : "--"],
+            ["Return Specific Vol (ft³/lb)", rSpecVol != null ? String(rSpecVol) : "--"],
             ["Supply Temp (°F)", fmt(rs.supplyTemp)],
             ["Supply %RH", fmt(rs.supplyRh)],
             ["Supply Wet Bulb (°F)", String(rs.supplyWetBulb ?? sWB ?? "--")],
             ["Supply Dew Point (°F)", sDP != null ? String(sDP) : "--"],
             ["Supply Enthalpy (Btu/lb)", sEnthalpy != null ? String(sEnthalpy) : "--"],
-            ["Enthalpy Difference (Btu/lb)", enthalpyDiff != null ? String(enthalpyDiff) : "--"],
-            ["Airflow, Estimated (SCFM)", rs.airflowEstimated ? rs.airflowEstimated.toLocaleString() : "--"],
+            ["Supply Grains (gr/lb)", sGrains != null ? String(sGrains) : "--"],
+            ["Supply Humidity Ratio (g/kg)", sHRdisplay != null ? String(sHRdisplay) : "--"],
+            ["Supply Specific Vol (ft³/lb)", sSpecVol != null ? String(sSpecVol) : "--"],
+            ["Enthalpy Diff (Btu/lb)", enthalpyDiff != null ? String(enthalpyDiff) : "--"],
+            ["Grains Removed (gr/lb)", grainsDiff != null ? String(grainsDiff) : "--"],
+            ["Sensible Capacity (Btu/h)", sensibleBtu != null ? sensibleBtu.toLocaleString() : "--"],
+            ["Latent Capacity (Btu/h)", latentBtu != null ? latentBtu.toLocaleString() : "--"],
+            ["Total Capacity (Btu/h)", totalBtu != null ? totalBtu.toLocaleString() : "--"],
+            ["Sensible Heat Ratio", shrCalc != null ? String(shrCalc) : "--"],
+            ["Airflow, Estimated (SCFM)", airflow != null ? airflow.toLocaleString() : "--"],
             ["Total Ext. Static Pres (inH2O)", fmt(rs.totalExternalStaticPressure)],
             ["AHU Voltage", fmt(rs.ahuVoltage)],
             ["AHU Amperage", fmt(rs.ahuAmperage)],

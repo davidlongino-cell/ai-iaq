@@ -31,7 +31,8 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - Airflow CFM/ton analysis
 - Discharge temperature monitoring
 - Voltage range checks
-- **Psychrometric calculations**: Wet bulb (Stull approximation), dew point (Magnus formula), enthalpy, humidity ratio, specific volume — auto-calculated from dry bulb temp + RH
+- **Psychrometric calculations**: Wet bulb (Stull approximation), dew point (Magnus formula), enthalpy, humidity ratio, specific volume, grains of moisture (gr/lb) — auto-calculated from dry bulb temp + RH
+- **Capacity calculations**: Sensible BTU/h (1.08 × CFM × ΔT), Total BTU/h (4.5 × CFM × Δh), Latent BTU/h (Total - Sensible), Sensible Heat Ratio, Grains Removed — displayed on Gauges Air Handler tab and in PDF Indoor Measurements
 - **Cross-parameter correlation engine**: Analyzes multiple readings together for root-cause diagnosis (e.g., high superheat + low subcooling = undercharged; airflow restriction cascading into charge symptoms)
 - **Structured recommendations**: Priority-ranked (critical/high/medium/low) with titles, detailed action steps, and root cause explanations
 - **Diagnosis tab on Gauges page**: Real-time diagnostic checks with color-coded pass/warning/fail results and structured recommendations
