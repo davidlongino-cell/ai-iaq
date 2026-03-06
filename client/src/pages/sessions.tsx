@@ -108,7 +108,7 @@ export default function Sessions() {
                 <DialogTitle>Create Test Session</DialogTitle>
               </DialogHeader>
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
                   <FormField
                     control={form.control}
                     name="name"
