@@ -393,13 +393,22 @@ export default function Readings() {
   const launchTestoApp = useCallback(() => {
     setA2aStatus("launched");
     setTestoLaunched(true);
-    const a = document.createElement("a");
-    a.href = "testosmartprobes://start?bundleid=com.absolutebestair.hvacpro&userinfo=0";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  }, []);
+    const testoUrl = "testosmartprobes://start?bundleid=com.absolutebestair.hvacpro&userinfo=0";
+
+    if ((window as any).__launchTestoNative) {
+      (window as any).__launchTestoNative(testoUrl);
+    } else {
+      window.location.href = testoUrl;
+    }
+
+    const handleLaunchFailed = () => {
+      setA2aStatus("needs-export");
+      setTestoLaunched(false);
+      toast({ title: "Could not open Testo Smart", description: "Make sure the Testo Smart app is installed on this device.", variant: "destructive" });
+    };
+    window.addEventListener("testo-launch-failed", handleLaunchFailed, { once: true });
+    setTimeout(() => window.removeEventListener("testo-launch-failed", handleLaunchFailed), 5000);
+  }, [toast]);
 
   const fetchTestoOnReturn = useCallback(async () => {
     setA2aStatus("fetching");
