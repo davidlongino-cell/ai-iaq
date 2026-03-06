@@ -26,6 +26,7 @@ function AnalogGauge({
   unit,
   label,
   color,
+  size = 170,
 }: {
   value: number | null | undefined;
   satTemp: number | null | undefined;
@@ -33,58 +34,101 @@ function AnalogGauge({
   max: number;
   unit: string;
   label: string;
-  color: string;
+  color: "blue" | "red";
+  size?: number;
 }) {
-  const safeVal = value ?? 0;
-  const clampedVal = Math.max(min, Math.min(max, safeVal));
-  const fraction = (clampedVal - min) / (max - min);
-  const angle = -135 + fraction * 270;
-  const r = 75;
-  const cx = 100;
-  const cy = 100;
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = size * 0.38;
+  const strokeWidth = size * 0.06;
+  const startAngle = 135;
+  const endAngle = 405;
+  const totalAngle = endAngle - startAngle;
 
-  const ticks = [];
-  const tickCount = 6;
-  for (let i = 0; i <= tickCount; i++) {
-    const tickAngle = (-135 + (i / tickCount) * 270) * (Math.PI / 180);
-    const x1 = cx + (r - 10) * Math.cos(tickAngle);
-    const y1 = cy + (r - 10) * Math.sin(tickAngle);
-    const x2 = cx + r * Math.cos(tickAngle);
-    const y2 = cy + r * Math.sin(tickAngle);
-    const labelX = cx + (r - 22) * Math.cos(tickAngle);
-    const labelY = cy + (r - 22) * Math.sin(tickAngle);
-    const tickValue = Math.round(min + (i / tickCount) * (max - min));
-    ticks.push(
-      <g key={i}>
-        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeWidth="2" className="text-muted-foreground" />
-        <text x={labelX} y={labelY} textAnchor="middle" dominantBaseline="middle" className="text-[9px] fill-muted-foreground">{tickValue}</text>
-      </g>
-    );
-  }
+  const clampedValue = value != null ? Math.max(min, Math.min(max, value)) : null;
+  const valueAngle = clampedValue != null
+    ? startAngle + ((clampedValue - min) / (max - min)) * totalAngle
+    : startAngle;
+
+  const arcPath = (start: number, end: number, r: number) => {
+    const s = (start * Math.PI) / 180;
+    const e = (end * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(s);
+    const y1 = cy + r * Math.sin(s);
+    const x2 = cx + r * Math.cos(e);
+    const y2 = cy + r * Math.sin(e);
+    const largeArc = end - start > 180 ? 1 : 0;
+    return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`;
+  };
+
+  const needleLength = radius * 0.85;
+  const needleAngle = (valueAngle * Math.PI) / 180;
+  const nx = cx + needleLength * Math.cos(needleAngle);
+  const ny = cy + needleLength * Math.sin(needleAngle);
+
+  const uid = `lv-${color}-${label.replace(/\s/g, '')}`;
+  const gradientId = `gg-${uid}`;
+  const glowId = `gw-${uid}`;
+
+  const colors = color === "blue"
+    ? { primary: "#3b82f6", light: "#93c5fd" }
+    : { primary: "#ef4444", light: "#fca5a5" };
+
+  const tickCount = 8;
+  const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
+    const frac = i / tickCount;
+    const angle = startAngle + frac * totalAngle;
+    const tickVal = min + frac * (max - min);
+    const innerR = radius + strokeWidth / 2 + 2;
+    const outerR = radius + strokeWidth / 2 + (size * 0.04);
+    const labelR = radius + strokeWidth / 2 + (size * 0.1);
+    const rad = (angle * Math.PI) / 180;
+    return {
+      x1: cx + innerR * Math.cos(rad), y1: cy + innerR * Math.sin(rad),
+      x2: cx + outerR * Math.cos(rad), y2: cy + outerR * Math.sin(rad),
+      lx: cx + labelR * Math.cos(rad), ly: cy + labelR * Math.sin(rad),
+      val: Math.round(tickVal),
+    };
+  });
 
   return (
     <div className="flex flex-col items-center">
-      <svg viewBox="0 0 200 160" className="w-full max-w-[180px]">
-        <circle cx={cx} cy={cy} r={r} fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="636" strokeDashoffset="159" className="text-muted/30" style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
-        <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth="4" strokeDasharray={`${fraction * 477} 636`} strokeDashoffset="0" style={{ transform: "rotate(135deg)", transformOrigin: "100px 100px" }} />
-        {ticks}
-        <line
-          x1={cx} y1={cy}
-          x2={cx + 55 * Math.cos(angle * Math.PI / 180)}
-          y2={cy + 55 * Math.sin(angle * Math.PI / 180)}
-          stroke={color} strokeWidth="2.5" strokeLinecap="round"
-        />
-        <circle cx={cx} cy={cy} r="4" fill={color} />
-        <text x={cx} y={cy - 15} textAnchor="middle" className="text-lg font-bold" fill="currentColor">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <defs>
+          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={colors.light} />
+            <stop offset="100%" stopColor={colors.primary} />
+          </linearGradient>
+          <filter id={glowId}>
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
+        {clampedValue != null && (
+          <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${glowId})`} />
+        )}
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/40" strokeWidth={1} />
+            <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>{t.val}</text>
+          </g>
+        ))}
+        {clampedValue != null && (
+          <>
+            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
+            <circle cx={cx} cy={cy} r={size * 0.035} fill={colors.primary} />
+          </>
+        )}
+        <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
+        <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.16}>
+          {satTemp != null ? satTemp.toFixed(1) : "--"}
+        </text>
+        <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
+        <text x={cx} y={size - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-semibold" fontSize={size * 0.08}>
           {value != null ? value.toFixed(0) : "--"}
         </text>
-        <text x={cx} y={cy + 5} textAnchor="middle" className="text-[10px] fill-muted-foreground">°F</text>
-        {satTemp != null && (
-          <text x={cx} y={cy + 30} textAnchor="middle" className="text-[10px]" fill={color}>
-            {satTemp.toFixed(1)}°F sat
-          </text>
-        )}
-        <text x={cx} y={155} textAnchor="middle" className="text-[10px] fill-muted-foreground">{label}</text>
+        <text x={cx} y={size - size * 0.01} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-medium" fontSize={size * 0.065}>{unit}</text>
       </svg>
     </div>
   );
@@ -314,14 +358,14 @@ export default function LiveView() {
             satTemp={lowSatTemp}
             min={0} max={300}
             unit="PSIG" label="LOW SIDE"
-            color="#3b82f6"
+            color="blue"
           />
           <AnalogGauge
             value={latestReading?.highPressure}
             satTemp={highSatTemp}
             min={0} max={600}
             unit="PSIG" label="HIGH SIDE"
-            color="#ef4444"
+            color="red"
           />
         </div>
 
