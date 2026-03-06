@@ -6,10 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import { ArrowLeft, Save, RotateCcw, Trash2 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { ArrowLeft, Save, RotateCcw, Trash2, Calculator } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { getSatTemp, calculateSuperheat, calculateSubcooling, calculateCompressionRatio } from "@/lib/hvac-diagnostics";
 import type { Report, TestSession } from "@shared/schema";
 
 export default function ReportEdit() {
@@ -90,6 +91,116 @@ export default function ReportEdit() {
     },
   });
 
+  const getRefrigerant = () => session?.refrigerantType || "R-410A";
+
+  const runAutoCalcs = useCallback((r: Record<string, any>, p: Record<string, any>) => {
+    const updated = { ...r };
+    const updatedP = { ...p };
+    const ref = session?.refrigerantType || "R-410A";
+
+    if (updated.lowPressure != null) {
+      const sat = getSatTemp(updated.lowPressure, ref);
+      if (sat != null) updated.lowSatTemp = sat;
+    }
+    if (updated.highPressure != null) {
+      const sat = getSatTemp(updated.highPressure, ref);
+      if (sat != null) updated.highSatTemp = sat;
+    }
+
+    if (updated.lowPressure != null && updated.suctionLineTemp != null) {
+      const sh = calculateSuperheat(updated.lowPressure, updated.suctionLineTemp, ref);
+      if (sh != null) updated.superheat = sh;
+    }
+    if (updated.highPressure != null && updated.liquidLineTemp != null) {
+      const sc = calculateSubcooling(updated.highPressure, updated.liquidLineTemp, ref);
+      if (sc != null) updated.subcooling = sc;
+    }
+
+    if (updated.lowPressure != null && updated.highPressure != null) {
+      updated.compressionRatio = calculateCompressionRatio(
+        updated.highPressure, updated.lowPressure, updated.atmosphericPressure || 14.696
+      );
+    }
+
+    if (updated.condenserVoltage != null && updated.condenserAmperage != null) {
+      const pf = updated.condenserPowerFactor ?? 1;
+      updated.condenserPower = Math.round(updated.condenserVoltage * updated.condenserAmperage * pf);
+    }
+    if (updated.ahuVoltage != null && updated.ahuAmperage != null) {
+      const pf = updated.ahuPowerFactor ?? 1;
+      updated.ahuPower = Math.round(updated.ahuVoltage * updated.ahuAmperage * pf);
+    }
+
+    if (updated.returnTemp != null && updated.supplyTemp != null) {
+      updatedP.tempSplitActual = Math.round((updated.returnTemp - updated.supplyTemp) * 10) / 10;
+    }
+    if (updated.returnTemp != null && updated.outdoorAirTemp != null) {
+      const base = 20 - (updated.outdoorAirTemp - 80) * 0.1;
+      updatedP.tempSplitTarget = Math.round(base * 10) / 10;
+    }
+
+    const cp = updated.condenserPower ?? null;
+    const ap = updated.ahuPower ?? null;
+    if (cp != null || ap != null) {
+      updatedP.totalPower = Math.round((cp || 0) + (ap || 0));
+    }
+
+    if (updated.returnTemp != null && updated.supplyTemp != null && updated.airflowEstimated != null) {
+      updatedP.sensibleCapacity = Math.round(1.08 * updated.airflowEstimated * (updated.returnTemp - updated.supplyTemp));
+    }
+
+    if (updated.returnWetBulb != null && updated.supplyWetBulb != null) {
+      updatedP.dehumidification = updated.returnWetBulb > updated.supplyWetBulb ? "Yes" : "No";
+    }
+
+    const tons = session?.nominalTonnage || 3;
+    const btu = tons * 12000;
+    updatedP.nominalCapacityTons = tons;
+    updatedP.nominalCapacityBtu = btu;
+
+    if (updated.outdoorAirTemp != null) {
+      const normalizedBtu = Math.round(btu * (1 - (updated.outdoorAirTemp - 95) * 0.01));
+      updatedP.normalizedCapacityBtu = normalizedBtu;
+      updatedP.normalizedCapacityTons = Math.round(normalizedBtu / 12000 * 10) / 10;
+    }
+
+    if (updatedP.sensibleCapacity != null && btu > 0) {
+      updatedP.sensibleHeatRatio = Math.round((updatedP.sensibleCapacity / btu) * 100) / 100;
+    }
+
+    if (updatedP.totalPower && updatedP.totalPower > 0) {
+      updatedP.eer = Math.round((btu / updatedP.totalPower) * 10) / 10;
+      updatedP.approxSeer = Math.round((btu / updatedP.totalPower) * 1.12 * 10) / 10;
+    }
+
+    if (updated.airflowEstimated != null && ap != null && ap > 0) {
+      updatedP.fanEfficacy = Math.round((updated.airflowEstimated / ap) * 10) / 10;
+    }
+
+    return { readings: updated, perfCalcs: updatedP };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !report) return;
+    const handler = setTimeout(() => {
+      const { readings: autoR, perfCalcs: autoP } = runAutoCalcs(readings, perfCalcs);
+      const readingsChanged = JSON.stringify(autoR) !== JSON.stringify(readings);
+      const perfChanged = JSON.stringify(autoP) !== JSON.stringify(perfCalcs);
+      if (readingsChanged) setReadings(autoR);
+      if (perfChanged) setPerfCalcs(autoP);
+    }, 150);
+    return () => clearTimeout(handler);
+  }, [
+    readings.lowPressure, readings.highPressure,
+    readings.suctionLineTemp, readings.liquidLineTemp,
+    readings.condenserVoltage, readings.condenserAmperage, readings.condenserPowerFactor,
+    readings.ahuVoltage, readings.ahuAmperage, readings.ahuPowerFactor,
+    readings.returnTemp, readings.supplyTemp, readings.outdoorAirTemp,
+    readings.airflowEstimated, readings.returnWetBulb, readings.supplyWetBulb,
+    readings.atmosphericPressure,
+    session,
+  ]);
+
   const updateReading = (key: string, value: string) => {
     setReadings((prev: Record<string, any>) => ({
       ...prev,
@@ -102,6 +213,13 @@ export default function ReportEdit() {
       ...prev,
       [key]: value === "" ? null : isNaN(Number(value)) ? value : Number(value),
     }));
+  };
+
+  const recalcAll = () => {
+    const { readings: autoR, perfCalcs: autoP } = runAutoCalcs(readings, perfCalcs);
+    setReadings(autoR);
+    setPerfCalcs(autoP);
+    toast({ title: "All values recalculated" });
   };
 
   if (isLoading) {
@@ -181,24 +299,44 @@ export default function ReportEdit() {
     ["filterFaceVelocity", "Fltr. Face Velocity (FPM)"],
   ];
 
+  const autoCalcReadingKeys = new Set([
+    "lowSatTemp", "highSatTemp", "superheat", "subcooling",
+    "compressionRatio", "condenserPower", "ahuPower",
+  ]);
+
+  const autoCalcPerfKeys = new Set([
+    "tempSplitActual", "tempSplitTarget", "totalPower",
+    "sensibleCapacity", "sensibleHeatRatio", "dehumidification",
+    "normalizedCapacityTons", "normalizedCapacityBtu",
+    "nominalCapacityTons", "nominalCapacityBtu",
+    "eer", "approxSeer", "fanEfficacy",
+  ]);
+
   const renderFieldGroup = (
     fields: [string, string][],
     values: Record<string, any>,
-    onChange: (key: string, value: string) => void
+    onChange: (key: string, value: string) => void,
+    autoKeys?: Set<string>
   ) => (
     <div className="space-y-2">
-      {fields.map(([key, label]) => (
-        <div key={key} className="flex items-center gap-2">
-          <label className="text-xs text-muted-foreground w-44 shrink-0 truncate">{label}</label>
-          <Input
-            type="text"
-            value={values[key] ?? ""}
-            onChange={(e) => onChange(key, e.target.value)}
-            className="h-7 text-sm"
-            data-testid={`input-${key}`}
-          />
-        </div>
-      ))}
+      {fields.map(([key, label]) => {
+        const isAuto = autoKeys?.has(key);
+        return (
+          <div key={key} className="flex items-center gap-2">
+            <label className="text-xs text-muted-foreground w-44 shrink-0 truncate" title={label}>
+              {isAuto && <Calculator className="w-3 h-3 inline mr-1 text-blue-500" />}
+              {label}
+            </label>
+            <Input
+              type="text"
+              value={values[key] ?? ""}
+              onChange={(e) => onChange(key, e.target.value)}
+              className={`h-7 text-sm ${isAuto ? "bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800" : ""}`}
+              data-testid={`input-${key}`}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 
@@ -215,6 +353,15 @@ export default function ReportEdit() {
             <h1 className="text-xl font-bold tracking-tight">Edit Report</h1>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={recalcAll}
+              data-testid="button-recalculate"
+            >
+              <Calculator className="w-3.5 h-3.5 mr-1.5" />
+              Recalculate
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -279,7 +426,7 @@ export default function ReportEdit() {
               <CardTitle className="text-sm">Outdoor Measurements</CardTitle>
             </CardHeader>
             <CardContent className="pb-4">
-              {renderFieldGroup(outdoorFields, readings, updateReading)}
+              {renderFieldGroup(outdoorFields, readings, updateReading, autoCalcReadingKeys)}
             </CardContent>
           </Card>
 
@@ -288,7 +435,7 @@ export default function ReportEdit() {
               <CardTitle className="text-sm">Indoor Measurements</CardTitle>
             </CardHeader>
             <CardContent className="pb-4">
-              {renderFieldGroup(indoorFields, readings, updateReading)}
+              {renderFieldGroup(indoorFields, readings, updateReading, autoCalcReadingKeys)}
             </CardContent>
           </Card>
 
@@ -308,7 +455,7 @@ export default function ReportEdit() {
           </CardHeader>
           <CardContent className="pb-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {renderFieldGroup(perfFields, perfCalcs, updatePerfCalc)}
+              {renderFieldGroup(perfFields, perfCalcs, updatePerfCalc, autoCalcPerfKeys)}
             </div>
           </CardContent>
         </Card>
