@@ -17,6 +17,7 @@ import Diagnostics from "@/pages/diagnostics";
 import Reports from "@/pages/reports";
 import ReportDetail from "@/pages/report-detail";
 import Settings from "@/pages/settings";
+import Gauges from "@/pages/gauges";
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
@@ -34,6 +35,7 @@ function Router() {
       <Route path="/sessions" component={Sessions} />
       <Route path="/sessions/:id" component={SessionDetail} />
       <Route path="/readings" component={Readings} />
+      <Route path="/gauges" component={Gauges} />
       <Route path="/diagnostics" component={Diagnostics} />
       <Route path="/reports" component={Reports} />
       <Route path="/reports/:id" component={ReportDetail} />
