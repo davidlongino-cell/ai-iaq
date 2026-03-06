@@ -25,6 +25,27 @@
 <key>NSLocationWhenInUseUsageDescription</key>
 <string>HVAC Pro uses your location to fetch local weather data including atmospheric pressure, temperature, and humidity for accurate diagnostics.</string>
 
+<!-- Microphone permission - required for WebRTC audio -->
+<key>NSMicrophoneUsageDescription</key>
+<string>HVAC Pro needs microphone access for live audio during video calls with service managers.</string>
+
+<!-- Bluetooth permission - required for connecting to Testo Smart Probes and other instruments -->
+<key>NSBluetoothAlwaysUsageDescription</key>
+<string>HVAC Pro uses Bluetooth to connect to Testo Smart Probes and other HVAC diagnostic instruments.</string>
+
+<key>NSBluetoothPeripheralUsageDescription</key>
+<string>HVAC Pro uses Bluetooth to communicate with Testo Smart Probes and other HVAC diagnostic instruments.</string>
+
+<!-- Local Network permission - required for discovering instruments on local network -->
+<key>NSLocalNetworkUsageDescription</key>
+<string>HVAC Pro uses the local network to discover and connect to HVAC diagnostic instruments.</string>
+
+<!-- Bonjour services for local network discovery -->
+<key>NSBonjourServices</key>
+<array>
+    <string>_testo._tcp</string>
+</array>
+
 <!-- Allow loading from Replit server -->
 <key>NSAppTransportSecurity</key>
 <dict>
