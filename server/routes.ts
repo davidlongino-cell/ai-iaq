@@ -974,23 +974,23 @@ Example response:
           const geoData = await geoRes.json() as any;
           if (geoData.results && geoData.results.length > 0) {
             const { lat, lng } = geoData.results[0].geometry.location;
-            const mapUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=520x200&scale=2&maptype=satellite&key=${apiKey}`;
+            const mapUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=19&size=520x200&scale=1&maptype=satellite&format=jpg&key=${apiKey}`;
             const mapRes = await fetch(mapUrl);
             const mapBuffer = await mapRes.arrayBuffer();
             const mapBase64 = Buffer.from(mapBuffer).toString("base64");
-            const mapImgData = `data:image/png;base64,${mapBase64}`;
+            const mapImgData = `data:image/jpeg;base64,${mapBase64}`;
 
             drawSectionHeader("Job Site Location");
             const mapW = contentW;
             const mapH = (mapW / 520) * 200;
             checkPage(mapH + 20);
-            doc.addImage(mapImgData, "PNG", marginL, y, mapW, mapH);
+            doc.addImage(mapImgData, "JPEG", marginL, y, mapW, mapH);
 
             try {
-              const logoPath = path.join(process.cwd(), "client", "public", "aba-logo.png");
+              const logoPath = path.join(process.cwd(), "client", "public", "aba-logo-small.png");
               const logoBuffer = fs.readFileSync(logoPath);
               const logoBase64 = `data:image/png;base64,${logoBuffer.toString("base64")}`;
-              const logoSize = 28;
+              const logoSize = 30;
               const logoCx = marginL + (mapW / 2) - (logoSize / 2);
               const logoCy = y + (mapH / 2) - (logoSize / 2);
               doc.addImage(logoBase64, "PNG", logoCx, logoCy, logoSize, logoSize);
