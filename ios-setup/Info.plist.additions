@@ -1,0 +1,33 @@
+<!-- Add these entries to your ios/App/App/Info.plist -->
+
+<!-- Testo URL Scheme - required for App-to-App callback -->
+<key>CFBundleURLTypes</key>
+<array>
+    <dict>
+        <key>CFBundleURLName</key>
+        <string>com.absolutebestair.hvacpro</string>
+        <key>CFBundleURLSchemes</key>
+        <array>
+            <string>testoapp+com.absolutebestair.hvacpro</string>
+        </array>
+    </dict>
+</array>
+
+<!-- Camera permission - required for equipment nameplate scanning -->
+<key>NSCameraUsageDescription</key>
+<string>HVAC Pro needs camera access to scan equipment nameplates and stream live video to service managers.</string>
+
+<!-- Photo library permission - required for uploading nameplate photos -->
+<key>NSPhotoLibraryUsageDescription</key>
+<string>HVAC Pro needs photo library access to upload equipment nameplate photos for scanning.</string>
+
+<!-- Location permission - required for weather data auto-fetch -->
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>HVAC Pro uses your location to fetch local weather data including atmospheric pressure, temperature, and humidity for accurate diagnostics.</string>
+
+<!-- Allow loading from Replit server -->
+<key>NSAppTransportSecurity</key>
+<dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+</dict>
