@@ -32,12 +32,29 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - Voltage range checks
 
 ## Testo Integration
-Uses Testo's official App2App interface with URI scheme `testosmartprobes://start?bundleid=[bundleid]&userinfo=0`. 
-- **Mobile**: "Launch Testo Smart App" button opens the Testo app; callback returns base64 TJF JSON via `testoapp+[bundleid]://data?json=[base64]`
+Multiple data import methods using official Testo protocols:
+
+### WiFi Live Data (Primary)
+- Uses Testo Smart app's built-in HTTP API on port 54000 (documented at github.com/testo/tjf, issue #18)
+- Server-side proxy: `GET /api/testo/live?ip=[phone-ip]` fetches `http://[phone-ip]:54000/api/data/live`
+- Returns JSON keyed by probe serial number with DeviceId, Temperature, Pressure, Humidity etc.
+- Auto-maps probe types: 549i (pressure→lowPressure/highPressure), 115i (temp→suctionLine/liquidLine), 605i (humidity/dewpoint), 510i (static pressure), 405i (velocity/temp)
+- Auto-converts metric→imperial (°C→°F, bar→PSIG, Pa→inH2O)
+- Supports live polling (3-second intervals) and one-shot fetch
+- Phone IP saved to localStorage for persistence
+
+### App2App Callback
+- URI scheme: `testosmartprobes://start?bundleid=[bundleid]&userinfo=0`
+- Callback: `testoapp+[bundleid]://data?json=[base64]` (native apps only, not web)
+- Backend callback: `GET /api/testo/callback?json=[base64]` redirects to readings page
+
+### File/Paste Import
 - **File Upload**: Accepts TJF (.tjf), JSON, and CSV files exported from Testo Smart app
 - **Paste**: Accepts raw TJF JSON, plain JSON, or base64-encoded data
-- **TJF Parser**: Handles Testo JSON Format v1.0.2 — channels with valueType (ND=low pressure, HD=high pressure, toh=superheat temp, tcu=subcooling temp), units (bar→PSIG, °C→°F auto-conversion), device info, refrigerant type, outdoor dry bulb, return air wet bulb
-- **Backend callback**: `GET /api/testo/callback?json=[base64]` redirects to readings page with data
+- **TJF Parser**: Handles Testo JSON Format v1.0.2 — channels with valueType (ND=low pressure, HD=high pressure, toh=superheat temp, tcu=subcooling temp), units (bar→PSIG, °C→°F auto-conversion)
+
+### Manual Quick Entry
+- Direct numeric input for key probe readings (Low/High PSIG, Suction/Liquid Line °F, etc.)
 
 ## File Structure
 - `shared/schema.ts` - All data models and Zod schemas

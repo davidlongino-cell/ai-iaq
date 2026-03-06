@@ -374,5 +374,43 @@ export async function registerRoutes(
     res.redirect(`/readings?testo_json=${encodeURIComponent(json)}`);
   });
 
+  app.get("/api/testo/live", async (req, res) => {
+    const ip = req.query.ip as string;
+    if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+      res.status(400).json({ error: "Invalid IP address" });
+      return;
+    }
+    const octets = ip.split(".").map(Number);
+    const isPrivate =
+      (octets[0] === 10) ||
+      (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+      (octets[0] === 192 && octets[1] === 168) ||
+      (octets[0] === 127);
+    if (!isPrivate) {
+      res.status(403).json({ error: "Only private/local network IP addresses are allowed (192.168.x.x, 10.x.x.x, 172.16-31.x.x)" });
+      return;
+    }
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(`http://${ip}:54000/api/data/live`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!response.ok) {
+        res.status(502).json({ error: `Testo app returned ${response.status}` });
+        return;
+      }
+      const data = await response.json();
+      res.json(data);
+    } catch (err: any) {
+      if (err.name === "AbortError") {
+        res.status(504).json({ error: "Connection timed out. Make sure the Testo Smart app is running and your phone is on the same network." });
+      } else {
+        res.status(502).json({ error: `Cannot reach Testo app: ${err.message}` });
+      }
+    }
+  });
+
   return httpServer;
 }

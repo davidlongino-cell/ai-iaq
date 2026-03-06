@@ -29,8 +29,9 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2 } from "lucide-react";
-import { useState, useRef, useEffect } from "react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw } from "lucide-react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { Badge } from "@/components/ui/badge";
 import type { TestSession, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -46,6 +47,13 @@ export default function Readings() {
   const [testoData, setTestoData] = useState("");
   const [importResult, setImportResult] = useState<{ fields: number; devices?: string[]; refrigerant?: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [testoIp, setTestoIp] = useState(() => localStorage.getItem("testoIp") || "");
+  const [wifiStatus, setWifiStatus] = useState<"disconnected" | "connecting" | "connected" | "error">("disconnected");
+  const [wifiError, setWifiError] = useState("");
+  const [livePolling, setLivePolling] = useState(false);
+  const [liveDevices, setLiveDevices] = useState<Record<string, any>>({});
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -137,6 +145,160 @@ export default function Readings() {
     }
     return count;
   };
+
+  const parseTestoLiveValue = (val: unknown): { num: number; unit: string } | null => {
+    if (val == null) return null;
+    if (typeof val === "number") return { num: val, unit: "" };
+    const s = String(val);
+    const unitMatch = s.match(/(°[CF]|bar|psi[ga]?|hPa|Pa|%RH|m\/s|inH2O)/i);
+    const unit = unitMatch ? unitMatch[1] : "";
+    const cleaned = s.replace(",", ".").replace(/[^0-9.\-]/g, "");
+    const num = parseFloat(cleaned);
+    return isNaN(num) ? null : { num, unit };
+  };
+
+  const convertCtoF = (c: number) => Math.round((c * 9 / 5 + 32) * 10) / 10;
+  const convertBarToPsig = (bar: number) => Math.round(bar * 14.5038 * 10) / 10;
+
+  const applyLiveData = useCallback((data: Record<string, any>) => {
+    const reading: Partial<InsertReading> = {};
+    const devices: string[] = [];
+
+    for (const [serial, device] of Object.entries(data)) {
+      if (serial === "AppVersion" || typeof device !== "object") continue;
+      const devId = (device.DeviceId || "").toUpperCase();
+      devices.push(device.DeviceId || serial);
+
+      const tempToF = (parsed: { num: number; unit: string }) =>
+        parsed.unit.includes("°C") ? convertCtoF(parsed.num) : parsed.num;
+      const pressureToPsig = (parsed: { num: number; unit: string }) =>
+        parsed.unit.toLowerCase().includes("bar") ? convertBarToPsig(parsed.num) : parsed.num;
+
+      if (devId.includes("549I") || devId.includes("T549")) {
+        const lowP = parseTestoLiveValue(device.LowPressure ?? device.Pressure1 ?? device.ND);
+        const highP = parseTestoLiveValue(device.HighPressure ?? device.Pressure2 ?? device.HD);
+        const suctionT = parseTestoLiveValue(device.SuctionLineTemperature ?? device.toh ?? device.Temperature1);
+        const liquidT = parseTestoLiveValue(device.LiquidLineTemperature ?? device.tcu ?? device.Temperature2);
+
+        if (lowP) reading.lowPressure = pressureToPsig(lowP);
+        if (highP) reading.highPressure = pressureToPsig(highP);
+        if (suctionT) reading.suctionLineTemp = tempToF(suctionT);
+        if (liquidT) reading.liquidLineTemp = tempToF(liquidT);
+      }
+
+      if (devId.includes("115I") || devId.includes("T115")) {
+        const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature);
+        if (temp) {
+          const converted = tempToF(temp);
+          if (!reading.suctionLineTemp) reading.suctionLineTemp = converted;
+          else if (!reading.liquidLineTemp) reading.liquidLineTemp = converted;
+          else if (!reading.dischargeLineTemp) reading.dischargeLineTemp = converted;
+        }
+      }
+
+      if (devId.includes("605I") || devId.includes("T605")) {
+        const temp = parseTestoLiveValue(device.AirTemperature ?? device.Temperature);
+        const humidity = parseTestoLiveValue(device.Humidity);
+        const dewPoint = parseTestoLiveValue(device.DewPointTemperature);
+        const wetBulb = parseTestoLiveValue(device.WetBulbTemperature);
+        if (temp) reading.outdoorAirTemp = tempToF(temp);
+        if (humidity) reading.weatherHumidity = humidity.num;
+        if (dewPoint) reading.dewPoint = tempToF(dewPoint);
+        if (wetBulb) reading.returnWetBulb = tempToF(wetBulb);
+      }
+
+      if (devId.includes("510I") || devId.includes("T510")) {
+        const pressure = parseTestoLiveValue(device.Pressure ?? device.DifferentialPressure);
+        if (pressure) {
+          if (pressure.unit.toLowerCase() === "hpa") {
+            reading.totalExternalStaticPressure = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
+          } else if (pressure.unit === "Pa") {
+            reading.totalExternalStaticPressure = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
+          } else {
+            reading.totalExternalStaticPressure = pressure.num;
+          }
+        }
+      }
+
+      if (devId.includes("405I") || devId.includes("T405")) {
+        const temp = parseTestoLiveValue(device.Temperature);
+        if (temp) {
+          if (!reading.returnTemp) reading.returnTemp = tempToF(temp);
+        }
+      }
+    }
+
+    const count = applyImportToForm(reading);
+    setLiveDevices(data);
+    if (count > 0) {
+      setImportResult({ fields: count, devices });
+    }
+  }, [form]);
+
+  const fetchLiveData = useCallback(async () => {
+    if (!testoIp) return;
+    try {
+      const res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setWifiStatus("error");
+        setWifiError(data.error || "Connection failed");
+        return;
+      }
+      setWifiStatus("connected");
+      setWifiError("");
+      applyLiveData(data);
+    } catch (err: any) {
+      setWifiStatus("error");
+      setWifiError(err.message || "Network error");
+    }
+  }, [testoIp, applyLiveData]);
+
+  const startPolling = useCallback(() => {
+    if (pollingRef.current) clearInterval(pollingRef.current);
+    setLivePolling(true);
+    fetchLiveData();
+    pollingRef.current = setInterval(fetchLiveData, 3000);
+  }, [fetchLiveData]);
+
+  const stopPolling = useCallback(() => {
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+    setLivePolling(false);
+  }, []);
+
+  const connectToTesto = useCallback(async () => {
+    if (!testoIp) {
+      toast({ title: "Enter IP Address", description: "Enter the IP address of the phone running the Testo Smart app.", variant: "destructive" });
+      return;
+    }
+    localStorage.setItem("testoIp", testoIp);
+    setWifiStatus("connecting");
+    setWifiError("");
+    try {
+      const res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setWifiStatus("error");
+        setWifiError(data.error || "Connection failed");
+        return;
+      }
+      setWifiStatus("connected");
+      toast({ title: "Connected to Testo Smart", description: "Live data received from Testo probes." });
+      applyLiveData(data);
+    } catch (err: any) {
+      setWifiStatus("error");
+      setWifiError(err.message || "Network error");
+    }
+  }, [testoIp, applyLiveData, toast]);
+
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+    };
+  }, []);
 
   const handleTestoImport = () => {
     const data = testoData.trim();
@@ -278,10 +440,13 @@ export default function Readings() {
                 </AlertDescription>
               </Alert>
             )}
-            <Tabs defaultValue="quick" className="w-full">
-              <TabsList className="grid w-full grid-cols-3">
+            <Tabs defaultValue="wifi" className="w-full">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="wifi" data-testid="tab-import-wifi">
+                  <Wifi className="w-3 h-3 mr-1" /> WiFi Live
+                </TabsTrigger>
                 <TabsTrigger value="quick" data-testid="tab-import-quick">
-                  <Gauge className="w-3 h-3 mr-1" /> Quick Entry
+                  <Gauge className="w-3 h-3 mr-1" /> Manual
                 </TabsTrigger>
                 <TabsTrigger value="file" data-testid="tab-import-file">
                   <FileUp className="w-3 h-3 mr-1" /> File
@@ -290,6 +455,106 @@ export default function Readings() {
                   <Upload className="w-3 h-3 mr-1" /> Paste
                 </TabsTrigger>
               </TabsList>
+
+              <TabsContent value="wifi" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  Connect to the Testo Smart app over WiFi to pull live readings directly from your probes. Both devices must be on the same network.
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    type="text"
+                    placeholder="Phone IP address (e.g. 192.168.1.42)"
+                    value={testoIp}
+                    onChange={(e) => setTestoIp(e.target.value)}
+                    data-testid="input-testo-ip"
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant={wifiStatus === "connected" ? "default" : "outline"}
+                    onClick={connectToTesto}
+                    disabled={wifiStatus === "connecting"}
+                    data-testid="button-connect-testo"
+                  >
+                    {wifiStatus === "connecting" ? (
+                      <RefreshCw className="w-4 h-4 mr-1 animate-spin" />
+                    ) : wifiStatus === "connected" ? (
+                      <Wifi className="w-4 h-4 mr-1" />
+                    ) : (
+                      <WifiOff className="w-4 h-4 mr-1" />
+                    )}
+                    {wifiStatus === "connecting" ? "Connecting..." : wifiStatus === "connected" ? "Connected" : "Connect"}
+                  </Button>
+                </div>
+
+                {wifiStatus === "error" && (
+                  <Alert variant="destructive">
+                    <WifiOff className="h-4 w-4" />
+                    <AlertDescription className="text-xs">{wifiError}</AlertDescription>
+                  </Alert>
+                )}
+
+                {wifiStatus === "connected" && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="default" className="bg-green-600" data-testid="badge-wifi-connected">
+                          <Wifi className="w-3 h-3 mr-1" /> Live
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {Object.keys(liveDevices).filter(k => k !== "AppVersion").length} probe(s) detected
+                        </span>
+                      </div>
+                      <div className="flex gap-1">
+                        {!livePolling ? (
+                          <Button type="button" variant="outline" size="sm" onClick={startPolling} data-testid="button-start-polling">
+                            <RefreshCw className="w-3 h-3 mr-1" /> Auto-Refresh
+                          </Button>
+                        ) : (
+                          <Button type="button" variant="destructive" size="sm" onClick={stopPolling} data-testid="button-stop-polling">
+                            <WifiOff className="w-3 h-3 mr-1" /> Stop
+                          </Button>
+                        )}
+                        <Button type="button" variant="ghost" size="sm" onClick={fetchLiveData} data-testid="button-refresh-live">
+                          <RefreshCw className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border p-3 space-y-2 bg-muted/30">
+                      {Object.entries(liveDevices).map(([serial, device]) => {
+                        if (serial === "AppVersion" || typeof device !== "object") return null;
+                        return (
+                          <div key={serial} className="text-xs space-y-1">
+                            <div className="font-medium flex items-center gap-2">
+                              <Thermometer className="w-3 h-3 text-primary" />
+                              {device.DeviceId || "Unknown"} <span className="text-muted-foreground">#{serial}</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 pl-5 text-muted-foreground">
+                              {Object.entries(device as Record<string, string>).map(([key, val]) => {
+                                if (key === "DeviceId" || key === "Serial") return null;
+                                return (
+                                  <div key={key} data-testid={`live-${serial}-${key}`}>
+                                    <span className="text-foreground">{key}:</span> {val}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <Alert>
+                  <Info className="h-4 w-4" />
+                  <AlertDescription className="text-xs">
+                    Uses the Testo Smart app's built-in HTTP API (port 54000). Open the Testo Smart app with probes connected, then enter your phone's IP address.
+                    Find your IP in your phone's WiFi settings. Readings are auto-converted from metric to imperial.
+                  </AlertDescription>
+                </Alert>
+              </TabsContent>
 
               <TabsContent value="quick" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
