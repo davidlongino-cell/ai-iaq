@@ -57,16 +57,8 @@ export async function setupVite(server: Server, app: Express) {
         );
       } catch {}
 
-      const ua = req.headers["user-agent"] || "";
-      const isMobile = /iPhone|iPad|iPod|Android|capacitor/i.test(ua);
-      console.log(`[HTML] UA: ${ua.substring(0, 80)} | Mobile: ${isMobile} | hasStyle: ${template.includes('<style>')}`);
-
-      if (isMobile) {
-        res.status(200).set({ "Content-Type": "text/html" }).end(template);
-      } else {
-        const page = await vite.transformIndexHtml(url, template);
-        res.status(200).set({ "Content-Type": "text/html" }).end(page);
-      }
+      const page = await vite.transformIndexHtml(url, template);
+      res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);
