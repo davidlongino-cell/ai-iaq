@@ -184,9 +184,17 @@ export default function LiveView() {
 
         pc.ontrack = (event) => {
           if (videoRef.current && event.streams[0]) {
-            videoRef.current.srcObject = event.streams[0];
+            const stream = event.streams[0];
+            videoRef.current.srcObject = stream;
             videoRef.current.play().catch(() => {});
-            setVideoState("connected");
+            
+            const videoTrack = stream.getVideoTracks()[0];
+            if (videoTrack) {
+              videoTrack.onunmute = () => setVideoState("connected");
+              if (!videoTrack.muted) setVideoState("connected");
+            } else {
+              setVideoState("connected");
+            }
           }
         };
 
@@ -196,10 +204,14 @@ export default function LiveView() {
           }
         };
 
+        pc.oniceconnectionstatechange = () => {
+          if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+            if (videoState !== "connected") setVideoState("connecting");
+          }
+        };
+
         pc.onconnectionstatechange = () => {
-          if (pc.connectionState === "connected") {
-            setVideoState("connected");
-          } else if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
             if (videoRef.current) videoRef.current.srcObject = null;
             setVideoState("failed");
           }
@@ -351,6 +363,7 @@ export default function LiveView() {
               playsInline
               muted
               className="w-full h-full object-contain"
+              onPlaying={() => setVideoState("connected")}
             />
             {videoState !== "connected" && (
               <div className="absolute inset-0 flex items-center justify-center">
