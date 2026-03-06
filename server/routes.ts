@@ -2,6 +2,9 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertTestSessionSchema, insertReadingSchema } from "@shared/schema";
+import { execSync } from "child_process";
+import path from "path";
+import fs from "fs";
 
 function calculateSuperheat(lowPressure: number, suctionLineTemp: number, refrigerant: string): number | null {
   const satTemp = getSatTemp(lowPressure, refrigerant);
@@ -455,6 +458,25 @@ export async function registerRoutes(
     }
 
     res.json({ found: results });
+  });
+
+  app.get("/api/download/android-project", (_req, res) => {
+    try {
+      const androidDir = path.resolve(process.cwd(), "android");
+      const capsConfigPath = path.resolve(process.cwd(), "capacitor.config.ts");
+      if (!fs.existsSync(androidDir)) {
+        return res.status(404).json({ error: "Android project not found" });
+      }
+      const tarPath = "/tmp/hvac-pro-android-project.tar.gz";
+      execSync(`tar czf ${tarPath} -C ${process.cwd()} android/ capacitor.config.ts 2>/dev/null || tar czf ${tarPath} -C ${process.cwd()} android/`);
+      res.setHeader("Content-Type", "application/gzip");
+      res.setHeader("Content-Disposition", "attachment; filename=hvac-pro-android-project.tar.gz");
+      const stream = fs.createReadStream(tarPath);
+      stream.pipe(res);
+      stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
+    } catch (e: any) {
+      res.status(500).json({ error: "Failed to create download: " + e.message });
+    }
   });
 
   return httpServer;

@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download } from "lucide-react";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
@@ -133,6 +133,33 @@ export default function Settings() {
                 outdoor dry bulb, and return air wet bulb.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Native App Download</CardTitle>
+          </CardHeader>
+          <CardContent className="pb-4 space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Download the Android project to build a native APK. The native app enables fully automatic 
+              data transfer from the Testo Smart app — no manual export steps needed.
+            </p>
+            <Button
+              variant="default"
+              className="w-full"
+              data-testid="button-download-android"
+              onClick={() => {
+                window.open("/api/download/android-project", "_blank");
+              }}
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Download Android Project (.tar.gz)
+            </Button>
+            <p className="text-[11px] text-muted-foreground">
+              Open the downloaded <code className="bg-muted px-1 rounded">android/</code> folder in Android Studio, 
+              then Build → Build APK. Install the APK on your phone.
+            </p>
           </CardContent>
         </Card>
 
