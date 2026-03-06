@@ -322,20 +322,25 @@ export default function Readings() {
       const pressureToPsig = (parsed: { num: number; unit: string }) =>
         parsed.unit.toLowerCase().includes("bar") ? convertBarToPsig(parsed.num) : parsed.num;
 
-      if (devId.includes("549I") || devId.includes("T549")) {
-        const lowP = parseTestoLiveValue(device.LowPressure ?? device.Pressure1 ?? device.ND);
-        const highP = parseTestoLiveValue(device.HighPressure ?? device.Pressure2 ?? device.HD);
-        const suctionT = parseTestoLiveValue(device.SuctionLineTemperature ?? device.toh ?? device.Temperature1);
-        const liquidT = parseTestoLiveValue(device.LiquidLineTemperature ?? device.tcu ?? device.Temperature2);
+      const isManifold = devId.includes("549") || devId.includes("550") || devId.includes("557") || devId.includes("552") || devId.includes("570");
+      if (isManifold) {
+        const lowP = parseTestoLiveValue(device.LowPressure ?? device.Pressure1 ?? device.ND ?? device.SuctionPressure);
+        const highP = parseTestoLiveValue(device.HighPressure ?? device.Pressure2 ?? device.HD ?? device.DischargePressure);
+        const suctionT = parseTestoLiveValue(device.SuctionLineTemperature ?? device.toh ?? device.Temperature1 ?? device.SuctionTemp);
+        const liquidT = parseTestoLiveValue(device.LiquidLineTemperature ?? device.tcu ?? device.Temperature2 ?? device.LiquidTemp);
+        const sh = parseTestoLiveValue(device.Superheat ?? device.SH);
+        const sc = parseTestoLiveValue(device.Subcooling ?? device.SC);
 
         if (lowP) reading.lowPressure = pressureToPsig(lowP);
         if (highP) reading.highPressure = pressureToPsig(highP);
         if (suctionT) reading.suctionLineTemp = tempToF(suctionT);
         if (liquidT) reading.liquidLineTemp = tempToF(liquidT);
+        if (sh) reading.superheat = tempToF(sh);
+        if (sc) reading.subcooling = tempToF(sc);
       }
 
-      if (devId.includes("115I") || devId.includes("T115")) {
-        const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature);
+      if (devId.includes("115") || devId.includes("905")) {
+        const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature ?? device.SurfaceTemperature);
         if (temp) {
           const converted = tempToF(temp);
           if (!reading.suctionLineTemp) reading.suctionLineTemp = converted;
@@ -344,19 +349,21 @@ export default function Readings() {
         }
       }
 
-      if (devId.includes("605I") || devId.includes("T605")) {
+      const isHygrometer = devId.includes("605") || devId.includes("610") || devId.includes("635");
+      if (isHygrometer) {
         const temp = parseTestoLiveValue(device.AirTemperature ?? device.Temperature);
-        const humidity = parseTestoLiveValue(device.Humidity);
-        const dewPoint = parseTestoLiveValue(device.DewPointTemperature);
-        const wetBulb = parseTestoLiveValue(device.WetBulbTemperature);
+        const humidity = parseTestoLiveValue(device.Humidity ?? device.RelativeHumidity);
+        const dewPoint = parseTestoLiveValue(device.DewPointTemperature ?? device.DewPoint);
+        const wetBulb = parseTestoLiveValue(device.WetBulbTemperature ?? device.WetBulb);
         if (temp) reading.outdoorAirTemp = tempToF(temp);
         if (humidity) reading.weatherHumidity = humidity.num;
         if (dewPoint) reading.dewPoint = tempToF(dewPoint);
         if (wetBulb) reading.returnWetBulb = tempToF(wetBulb);
       }
 
-      if (devId.includes("510I") || devId.includes("T510")) {
-        const pressure = parseTestoLiveValue(device.Pressure ?? device.DifferentialPressure);
+      const isDiffPressure = devId.includes("510") || devId.includes("512");
+      if (isDiffPressure) {
+        const pressure = parseTestoLiveValue(device.Pressure ?? device.DifferentialPressure ?? device.StaticPressure);
         if (pressure) {
           if (pressure.unit.toLowerCase() === "hpa") {
             reading.totalExternalStaticPressure = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
@@ -368,10 +375,62 @@ export default function Readings() {
         }
       }
 
-      if (devId.includes("405I") || devId.includes("T405")) {
-        const temp = parseTestoLiveValue(device.Temperature);
+      const isAnemometer = devId.includes("405") || devId.includes("410") || devId.includes("416") || devId.includes("417");
+      if (isAnemometer) {
+        const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature);
+        const velocity = parseTestoLiveValue(device.AirVelocity ?? device.Velocity);
         if (temp) {
           if (!reading.returnTemp) reading.returnTemp = tempToF(temp);
+          else if (!reading.supplyTemp) reading.supplyTemp = tempToF(temp);
+        }
+        if (velocity) {
+          reading.airflowEstimated = velocity.num;
+        }
+      }
+
+      if (devId.includes("440") || devId.includes("420")) {
+        const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature);
+        const humidity = parseTestoLiveValue(device.Humidity ?? device.RelativeHumidity);
+        const pressure = parseTestoLiveValue(device.DifferentialPressure ?? device.Pressure);
+        const velocity = parseTestoLiveValue(device.AirVelocity ?? device.Velocity);
+        const co2 = parseTestoLiveValue(device.CO2);
+        if (temp) {
+          if (!reading.returnTemp) reading.returnTemp = tempToF(temp);
+          else if (!reading.supplyTemp) reading.supplyTemp = tempToF(temp);
+        }
+        if (humidity && !reading.weatherHumidity) reading.weatherHumidity = humidity.num;
+        if (pressure) {
+          if (pressure.unit.toLowerCase() === "hpa") {
+            reading.totalExternalStaticPressure = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
+          } else if (pressure.unit === "Pa") {
+            reading.totalExternalStaticPressure = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
+          } else if (!reading.totalExternalStaticPressure) {
+            reading.totalExternalStaticPressure = pressure.num;
+          }
+        }
+        if (velocity && !reading.airflowEstimated) reading.airflowEstimated = velocity.num;
+      }
+
+      const isClampMeter = devId.includes("770");
+      if (isClampMeter) {
+        const amps = parseTestoLiveValue(device.Current ?? device.Amperage ?? device.ACCurrent ?? device.TrueRMS);
+        if (amps) {
+          if (!reading.condenserAmperage) reading.condenserAmperage = amps.num;
+          else if (!reading.ahuAmperage) reading.ahuAmperage = amps.num;
+        }
+      }
+
+      const isMultimeter = devId.includes("760") || devId.includes("755") || devId.includes("745");
+      if (isMultimeter) {
+        const voltage = parseTestoLiveValue(device.Voltage ?? device.ACVoltage ?? device.DCVoltage);
+        const amps = parseTestoLiveValue(device.Current ?? device.Amperage ?? device.ACCurrent);
+        if (voltage) {
+          if (!reading.condenserVoltage) reading.condenserVoltage = voltage.num;
+          else if (!reading.ahuVoltage) reading.ahuVoltage = voltage.num;
+        }
+        if (amps) {
+          if (!reading.condenserAmperage) reading.condenserAmperage = amps.num;
+          else if (!reading.ahuAmperage) reading.ahuAmperage = amps.num;
         }
       }
     }
@@ -874,7 +933,7 @@ export default function Readings() {
                   <div className="border-t pt-4">
                     <div className="flex items-center gap-2 mb-2">
                       <Smartphone className="w-4 h-4 text-green-500" />
-                      <p className="text-xs font-semibold">Bluetooth Probes (549i, 115i, 605i, 510i)</p>
+                      <p className="text-xs font-semibold">Bluetooth Probes (549i, 550i, 557, 115i, 605i, 510i, 405i, 440)</p>
                     </div>
                     <div className="rounded-md bg-muted/30 p-3 space-y-2 mb-3">
                       <div className="flex items-start gap-2">
@@ -1160,7 +1219,7 @@ export default function Readings() {
                       <Info className="h-4 w-4" />
                       <AlertDescription className="text-xs">
                         Direct BLE connects to Testo Smart Probes without the Testo app. Make sure Bluetooth is enabled and probes are powered on.
-                        Supported: 549i, 550i, 115i, 605i, 510i, 405i, 770-3, 760-3.
+                        Supported: 549i, 550i/s, 557, 552, 570, 115i, 905i, 605i, 610, 635, 510i, 512, 405i, 410i, 416, 417, 420, 440, 770-3, 760-3, 755, 745, 860i-872 thermal imagers.
                       </AlertDescription>
                     </Alert>
                   </div>
