@@ -1,9 +1,17 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
+import crypto from "crypto";
 
-const sessionViewers = new Map<string, Set<WebSocket>>();
+interface ClientInfo {
+  ws: WebSocket;
+  sessionId: string;
+  role: "viewer" | "broadcaster";
+  clientId: string;
+}
+
+const sessionViewers = new Map<string, Set<ClientInfo>>();
+const clientMap = new Map<string, ClientInfo>();
 const authorizedSessions = new Set<string>();
-const sessionBroadcasters = new Map<string, WebSocket>();
 
 let wss: WebSocketServer;
 
@@ -19,8 +27,7 @@ export function setupWebSocket(httpServer: Server) {
   wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 
   wss.on("connection", (ws) => {
-    let subscribedSession: string | null = null;
-    let role: "viewer" | "broadcaster" = "viewer";
+    let clientInfo: ClientInfo | null = null;
 
     ws.on("message", (raw) => {
       try {
@@ -32,91 +39,113 @@ export function setupWebSocket(httpServer: Server) {
             return;
           }
 
-          if (subscribedSession) {
-            sessionViewers.get(subscribedSession)?.delete(ws);
-            if (role === "broadcaster") {
-              sessionBroadcasters.delete(subscribedSession);
-              broadcastToSession(subscribedSession, { type: "camera_available", available: false });
-            }
-            const oldViewers = sessionViewers.get(subscribedSession);
-            if (oldViewers && oldViewers.size > 0) {
-              broadcastToSession(subscribedSession, { type: "viewers", count: oldViewers.size });
-            } else if (oldViewers) {
-              sessionViewers.delete(subscribedSession);
-            }
+          if (clientInfo) {
+            removeClient(clientInfo);
           }
 
-          subscribedSession = msg.sessionId;
-          role = msg.role === "broadcaster" ? "broadcaster" : "viewer";
+          const clientId = crypto.randomUUID();
+          const role = msg.role === "broadcaster" ? "broadcaster" : "viewer";
+          clientInfo = { ws, sessionId: msg.sessionId, role, clientId };
 
           if (!sessionViewers.has(msg.sessionId)) {
             sessionViewers.set(msg.sessionId, new Set());
           }
-          sessionViewers.get(msg.sessionId)!.add(ws);
+          sessionViewers.get(msg.sessionId)!.add(clientInfo);
+          clientMap.set(clientId, clientInfo);
+
+          ws.send(JSON.stringify({ type: "subscribed", clientId }));
+
+          broadcastViewerCount(msg.sessionId);
 
           if (role === "broadcaster") {
-            sessionBroadcasters.set(msg.sessionId, ws);
-            broadcastToSession(msg.sessionId, { type: "camera_available", available: true });
+            broadcastToSession(msg.sessionId, { type: "camera_available", available: true }, ws);
           }
 
-          const viewerCount = sessionViewers.get(msg.sessionId)!.size;
-          broadcastToSession(msg.sessionId, { type: "viewers", count: viewerCount });
-
-          if (role === "viewer" && sessionBroadcasters.has(msg.sessionId)) {
-            ws.send(JSON.stringify({ type: "camera_available", available: true }));
+          if (role === "viewer") {
+            const broadcaster = findBroadcaster(msg.sessionId);
+            if (broadcaster) {
+              ws.send(JSON.stringify({ type: "camera_available", available: true }));
+              broadcaster.ws.send(JSON.stringify({ type: "viewer_joined", viewerId: clientId }));
+            }
           }
         }
 
-        if (msg.type === "camera_frame" && subscribedSession && role === "broadcaster") {
-          const viewers = sessionViewers.get(subscribedSession);
-          if (viewers) {
-            const payload = JSON.stringify({ type: "camera_frame", frame: msg.frame });
-            viewers.forEach((v) => {
-              if (v !== ws && v.readyState === WebSocket.OPEN) {
-                v.send(payload);
-              }
-            });
+        if (msg.type === "webrtc_offer" && clientInfo && msg.targetId) {
+          const target = clientMap.get(msg.targetId);
+          if (target && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify({ type: "webrtc_offer", offer: msg.offer, fromId: clientInfo.clientId }));
           }
         }
 
-        if (msg.type === "camera_stopped" && subscribedSession) {
-          if (role === "broadcaster") {
-            sessionBroadcasters.delete(subscribedSession);
-            role = "viewer";
-            broadcastToSession(subscribedSession, { type: "camera_available", available: false });
+        if (msg.type === "webrtc_answer" && clientInfo && msg.targetId) {
+          const target = clientMap.get(msg.targetId);
+          if (target && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify({ type: "webrtc_answer", answer: msg.answer, fromId: clientInfo.clientId }));
           }
+        }
+
+        if (msg.type === "webrtc_ice" && clientInfo && msg.targetId) {
+          const target = clientMap.get(msg.targetId);
+          if (target && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify({ type: "webrtc_ice", candidate: msg.candidate, fromId: clientInfo.clientId }));
+          }
+        }
+
+        if (msg.type === "camera_stopped" && clientInfo) {
+          clientInfo.role = "viewer";
+          broadcastToSession(clientInfo.sessionId, { type: "camera_available", available: false });
         }
       } catch {}
     });
 
     ws.on("close", () => {
-      if (subscribedSession) {
-        if (role === "broadcaster") {
-          sessionBroadcasters.delete(subscribedSession);
-          broadcastToSession(subscribedSession, { type: "camera_available", available: false });
-        }
+      if (clientInfo) {
+        const wasBroadcaster = clientInfo.role === "broadcaster";
+        const sessionId = clientInfo.sessionId;
+        removeClient(clientInfo);
 
-        const viewers = sessionViewers.get(subscribedSession);
-        if (viewers) {
-          viewers.delete(ws);
-          if (viewers.size === 0) {
-            sessionViewers.delete(subscribedSession);
-          } else {
-            broadcastToSession(subscribedSession, { type: "viewers", count: viewers.size });
-          }
+        if (wasBroadcaster) {
+          broadcastToSession(sessionId, { type: "camera_available", available: false });
         }
       }
     });
   });
 }
 
-export function broadcastToSession(sessionId: string, data: any) {
+function removeClient(info: ClientInfo) {
+  clientMap.delete(info.clientId);
+  const viewers = sessionViewers.get(info.sessionId);
+  if (viewers) {
+    viewers.delete(info);
+    if (viewers.size === 0) {
+      sessionViewers.delete(info.sessionId);
+    } else {
+      broadcastViewerCount(info.sessionId);
+    }
+  }
+}
+
+function findBroadcaster(sessionId: string): ClientInfo | undefined {
+  const viewers = sessionViewers.get(sessionId);
+  if (!viewers) return undefined;
+  for (const v of viewers) {
+    if (v.role === "broadcaster") return v;
+  }
+  return undefined;
+}
+
+function broadcastViewerCount(sessionId: string) {
+  const count = sessionViewers.get(sessionId)?.size ?? 0;
+  broadcastToSession(sessionId, { type: "viewers", count });
+}
+
+export function broadcastToSession(sessionId: string, data: any, excludeWs?: WebSocket) {
   const viewers = sessionViewers.get(sessionId);
   if (!viewers) return;
   const payload = JSON.stringify(data);
-  viewers.forEach((ws) => {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(payload);
+  viewers.forEach((v) => {
+    if (v.ws.readyState === WebSocket.OPEN && v.ws !== excludeWs) {
+      v.ws.send(payload);
     }
   });
 }
