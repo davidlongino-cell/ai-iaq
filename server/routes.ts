@@ -181,6 +181,19 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
+  app.get("/api/ios-files/:filename", (req, res) => {
+    const allowed: Record<string, string> = {
+      "AppDelegate.swift": path.join(process.cwd(), "ios/App/App/AppDelegate.swift"),
+      "Info.plist": path.join(process.cwd(), "ios/App/App/Info.plist"),
+      "capacitor.config.json": path.join(process.cwd(), "ios/App/App/capacitor.config.json"),
+    };
+    const filePath = allowed[req.params.filename];
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).send("File not found");
+    }
+    res.type("text/plain").send(fs.readFileSync(filePath, "utf-8"));
+  });
+
   app.get("/api/sessions", async (_req, res) => {
     const sessions = await storage.getSessions();
     res.json(sessions);
