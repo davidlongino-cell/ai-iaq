@@ -442,6 +442,68 @@ Example response:
     res.status(201).json(reading);
   });
 
+  app.patch("/api/readings/:id", async (req, res) => {
+    const existing = await storage.getReading(req.params.id);
+    if (!existing) return res.status(404).json({ message: "Reading not found" });
+
+    const session = await storage.getSession(existing.sessionId);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+
+    const body = { ...req.body };
+    delete body.id;
+    delete body.sessionId;
+    delete body.timestamp;
+
+    if (body.lowPressure != null && body.suctionLineTemp != null) {
+      const sh = calculateSuperheat(body.lowPressure, body.suctionLineTemp, session.refrigerantType);
+      if (sh !== null) body.superheat = sh;
+    }
+    if (body.highPressure != null && body.liquidLineTemp != null) {
+      const sc = calculateSubcooling(body.highPressure, body.liquidLineTemp, session.refrigerantType);
+      if (sc !== null) body.subcooling = sc;
+    }
+    if (body.lowPressure != null && body.highPressure != null) {
+      const atm = body.atmosphericPressure || existing.atmosphericPressure || 14.696;
+      body.compressionRatio = Math.round(((body.highPressure + atm) / (body.lowPressure + atm)) * 10) / 10;
+    }
+
+    const updated = await storage.updateReading(req.params.id, body);
+    if (!updated) return res.status(500).json({ message: "Failed to update reading" });
+
+    await storage.deleteDiagnosticsBySession(session.id);
+    const checks = runServerDiagnostics(updated, session.refrigerantType, session.systemType, session);
+    for (const check of checks) {
+      await storage.createDiagnosticResult({
+        sessionId: session.id,
+        readingId: updated.id,
+        category: check.category,
+        parameter: check.parameter,
+        value: check.value,
+        unit: check.unit,
+        status: check.status,
+        targetMin: check.targetMin,
+        targetMax: check.targetMax,
+        message: check.message,
+        severity: check.severity,
+      });
+    }
+
+    broadcastToSession(session.id, {
+      type: "reading_update",
+      reading: updated,
+      diagnostics: checks,
+    });
+
+    res.json(updated);
+  });
+
+  app.delete("/api/readings/:id", async (req, res) => {
+    const existing = await storage.getReading(req.params.id);
+    if (!existing) return res.status(404).json({ message: "Reading not found" });
+    await storage.deleteReading(req.params.id);
+    res.json({ message: "Reading deleted" });
+  });
+
   app.get("/api/diagnostics/recent", async (_req, res) => {
     const diagnostics = await storage.getRecentDiagnostics(50);
     res.json(diagnostics);

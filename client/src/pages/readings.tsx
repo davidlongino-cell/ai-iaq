@@ -33,7 +33,7 @@ import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, Check
 import { getLocationWeather } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
-import type { TestSession, InsertReading } from "@shared/schema";
+import type { TestSession, Reading, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio } from "@/lib/hvac-diagnostics";
@@ -53,6 +53,7 @@ export default function Readings() {
   const searchString = useSearch();
   const params = new URLSearchParams(searchString);
   const preselectedSession = params.get("session");
+  const editReadingId = params.get("edit");
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [testoData, setTestoData] = useState("");
@@ -84,6 +85,18 @@ export default function Readings() {
   });
 
   const activeSessions = sessions?.filter((s) => s.status === "active") || [];
+  const allSessions = sessions || [];
+
+  const { data: editReading } = useQuery<Reading>({
+    queryKey: ["/api/readings", editReadingId],
+    queryFn: async () => {
+      const sessionReadings = await (await fetch(`/api/sessions/${preselectedSession}/readings`)).json();
+      return sessionReadings.find((r: Reading) => r.id === editReadingId);
+    },
+    enabled: !!editReadingId && !!preselectedSession,
+  });
+
+  const [editLoaded, setEditLoaded] = useState(false);
 
   const processTestoDataRef = useRef<((rawData: string) => void) | null>(null);
   const applyImportToFormRef = useRef<((reading: Partial<any>) => number) | null>(null);
@@ -244,6 +257,27 @@ export default function Readings() {
     },
   });
 
+  useEffect(() => {
+    if (editReading && !editLoaded) {
+      const fields: (keyof InsertReading)[] = [
+        "sessionId", "lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp",
+        "dischargeLineTemp", "outdoorAirTemp", "returnTemp", "returnRh", "returnWetBulb",
+        "supplyTemp", "supplyRh", "supplyWetBulb", "superheat", "subcooling",
+        "compressionRatio", "totalExternalStaticPressure", "airflowEstimated",
+        "condenserVoltage", "condenserAmperage", "condenserPowerFactor", "condenserPower",
+        "ahuVoltage", "ahuAmperage", "ahuPowerFactor", "ahuPower",
+        "atmosphericPressure", "elevation", "weatherTemp", "weatherHumidity", "dewPoint",
+      ];
+      for (const f of fields) {
+        const val = (editReading as any)[f];
+        if (val != null) {
+          form.setValue(f, val);
+        }
+      }
+      setEditLoaded(true);
+    }
+  }, [editReading, editLoaded]);
+
   const watchReturn = form.watch(["returnTemp", "returnRh"]);
   const watchSupply = form.watch(["supplyTemp", "supplyRh"]);
 
@@ -271,18 +305,24 @@ export default function Readings() {
 
   const saveMutation = useMutation({
     mutationFn: async (data: InsertReading) => {
-      const cleaned: any = { sessionId: data.sessionId };
+      const cleaned: any = {};
       for (const [key, val] of Object.entries(data)) {
-        if (key === "sessionId") continue;
+        if (key === "sessionId" && editReadingId) continue;
         if (val !== undefined && val !== null && val !== "") {
-          cleaned[key] = typeof val === "string" ? parseFloat(val) : val;
+          cleaned[key] = key === "sessionId" ? val : (typeof val === "string" ? parseFloat(val) : val);
         }
       }
-      const res = await apiRequest("POST", "/api/readings", cleaned);
-      return res.json();
+      if (!editReadingId) {
+        cleaned.sessionId = data.sessionId;
+        const res = await apiRequest("POST", "/api/readings", cleaned);
+        return res.json();
+      } else {
+        const res = await apiRequest("PATCH", `/api/readings/${editReadingId}`, cleaned);
+        return res.json();
+      }
     },
     onSuccess: async (result) => {
-      const sessionId = form.getValues("sessionId");
+      const sessionId = form.getValues("sessionId") || preselectedSession;
       if (pendingImage) {
         try {
           await apiRequest("POST", `/api/sessions/${sessionId}/images`, {
@@ -302,7 +342,8 @@ export default function Readings() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/diagnostics/recent"] });
-      toast({ title: "Reading Saved", description: "Measurement data has been recorded and diagnostics updated." });
+      queryClient.invalidateQueries({ queryKey: ["/api/readings", editReadingId] });
+      toast({ title: editReadingId ? "Reading Updated" : "Reading Saved", description: editReadingId ? "Measurement data has been updated and diagnostics recalculated." : "Measurement data has been recorded and diagnostics updated." });
       navigate(`/sessions/${sessionId}`);
     },
     onError: (error) => {

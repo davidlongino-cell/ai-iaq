@@ -32,7 +32,10 @@ export interface IStorage {
   updateSession(id: string, data: Partial<InsertTestSession>): Promise<TestSession | undefined>;
   getReadingsBySession(sessionId: string): Promise<Reading[]>;
   getLatestReading(sessionId: string): Promise<Reading | undefined>;
+  getReading(id: string): Promise<Reading | undefined>;
   createReading(reading: InsertReading): Promise<Reading>;
+  updateReading(id: string, data: Partial<InsertReading>): Promise<Reading | undefined>;
+  deleteReading(id: string): Promise<void>;
   getDiagnosticsBySession(sessionId: string): Promise<DiagnosticResult[]>;
   getRecentDiagnostics(limit?: number): Promise<DiagnosticResult[]>;
   createDiagnosticResult(result: InsertDiagnosticResult): Promise<DiagnosticResult>;
@@ -105,9 +108,23 @@ export class DatabaseStorage implements IStorage {
     return reading;
   }
 
+  async getReading(id: string): Promise<Reading | undefined> {
+    const [reading] = await db.select().from(readings).where(eq(readings.id, id));
+    return reading;
+  }
+
   async createReading(reading: InsertReading): Promise<Reading> {
     const [created] = await db.insert(readings).values(reading).returning();
     return created;
+  }
+
+  async updateReading(id: string, data: Partial<InsertReading>): Promise<Reading | undefined> {
+    const [updated] = await db.update(readings).set(data).where(eq(readings.id, id)).returning();
+    return updated;
+  }
+
+  async deleteReading(id: string): Promise<void> {
+    await db.delete(readings).where(eq(readings.id, id));
   }
 
   async getDiagnosticsBySession(sessionId: string): Promise<DiagnosticResult[]> {
