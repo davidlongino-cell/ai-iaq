@@ -19,6 +19,8 @@ import {
   Loader2,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
+import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
+import { useMutation } from "@tanstack/react-query";
 import { getSatTemp, calculatePerformance } from "@/lib/hvac-diagnostics";
 import { getLocationWeather } from "@/lib/weather";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -247,6 +249,20 @@ export default function Gauges() {
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [liveWeather, setLiveWeather] = useState<{ atmosphericPressure: number; elevation: number; weatherTemp: number; weatherHumidity: number; dewPoint: number } | null>(null);
 
+  const updateSessionMutation = useMutation({
+    mutationFn: async (data: Partial<TestSession>) => {
+      const res = await apiRequest("PATCH", `/api/sessions/${selectedSessionId}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      toast({ title: "Updated", description: "System configuration saved" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const { data: sessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
   });
@@ -301,17 +317,43 @@ export default function Gauges() {
     }
 
     switch (activeTab) {
-      case "info":
+      case "info": {
+        const updateField = (field: string, value: any) => {
+          updateSessionMutation.mutate({ [field]: value } as any);
+        };
+        const ConfigSelect = ({ label, field, value, options, displayFn }: { label: string; field: string; value: string | number | null | undefined; options: readonly (string | number)[]; displayFn?: (v: string) => string }) => (
+          <div className="flex items-center justify-between py-2 border-b border-border/50 last:border-0">
+            <span className="text-sm text-muted-foreground">{label}</span>
+            <Select
+              value={value != null ? String(value) : ""}
+              onValueChange={(v) => {
+                const parsed = typeof options[0] === "number" ? parseFloat(v) : v;
+                updateField(field, parsed);
+              }}
+            >
+              <SelectTrigger className="w-auto h-auto border-0 bg-transparent p-0 gap-1 text-sm font-medium shadow-none focus:ring-0 [&>svg]:w-3 [&>svg]:h-3" data-testid={`config-select-${field}`}>
+                <SelectValue placeholder="--">{displayFn && value ? displayFn(String(value)) : (value != null ? String(value) : "--")}</SelectValue>
+              </SelectTrigger>
+              <SelectContent className="max-h-[300px]">
+                {options.map((opt) => (
+                  <SelectItem key={String(opt)} value={String(opt)}>
+                    {displayFn ? displayFn(String(opt)) : String(opt)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        );
         return (
           <Card>
-            <CardContent className="p-4 space-y-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">System Configuration</p>
-              <DataRow label="System Type" value={session?.systemType} />
-              <DataRow label="Refrigerant" value={session?.refrigerantType} />
-              <DataRow label="Nominal Tonnage" value={session?.nominalTonnage} unit="Ton" />
-              <DataRow label="Airflow per Ton" value={session?.nominalAirflow || 400} unit="SCFM/Ton" />
-              <DataRow label="SEER Rating" value={session?.seerRating || "--"} />
-              <DataRow label="Metering Device" value={session?.meteringDevice || "--"} />
+            <CardContent className="p-4 space-y-0">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">System Configuration</p>
+              <ConfigSelect label="System Type" field="systemType" value={session?.systemType} options={SYSTEM_TYPES} />
+              <ConfigSelect label="Refrigerant" field="refrigerantType" value={session?.refrigerantType} options={REFRIGERANT_TYPES} />
+              <ConfigSelect label="Nominal Tonnage" field="nominalTonnage" value={session?.nominalTonnage} options={NOMINAL_TONNAGES} displayFn={(v) => `${v} Ton`} />
+              <ConfigSelect label="Airflow / Ton" field="nominalAirflow" value={session?.nominalAirflow || 400} options={AIRFLOW_PER_TON} displayFn={(v) => `${v} CFM/Ton`} />
+              <ConfigSelect label="SEER Rating" field="seerRating" value={session?.seerRating} options={SEER_RATINGS} displayFn={(v) => `SEER ${v}`} />
+              <ConfigSelect label="Metering Device" field="meteringDevice" value={session?.meteringDevice} options={METERING_DEVICES} />
               <div className="border-t pt-3 mt-3">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Job Info</p>
                 <DataRow label="Customer" value={session?.customerName} />
@@ -326,6 +368,7 @@ export default function Gauges() {
             </CardContent>
           </Card>
         );
+      }
 
       case "outdoor":
         return (
