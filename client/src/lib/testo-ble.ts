@@ -1,5 +1,3 @@
-import { BleClient, BleDevice, numberToUUID } from "@capacitor-community/bluetooth-le";
-
 export interface TestoProbe {
   deviceId: string;
   name: string;
@@ -45,17 +43,23 @@ const GENERIC_MEASUREMENT_SERVICE = "00001809-0000-1000-8000-00805f9b34fb";
 const GENERIC_TEMPERATURE_CHAR = "00002a1c-0000-1000-8000-00805f9b34fb";
 const GENERIC_PRESSURE_CHAR = "00002a6d-0000-1000-8000-00805f9b34fb";
 
-const TESTO_SERVICE_UUIDS = [
-  GENERIC_MEASUREMENT_SERVICE,
-  numberToUUID(0x1809),
-  numberToUUID(0x181A),
-  "0000fff0-0000-1000-8000-00805f9b34fb",
-  "0000ffe0-0000-1000-8000-00805f9b34fb",
-  "00001800-0000-1000-8000-00805f9b34fb",
-];
+async function getBleClient() {
+  const { BleClient } = await import("@capacitor-community/bluetooth-le");
+  return BleClient;
+}
+
+function buildServiceUUIDs(): string[] {
+  return [
+    GENERIC_MEASUREMENT_SERVICE,
+    "00001809-0000-1000-8000-00805f9b34fb",
+    "0000181a-0000-1000-8000-00805f9b34fb",
+    "0000fff0-0000-1000-8000-00805f9b34fb",
+    "0000ffe0-0000-1000-8000-00805f9b34fb",
+    "00001800-0000-1000-8000-00805f9b34fb",
+  ];
+}
 
 let initialized = false;
-let scanCallback: ((device: BleDevice) => void) | null = null;
 const connectedDevices = new Map<string, TestoProbe>();
 
 export function identifyTestoModel(name: string): { model: string; label: string; fields: string[] } | null {
@@ -75,6 +79,7 @@ export function identifyTestoModel(name: string): { model: string; label: string
 export async function initBle(): Promise<boolean> {
   if (initialized) return true;
   try {
+    const BleClient = await getBleClient();
     await BleClient.initialize({ androidNeverForLocation: true });
     initialized = true;
     return true;
@@ -86,6 +91,7 @@ export async function initBle(): Promise<boolean> {
 
 export async function checkBluetoothEnabled(): Promise<boolean> {
   try {
+    const BleClient = await getBleClient();
     const enabled = await BleClient.isEnabled();
     return enabled;
   } catch {
@@ -103,6 +109,7 @@ export async function scanForDevices(
   const enabled = await checkBluetoothEnabled();
   if (!enabled) throw new Error("Bluetooth is turned off. Please enable Bluetooth in Settings.");
 
+  const BleClient = await getBleClient();
   const seen = new Set<string>();
 
   await BleClient.requestLEScan(
@@ -138,12 +145,14 @@ export async function scanForDevices(
 
 export async function stopScan(): Promise<void> {
   try {
+    const BleClient = await getBleClient();
     await BleClient.stopLEScan();
   } catch {}
 }
 
 export async function connectToProbe(deviceId: string): Promise<boolean> {
   try {
+    const BleClient = await getBleClient();
     await BleClient.connect(deviceId, (disconnectedId) => {
       console.log(`[BLE] Device disconnected: ${disconnectedId}`);
       connectedDevices.delete(disconnectedId);
@@ -157,6 +166,7 @@ export async function connectToProbe(deviceId: string): Promise<boolean> {
 
 export async function disconnectProbe(deviceId: string): Promise<void> {
   try {
+    const BleClient = await getBleClient();
     await BleClient.disconnect(deviceId);
     connectedDevices.delete(deviceId);
   } catch (err) {
@@ -166,6 +176,7 @@ export async function disconnectProbe(deviceId: string): Promise<void> {
 
 export async function discoverServices(deviceId: string): Promise<{ service: string; characteristics: string[] }[]> {
   try {
+    const BleClient = await getBleClient();
     const services = await BleClient.getServices(deviceId);
     return services.map((s) => ({
       service: s.uuid,
@@ -183,6 +194,7 @@ export async function readCharacteristic(
   characteristicUUID: string,
 ): Promise<DataView | null> {
   try {
+    const BleClient = await getBleClient();
     const result = await BleClient.read(deviceId, serviceUUID, characteristicUUID);
     return result;
   } catch (err) {
@@ -197,6 +209,7 @@ export async function startNotifications(
   characteristicUUID: string,
   onData: (value: DataView) => void,
 ): Promise<void> {
+  const BleClient = await getBleClient();
   await BleClient.startNotifications(deviceId, serviceUUID, characteristicUUID, onData);
 }
 
@@ -206,6 +219,7 @@ export async function stopNotifications(
   characteristicUUID: string,
 ): Promise<void> {
   try {
+    const BleClient = await getBleClient();
     await BleClient.stopNotifications(deviceId, serviceUUID, characteristicUUID);
   } catch {}
 }
