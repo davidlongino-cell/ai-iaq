@@ -678,6 +678,28 @@ Example response:
     res.json(diagnostics);
   });
 
+  app.get("/api/address-autocomplete", async (req, res) => {
+    const input = req.query.input as string;
+    if (!input || input.length < 3) return res.json([]);
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return res.json([]);
+    try {
+      const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(input)}&types=address&components=country:us&key=${apiKey}`;
+      const response = await fetch(url);
+      const data = await response.json() as any;
+      if (data.predictions) {
+        res.json(data.predictions.map((p: any) => ({
+          description: p.description,
+          placeId: p.place_id,
+        })));
+      } else {
+        res.json([]);
+      }
+    } catch {
+      res.json([]);
+    }
+  });
+
   app.get("/api/reports", async (_req, res) => {
     const reps = await storage.getReports();
     res.json(reps);
