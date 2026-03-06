@@ -1,0 +1,146 @@
+IScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.
+Failed to resolve host network app id to config: bundleID: com.apple.WebKit.Networking instance ID: Optional([_EXExtensionInstanceIdentifier: DCBA513C-AAB5-4F4C-9F8C-5277128902CB])
+Error registering plugins: keyNotFound(CodingKeys(stringValue: "packageClassList", intValue: nil), Swift.DecodingError.Context(codingPath: [], debugDescription: "No value associated with key CodingKeys(stringValue: \"packageClassList\", intValue: nil) (\"packageClassList\").", underlyingError: nil))
+⚡️  Loading app at https://d790e202-3220-4e75-a508-03502c619456-00-273xs8j24mu4x.janeway.replit.dev...
+-[RTIInputSystemClient remoteTextInputSessionWithID:performInputOperation:]  Can only perform input operation for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+-[RTIInputSystemClient remoteTextInputSessionWithID:textSuggestionsChanged:]  Can only set suggestions for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+-[RTIInputSystemClient remoteTextInputSessionWithID:performInputOperation:]  Can only perform input operation for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+-[RTIInputSystemClient remoteTextInputSessionWithID:textSuggestionsChanged:]  Can only set suggestions for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+WebContent[69584] Unable to hide query parameters from script (missing data)
+-[RTIInputSystemClient remoteTextInputSessionWithID:textSuggestionsChanged:]  Can only set suggestions for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+⚡️  [debug] - [vite] connecting...
+⚡️  [debug] - [vite] connected.
+⚡️  WebView loaded
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [log] - [vite] server connection lost. Polling for restart...
+-[RTIInputSystemClient remoteTextInputSessionWithID:textSuggestionsChanged:]  Can only set suggestions for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+⚡️  WebView loaded
+⚡️  [debug] - [vite] connecting...
+⚡️  [debug] - [vite] connected.
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+Handled error from server: Connection interrupted
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/sessions.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [log] - [vite] server connection lost. Polling for restart...
+-[RTIInputSystemClient remoteTextInputSessionWithID:textSuggestionsChanged:]  Can only set suggestions for an active session. sessionID = 65C666BB-DCAE-4234-A94D-F0D767C9065C
+⚡️  [debug] - [vite] connecting...
+⚡️  [debug] - [vite] connected.
+⚡️  WebView loaded
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+Handle connection with error: Connection interrupted
+⚡️  [debug] - [vite] hot updated: /src/pages/report-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/report-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/report-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/session-detail.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/App.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/App.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/components/app-sidebar.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/sessions.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/sessions.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/sessions.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [error] - [vite] {}
+⚡️  [error] - [vite] Failed to reload /src/pages/gauges.tsx. This could be due to syntax errors or importing non-existent modules. (see errors above)
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/readings.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/sessions.tsx
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/App.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/App.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [debug] - [vite] hot updated: /src/index.css
+⚡️  [debug] - [vite] hot updated: /src/pages/gauges.tsx
+⚡️  [log] - [vite] server connection lost. Polling for restart...
