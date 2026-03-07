@@ -643,6 +643,45 @@ Example response:
     }
   });
 
+  app.get("/api/search", async (req, res) => {
+    const q = ((req.query.q as string) || "").toLowerCase().trim();
+    if (!q || q.length < 2) return res.json({ customers: [], sessions: [], equipment: [] });
+
+    const [allCustomers, allSessions, allReports] = await Promise.all([
+      storage.getCustomers(),
+      storage.getSessions(),
+      storage.getReports(),
+    ]);
+
+    const customers = allCustomers.filter(c =>
+      c.name.toLowerCase().includes(q) ||
+      (c.address || "").toLowerCase().includes(q) ||
+      (c.phone || "").includes(q) ||
+      (c.email || "").toLowerCase().includes(q)
+    ).slice(0, 5).map(c => ({ id: c.id, name: c.name, address: c.address, type: "customer" as const }));
+
+    const sessions = allSessions.filter(s =>
+      (s.name || "").toLowerCase().includes(q) ||
+      (s.customerName || "").toLowerCase().includes(q) ||
+      (s.customerAddress || "").toLowerCase().includes(q) ||
+      (s.outdoorUnitMake || "").toLowerCase().includes(q) ||
+      (s.outdoorUnitModel || "").toLowerCase().includes(q) ||
+      (s.outdoorUnitSerial || "").toLowerCase().includes(q) ||
+      (s.indoorUnitMake || "").toLowerCase().includes(q) ||
+      (s.indoorUnitModel || "").toLowerCase().includes(q) ||
+      (s.indoorUnitSerial || "").toLowerCase().includes(q) ||
+      (s.systemType || "").toLowerCase().includes(q) ||
+      (s.refrigerantType || "").toLowerCase().includes(q)
+    ).slice(0, 5).map(s => ({ id: s.id, name: s.name, customerName: s.customerName, status: s.status, type: "session" as const }));
+
+    const reports = allReports.filter(r =>
+      (r.title || "").toLowerCase().includes(q) ||
+      (r.summary || "").toLowerCase().includes(q)
+    ).slice(0, 3).map(r => ({ id: r.id, title: r.title, type: "report" as const }));
+
+    res.json({ customers, sessions, reports });
+  });
+
   app.get("/api/customers", async (_req, res) => {
     const custs = await storage.getCustomers();
     res.json(custs);

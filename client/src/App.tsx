@@ -8,6 +8,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Moon, Sun } from "lucide-react";
+import { MasterSearch } from "@/components/master-search";
 import NotFound from "@/pages/not-found";
 import Dashboard from "@/pages/dashboard";
 import Sessions from "@/pages/sessions";
@@ -63,8 +64,9 @@ function AppLayout() {
       <div className="flex h-screen w-full">
         <AppSidebar />
         <div className="flex flex-col flex-1 min-w-0">
-          <header className="flex items-center justify-between gap-1 p-2 border-b shrink-0">
+          <header className="flex items-center gap-2 p-2 border-b shrink-0">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <MasterSearch />
             <ThemeToggle />
           </header>
           <main className="flex-1 overflow-auto">
