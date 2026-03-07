@@ -16,6 +16,8 @@ import {
   Volume2,
   VolumeX,
   Smartphone,
+  Mic,
+  MicOff,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
 import { getSatTemp, calculateSuperheat, calculateSubcooling } from "@/lib/hvac-diagnostics";
@@ -164,9 +166,13 @@ export default function LiveView() {
   const [audioMuted, setAudioMuted] = useState(true);
   const [needsPlayTap, setNeedsPlayTap] = useState(false);
   const [testoLiveData, setTestoLiveData] = useState<Record<string, number>>({});
+  const [talkActive, setTalkActive] = useState(false);
+  const [talkMuted, setTalkMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
+  const viewerMicStreamRef = useRef<MediaStream | null>(null);
+  const viewerAudioSendersRef = useRef<RTCRtpSender[]>([]);
 
   const iceServersRef = useRef<RTCIceServer[]>([
     { urls: "stun:stun.l.google.com:19302" },
@@ -193,6 +199,48 @@ export default function LiveView() {
       })
       .catch(() => {});
   }, []);
+
+  const startTalk = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      viewerMicStreamRef.current = stream;
+      const pc = peerConnectionRef.current;
+      if (pc) {
+        const senders: RTCRtpSender[] = [];
+        stream.getAudioTracks().forEach((track) => {
+          const sender = pc.addTrack(track, stream);
+          senders.push(sender);
+        });
+        viewerAudioSendersRef.current = senders;
+      }
+      setTalkActive(true);
+      setTalkMuted(false);
+    } catch (err) {
+      console.error("[Talk] Mic access denied:", err);
+    }
+  };
+
+  const stopTalk = () => {
+    viewerMicStreamRef.current?.getTracks().forEach((t) => t.stop());
+    viewerMicStreamRef.current = null;
+    const pc = peerConnectionRef.current;
+    if (pc) {
+      viewerAudioSendersRef.current.forEach((sender) => {
+        try { pc.removeTrack(sender); } catch {}
+      });
+    }
+    viewerAudioSendersRef.current = [];
+    setTalkActive(false);
+    setTalkMuted(false);
+  };
+
+  const toggleTalkMute = () => {
+    const stream = viewerMicStreamRef.current;
+    if (stream) {
+      stream.getAudioTracks().forEach((t) => { t.enabled = talkMuted; });
+      setTalkMuted(!talkMuted);
+    }
+  };
 
   const handleWebRTCOffer = (offer: RTCSessionDescriptionInit, fromId: string) => {
     (async () => {
@@ -281,6 +329,16 @@ export default function LiveView() {
           }
         };
 
+        pc.onnegotiationneeded = async () => {
+          try {
+            const renegOffer = await pc.createOffer();
+            await pc.setLocalDescription(renegOffer);
+            sendWsMessage({ type: "webrtc_viewer_offer", offer: renegOffer, targetId: fromId });
+          } catch (err) {
+            console.error("[WebRTC Viewer] Renegotiation error:", err);
+          }
+        };
+
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
@@ -329,6 +387,11 @@ export default function LiveView() {
           setVideoState("waiting");
           setNeedsPlayTap(false);
         } else {
+          viewerMicStreamRef.current?.getTracks().forEach((t) => t.stop());
+          viewerMicStreamRef.current = null;
+          viewerAudioSendersRef.current = [];
+          setTalkActive(false);
+          setTalkMuted(false);
           peerConnectionRef.current?.close();
           peerConnectionRef.current = null;
           broadcasterIdRef.current = null;
@@ -344,6 +407,10 @@ export default function LiveView() {
         setTestoLiveData(msg.data);
       } else if (msg.type === "webrtc_offer" && msg.fromId) {
         handleWebRTCOffer(msg.offer, msg.fromId);
+      } else if (msg.type === "webrtc_viewer_answer" && msg.fromId) {
+        if (peerConnectionRef.current && msg.answer) {
+          peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(() => {});
+        }
       } else if (msg.type === "webrtc_ice" && msg.fromId) {
         if (peerConnectionRef.current && msg.candidate) {
           peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
@@ -353,6 +420,8 @@ export default function LiveView() {
 
     return () => {
       unsub();
+      viewerMicStreamRef.current?.getTracks().forEach((t) => t.stop());
+      viewerMicStreamRef.current = null;
       peerConnectionRef.current?.close();
       peerConnectionRef.current = null;
       disconnectWs();
@@ -516,6 +585,39 @@ export default function LiveView() {
               >
                 {audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </Button>
+              {videoState === "connected" && !talkActive && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-white hover:bg-white/20 h-7 w-7"
+                  onClick={startTalk}
+                  data-testid="button-start-talk"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                </Button>
+              )}
+              {talkActive && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={`hover:bg-white/20 h-7 w-7 ${talkMuted ? "text-red-400" : "text-green-400"}`}
+                    onClick={toggleTalkMute}
+                    data-testid="button-toggle-talk-mute"
+                  >
+                    {talkMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-red-400 hover:bg-white/20 h-7 w-7"
+                    onClick={stopTalk}
+                    data-testid="button-stop-talk"
+                  >
+                    <MicOff className="w-3.5 h-3.5" />
+                  </Button>
+                </>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
@@ -526,6 +628,14 @@ export default function LiveView() {
                 {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </Button>
             </div>
+            {talkActive && (
+              <div className="absolute bottom-2 left-2">
+                <Badge variant="secondary" className="gap-1 text-[10px] bg-green-600/80 text-white">
+                  <Mic className="w-2.5 h-2.5" />
+                  {talkMuted ? "MIC MUTED" : "MIC ON"}
+                </Badge>
+              </div>
+            )}
           </div>
         )}
 

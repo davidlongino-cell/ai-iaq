@@ -89,6 +89,20 @@ export function setupWebSocket(httpServer: Server) {
           }
         }
 
+        if (msg.type === "webrtc_viewer_offer" && clientInfo && msg.targetId) {
+          const target = clientMap.get(msg.targetId);
+          if (target && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify({ type: "webrtc_viewer_offer", offer: msg.offer, fromId: clientInfo.clientId }));
+          }
+        }
+
+        if (msg.type === "webrtc_viewer_answer" && clientInfo && msg.targetId) {
+          const target = clientMap.get(msg.targetId);
+          if (target && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(JSON.stringify({ type: "webrtc_viewer_answer", answer: msg.answer, fromId: clientInfo.clientId }));
+          }
+        }
+
         if (msg.type === "webrtc_ice" && clientInfo && msg.targetId) {
           const target = clientMap.get(msg.targetId);
           if (target && target.ws.readyState === WebSocket.OPEN) {

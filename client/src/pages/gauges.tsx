@@ -380,6 +380,29 @@ export default function Gauges() {
 
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
+    pc.ontrack = (event) => {
+      if (event.track.kind === "audio") {
+        console.log("[WebRTC] Receiving viewer audio");
+        const audioEl = document.createElement("audio");
+        audioEl.srcObject = event.streams[0] || new MediaStream([event.track]);
+        audioEl.autoplay = true;
+        audioEl.id = `viewer-audio-${viewerId}`;
+        const old = document.getElementById(`viewer-audio-${viewerId}`);
+        if (old) old.remove();
+        document.body.appendChild(audioEl);
+      }
+    };
+
+    pc.onnegotiationneeded = async () => {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendWsMessage({ type: "webrtc_offer", offer, targetId: viewerId });
+      } catch (err) {
+        console.error("[WebRTC] Renegotiation error:", err);
+      }
+    };
+
     pc.onicecandidate = (e) => {
       if (e.candidate) {
         sendWsMessage({ type: "webrtc_ice", candidate: e.candidate, targetId: viewerId });
@@ -399,7 +422,11 @@ export default function Gauges() {
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    peerConnectionsRef.current.forEach((pc) => pc.close());
+    peerConnectionsRef.current.forEach((pc, viewerId) => {
+      pc.close();
+      const audioEl = document.getElementById(`viewer-audio-${viewerId}`);
+      if (audioEl) audioEl.remove();
+    });
     peerConnectionsRef.current.clear();
     sendWsMessage({ type: "camera_stopped" });
     setCameraOn(false);
@@ -634,6 +661,20 @@ export default function Gauges() {
         const pc = peerConnectionsRef.current.get(msg.fromId);
         if (pc && msg.answer) {
           pc.setRemoteDescription(new RTCSessionDescription(msg.answer)).catch(() => {});
+        }
+      } else if (msg.type === "webrtc_viewer_offer" && msg.fromId) {
+        const pc = peerConnectionsRef.current.get(msg.fromId);
+        if (pc && msg.offer) {
+          (async () => {
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              sendWsMessage({ type: "webrtc_viewer_answer", answer, targetId: msg.fromId });
+            } catch (err) {
+              console.error("[WebRTC] Viewer renegotiation error:", err);
+            }
+          })();
         }
       } else if (msg.type === "webrtc_ice" && msg.fromId) {
         const pc = peerConnectionsRef.current.get(msg.fromId);
