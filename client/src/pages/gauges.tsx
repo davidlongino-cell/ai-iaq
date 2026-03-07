@@ -629,21 +629,35 @@ export default function Gauges() {
       }
 
       if (!allRecognized) {
-        const tempProbes = parsed.probes.filter(p =>
+        const assignedValues = new Set(Object.values(defaults));
+
+        const unsavedTempProbes = parsed.probes.filter(p =>
           !defaults[p.serial] && Object.keys(p.readings).some(k => k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature"))
         );
-        if (tempProbes.length >= 2) {
-          defaults[tempProbes[0].serial] = "suctionLineTemp";
-          defaults[tempProbes[1].serial] = "liquidLineTemp";
+
+        for (const probe of unsavedTempProbes) {
+          if (!assignedValues.has("suctionLineTemp")) {
+            defaults[probe.serial] = "suctionLineTemp";
+            assignedValues.add("suctionLineTemp");
+          } else if (!assignedValues.has("liquidLineTemp")) {
+            defaults[probe.serial] = "liquidLineTemp";
+            assignedValues.add("liquidLineTemp");
+          }
           needsConfig = true;
         }
 
-        const pressureProbes = parsed.probes.filter(p =>
+        const unsavedPressureProbes = parsed.probes.filter(p =>
           !defaults[p.serial] && Object.keys(p.readings).some(k => k.toLowerCase().includes("pressure"))
         );
-        if (pressureProbes.length >= 2) {
-          defaults[pressureProbes[0].serial] = "lowPressure";
-          defaults[pressureProbes[1].serial] = "highPressure";
+
+        for (const probe of unsavedPressureProbes) {
+          if (!assignedValues.has("lowPressure")) {
+            defaults[probe.serial] = "lowPressure";
+            assignedValues.add("lowPressure");
+          } else if (!assignedValues.has("highPressure")) {
+            defaults[probe.serial] = "highPressure";
+            assignedValues.add("highPressure");
+          }
           needsConfig = true;
         }
       }
