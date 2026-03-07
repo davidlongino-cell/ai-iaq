@@ -496,7 +496,10 @@ export default function Gauges() {
       Object.assign(allMapped, m);
     }
     setTestoLive(allMapped);
-  }, []);
+    if (selectedSessionId) {
+      sendWsMessage({ type: "testo_live_update", data: allMapped, sessionId: selectedSessionId });
+    }
+  }, [selectedSessionId]);
 
   const testoActiveRef = useRef(false);
   const testoFailCountRef = useRef(0);

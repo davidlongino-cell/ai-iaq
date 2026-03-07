@@ -15,9 +15,10 @@ import {
   Minimize2,
   Volume2,
   VolumeX,
+  Smartphone,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
-import { getSatTemp } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculateSuperheat, calculateSubcooling } from "@/lib/hvac-diagnostics";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 
 function AnalogGauge({
@@ -162,6 +163,7 @@ export default function LiveView() {
   const [videoState, setVideoState] = useState<"waiting" | "connecting" | "connected" | "failed">("waiting");
   const [audioMuted, setAudioMuted] = useState(true);
   const [needsPlayTap, setNeedsPlayTap] = useState(false);
+  const [testoLiveData, setTestoLiveData] = useState<Record<string, number>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
@@ -329,6 +331,8 @@ export default function LiveView() {
           if (videoRef.current) videoRef.current.srcObject = null;
           setVideoState("waiting");
         }
+      } else if (msg.type === "testo_live_update" && msg.data) {
+        setTestoLiveData(msg.data);
       } else if (msg.type === "webrtc_offer" && msg.fromId) {
         handleWebRTCOffer(msg.offer, msg.fromId);
       } else if (msg.type === "webrtc_ice" && msg.fromId) {
@@ -372,9 +376,28 @@ export default function LiveView() {
   }
 
   const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
+  const hasTestoLive = Object.keys(testoLiveData).length > 0;
 
-  const lowSatTemp = latestReading?.lowPressure != null ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null;
-  const highSatTemp = latestReading?.highPressure != null ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null;
+  const liveReading = latestReading ? {
+    ...latestReading,
+    ...(hasTestoLive ? Object.fromEntries(
+      Object.entries(testoLiveData).filter(([, v]) => v != null).map(([k, v]) => [k, v])
+    ) : {}),
+  } : (hasTestoLive ? testoLiveData as any : null);
+
+  const lowSatTemp = liveReading?.lowPressure != null ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null;
+  const highSatTemp = liveReading?.highPressure != null ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null;
+
+  if (liveReading && session) {
+    if (liveReading.lowPressure != null && liveReading.suctionLineTemp != null) {
+      const sh = calculateSuperheat(liveReading.lowPressure, liveReading.suctionLineTemp, session.refrigerantType);
+      if (sh != null) liveReading.superheat = sh;
+    }
+    if (liveReading.highPressure != null && liveReading.liquidLineTemp != null) {
+      const sc = calculateSubcooling(liveReading.highPressure, liveReading.liquidLineTemp, session.refrigerantType);
+      if (sc != null) liveReading.subcooling = sc;
+    }
+  }
 
   const tabIcons: { id: TabId; icon: any; label: string }[] = [
     { id: "outdoor", icon: Fan, label: "Condenser" },
@@ -402,6 +425,12 @@ export default function LiveView() {
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
               LIVE
             </Badge>
+            {hasTestoLive && (
+              <Badge variant="outline" className="gap-1 text-[10px] text-blue-600" data-testid="badge-testo-live">
+                <Smartphone className="w-3 h-3" />
+                TESTO
+              </Badge>
+            )}
             {viewerCount > 0 && (
               <Badge variant="secondary" className="gap-1" data-testid="badge-viewers">
                 <Users className="w-3 h-3" />
@@ -482,14 +511,14 @@ export default function LiveView() {
 
         <div className="grid grid-cols-2 gap-3">
           <AnalogGauge
-            value={latestReading?.lowPressure}
+            value={liveReading?.lowPressure}
             satTemp={lowSatTemp}
             min={0} max={300}
             unit="PSIG" label="LOW SIDE"
             color="blue"
           />
           <AnalogGauge
-            value={latestReading?.highPressure}
+            value={liveReading?.highPressure}
             satTemp={highSatTemp}
             min={0} max={600}
             unit="PSIG" label="HIGH SIDE"
@@ -521,19 +550,19 @@ export default function LiveView() {
           <Card>
             <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Condenser / Outdoor</p>
-              <DataRow label="Low Pressure" value={latestReading?.lowPressure?.toFixed(0)} unit="PSIG" />
+              <DataRow label="Low Pressure" value={liveReading?.lowPressure?.toFixed(0)} unit="PSIG" />
               <DataRow label="Low Sat Temp" value={lowSatTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Suction Line Temp" value={latestReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Superheat" value={latestReading?.superheat?.toFixed(1)} unit="°F" highlight />
+              <DataRow label="Suction Line Temp" value={liveReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Superheat" value={liveReading?.superheat?.toFixed(1)} unit="°F" highlight />
               <div className="border-t my-2" />
-              <DataRow label="High Pressure" value={latestReading?.highPressure?.toFixed(0)} unit="PSIG" />
+              <DataRow label="High Pressure" value={liveReading?.highPressure?.toFixed(0)} unit="PSIG" />
               <DataRow label="High Sat Temp" value={highSatTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Liquid Line Temp" value={latestReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Subcooling" value={latestReading?.subcooling?.toFixed(1)} unit="°F" highlight />
+              <DataRow label="Liquid Line Temp" value={liveReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Subcooling" value={liveReading?.subcooling?.toFixed(1)} unit="°F" highlight />
               <div className="border-t my-2" />
-              <DataRow label="Discharge Line Temp" value={latestReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Compression Ratio" value={latestReading?.compressionRatio?.toFixed(2)} unit=":1" />
-              <DataRow label="Outdoor Air Temp" value={latestReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Discharge Line Temp" value={liveReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Compression Ratio" value={liveReading?.compressionRatio?.toFixed(2)} unit=":1" />
+              <DataRow label="Outdoor Air Temp" value={liveReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
             </CardContent>
           </Card>
         )}
@@ -542,19 +571,19 @@ export default function LiveView() {
           <Card>
             <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Air Handler / Indoor</p>
-              <DataRow label="Return Air Temp" value={latestReading?.returnTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Return RH" value={latestReading?.returnRh?.toFixed(1)} unit="%" />
-              <DataRow label="Return Wet Bulb" value={latestReading?.returnWetBulb?.toFixed(1)} unit="°F" />
+              <DataRow label="Return Air Temp" value={liveReading?.returnTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Return RH" value={liveReading?.returnRh?.toFixed(1)} unit="%" />
+              <DataRow label="Return Wet Bulb" value={liveReading?.returnWetBulb?.toFixed(1)} unit="°F" />
               <div className="border-t my-2" />
-              <DataRow label="Supply Air Temp" value={latestReading?.supplyTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Supply RH" value={latestReading?.supplyRh?.toFixed(1)} unit="%" />
-              <DataRow label="Supply Wet Bulb" value={latestReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
+              <DataRow label="Supply Air Temp" value={liveReading?.supplyTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Supply RH" value={liveReading?.supplyRh?.toFixed(1)} unit="%" />
+              <DataRow label="Supply Wet Bulb" value={liveReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
               <div className="border-t my-2" />
-              {latestReading?.returnTemp != null && latestReading?.supplyTemp != null && (
-                <DataRow label="Temperature Split" value={(latestReading.returnTemp - latestReading.supplyTemp).toFixed(1)} unit="°F" highlight />
+              {liveReading?.returnTemp != null && liveReading?.supplyTemp != null && (
+                <DataRow label="Temperature Split" value={(liveReading.returnTemp - liveReading.supplyTemp).toFixed(1)} unit="°F" highlight />
               )}
-              <DataRow label="Static Pressure" value={latestReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
-              <DataRow label="Estimated Airflow" value={latestReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
+              <DataRow label="Static Pressure" value={liveReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
+              <DataRow label="Estimated Airflow" value={liveReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
             </CardContent>
           </Card>
         )}
@@ -563,15 +592,15 @@ export default function LiveView() {
           <Card>
             <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Electrical</p>
-              <DataRow label="Condenser Voltage" value={latestReading?.condenserVoltage?.toFixed(0)} unit="V" />
-              <DataRow label="Condenser Amperage" value={latestReading?.condenserAmperage?.toFixed(1)} unit="A" />
-              <DataRow label="Condenser Power Factor" value={latestReading?.condenserPowerFactor?.toFixed(2)} />
-              <DataRow label="Condenser Power" value={latestReading?.condenserPower?.toFixed(0)} unit="W" />
+              <DataRow label="Condenser Voltage" value={liveReading?.condenserVoltage?.toFixed(0)} unit="V" />
+              <DataRow label="Condenser Amperage" value={liveReading?.condenserAmperage?.toFixed(1)} unit="A" />
+              <DataRow label="Condenser Power Factor" value={liveReading?.condenserPowerFactor?.toFixed(2)} />
+              <DataRow label="Condenser Power" value={liveReading?.condenserPower?.toFixed(0)} unit="W" />
               <div className="border-t my-2" />
-              <DataRow label="AHU Voltage" value={latestReading?.ahuVoltage?.toFixed(0)} unit="V" />
-              <DataRow label="AHU Amperage" value={latestReading?.ahuAmperage?.toFixed(1)} unit="A" />
-              <DataRow label="AHU Power Factor" value={latestReading?.ahuPowerFactor?.toFixed(2)} />
-              <DataRow label="AHU Power" value={latestReading?.ahuPower?.toFixed(0)} unit="W" />
+              <DataRow label="AHU Voltage" value={liveReading?.ahuVoltage?.toFixed(0)} unit="V" />
+              <DataRow label="AHU Amperage" value={liveReading?.ahuAmperage?.toFixed(1)} unit="A" />
+              <DataRow label="AHU Power Factor" value={liveReading?.ahuPowerFactor?.toFixed(2)} />
+              <DataRow label="AHU Power" value={liveReading?.ahuPower?.toFixed(0)} unit="W" />
             </CardContent>
           </Card>
         )}
@@ -580,11 +609,11 @@ export default function LiveView() {
           <Card>
             <CardContent className="p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Weather Conditions</p>
-              <DataRow label="Atmospheric Pressure" value={latestReading?.atmosphericPressure?.toFixed(3)} unit="PSIA" />
-              <DataRow label="Elevation" value={latestReading?.elevation?.toFixed(0)} unit="ft" />
-              <DataRow label="Temperature" value={latestReading?.weatherTemp?.toFixed(1)} unit="°F" />
-              <DataRow label="Humidity" value={latestReading?.weatherHumidity?.toFixed(1)} unit="%" />
-              <DataRow label="Dew Point" value={latestReading?.dewPoint?.toFixed(1)} unit="°F" />
+              <DataRow label="Atmospheric Pressure" value={liveReading?.atmosphericPressure?.toFixed(3)} unit="PSIA" />
+              <DataRow label="Elevation" value={liveReading?.elevation?.toFixed(0)} unit="ft" />
+              <DataRow label="Temperature" value={liveReading?.weatherTemp?.toFixed(1)} unit="°F" />
+              <DataRow label="Humidity" value={liveReading?.weatherHumidity?.toFixed(1)} unit="%" />
+              <DataRow label="Dew Point" value={liveReading?.dewPoint?.toFixed(1)} unit="°F" />
             </CardContent>
           </Card>
         )}

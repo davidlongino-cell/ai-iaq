@@ -113,6 +113,13 @@ export function setupWebSocket(httpServer: Server) {
           clientInfo.role = "viewer";
           broadcastToSession(clientInfo.sessionId, { type: "camera_available", available: false });
         }
+
+        if (msg.type === "testo_live_update" && clientInfo) {
+          broadcastToSession(clientInfo.sessionId, {
+            type: "testo_live_update",
+            data: msg.data,
+          }, ws);
+        }
       } catch {}
     });
 
