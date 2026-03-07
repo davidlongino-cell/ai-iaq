@@ -819,11 +819,23 @@ export default function Readings() {
     setBleConnecting(probe.deviceId);
     setBleError("");
     try {
+      // Stop scanning before connecting - iOS requires this
+      console.log("[BLE UI] Stopping scan before connect...");
+      await stopScan();
+      setBleScanning(false);
+      if (bleScanTimerRef.current) {
+        clearTimeout(bleScanTimerRef.current);
+        bleScanTimerRef.current = null;
+      }
+
+      console.log("[BLE UI] Attempting connect to", probe.name, probe.deviceId);
       const success = await connectToProbe(probe.deviceId);
       if (success) {
         const connectedProbe = { ...probe, connected: true };
         setBleConnected((prev) => [...prev.filter((p) => p.deviceId !== probe.deviceId), connectedProbe]);
+        console.log("[BLE UI] Connected! Discovering services...");
         const services = await discoverServices(probe.deviceId);
+        console.log("[BLE UI] Found", services.length, "services:", JSON.stringify(services));
         connectedProbe.readings = { services: services.length };
         toast({
           title: "Probe Connected!",
@@ -833,6 +845,7 @@ export default function Readings() {
         setBleError(`Could not connect to ${probe.name}. Make sure the probe is powered on, nearby, and not connected to another app (like Testo Smart).`);
       }
     } catch (err: any) {
+      console.error("[BLE UI] Connect error:", err);
       setBleError(err.message || `Connection to ${probe.name} failed`);
     }
     setBleConnecting(null);
