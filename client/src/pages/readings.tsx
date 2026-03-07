@@ -830,7 +830,7 @@ export default function Readings() {
           description: `Connected to ${probe.name}. Found ${services.length} BLE services.`,
         });
       } else {
-        setBleError(`Could not connect to ${probe.name}. Make sure the probe is on and nearby.`);
+        setBleError(`Could not connect to ${probe.name}. Make sure the probe is powered on, nearby, and not connected to another app (like Testo Smart).`);
       }
     } catch (err: any) {
       setBleError(err.message || `Connection to ${probe.name} failed`);

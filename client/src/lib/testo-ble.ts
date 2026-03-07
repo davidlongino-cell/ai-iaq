@@ -221,13 +221,19 @@ export async function stopScan(): Promise<void> {
 export async function connectToProbe(deviceId: string): Promise<boolean> {
   try {
     const BleClient = await getBleClient();
-    await BleClient.connect(deviceId, (disconnectedId) => {
-      console.log(`[BLE] Device disconnected: ${disconnectedId}`);
-      connectedDevices.delete(disconnectedId);
-    });
+    console.log(`[BLE] Connecting to ${deviceId}...`);
+    await withTimeout(
+      BleClient.connect(deviceId, (disconnectedId) => {
+        console.log(`[BLE] Device disconnected: ${disconnectedId}`);
+        connectedDevices.delete(disconnectedId);
+      }),
+      15000,
+      "BLE connect"
+    );
+    console.log(`[BLE] Connected to ${deviceId} successfully`);
     return true;
-  } catch (err) {
-    console.error(`[BLE] Connect failed for ${deviceId}:`, err);
+  } catch (err: any) {
+    console.error(`[BLE] Connect failed for ${deviceId}:`, err?.message || err);
     return false;
   }
 }
