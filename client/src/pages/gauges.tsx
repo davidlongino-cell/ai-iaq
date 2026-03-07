@@ -550,18 +550,36 @@ export default function Gauges() {
     const parsed = parseTestoLiveReadings(data);
     setTestoProbes(parsed.probes);
 
-    const tempProbes = parsed.probes.filter(p => {
-      const hasTemp = Object.keys(p.readings).some(k => k.toLowerCase().includes("temp"));
-      return hasTemp;
-    });
-    if (tempProbes.length >= 2 && Object.keys(probeAssignments).length === 0) {
+    if (Object.keys(probeAssignments).length === 0) {
       const defaults: Record<string, ProbeAssignment> = {};
-      defaults[tempProbes[0].serial] = "suctionLineTemp";
-      if (tempProbes.length > 1) defaults[tempProbes[1].serial] = "liquidLineTemp";
-      setProbeAssignments(defaults);
-      probeAssignmentsRef.current = defaults;
-      setShowProbeConfig(true);
-      applyProbeData(parsed.probes, defaults);
+      let needsConfig = false;
+
+      const tempProbes = parsed.probes.filter(p =>
+        Object.keys(p.readings).some(k => k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature"))
+      );
+      if (tempProbes.length >= 2) {
+        defaults[tempProbes[0].serial] = "suctionLineTemp";
+        defaults[tempProbes[1].serial] = "liquidLineTemp";
+        needsConfig = true;
+      }
+
+      const pressureProbes = parsed.probes.filter(p =>
+        Object.keys(p.readings).some(k => k.toLowerCase().includes("pressure"))
+      );
+      if (pressureProbes.length >= 2) {
+        defaults[pressureProbes[0].serial] = "lowPressure";
+        defaults[pressureProbes[1].serial] = "highPressure";
+        needsConfig = true;
+      }
+
+      if (needsConfig) {
+        setProbeAssignments(defaults);
+        probeAssignmentsRef.current = defaults;
+        setShowProbeConfig(true);
+        applyProbeData(parsed.probes, defaults);
+      } else {
+        applyProbeData(parsed.probes, probeAssignmentsRef.current);
+      }
     } else {
       applyProbeData(parsed.probes, probeAssignmentsRef.current);
     }
