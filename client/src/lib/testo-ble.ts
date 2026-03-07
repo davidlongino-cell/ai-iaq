@@ -517,16 +517,45 @@ export function mapTestoReadingsToFields(
     }
   }
 
-  const temp = findReading(readings, "temperature");
-  if (temp) {
-    const unit = getUnit(readings, temp.unitKey);
-    let fahrenheit = temp.value;
-    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(temp.value);
-    mapped.suctionLineTemp = Math.round(fahrenheit * 10) / 10;
+  const allTemps: Array<{ key: string; value: number; unit: string }> = [];
+  for (const [key, val] of Object.entries(readings)) {
+    if (typeof val === "number" && !key.endsWith("_unit") && !key.endsWith("_display")) {
+      const lk = key.toLowerCase();
+      if (lk.includes("temp") || lk.includes("temperature")) {
+        allTemps.push({ key, value: val, unit: getUnit(readings, `${key}_unit`) });
+      }
+    }
+  }
+
+  for (const t of allTemps) {
+    const lk = t.key.toLowerCase();
+    let fahrenheit = t.value;
+    if (t.unit.includes("°c") || t.unit === "c") fahrenheit = convertCtoF(t.value);
+    fahrenheit = Math.round(fahrenheit * 10) / 10;
+
+    if (lk.includes("suction") || lk.includes("suctionline")) {
+      mapped.suctionLineTemp = fahrenheit;
+    } else if (lk.includes("liquid") || lk.includes("liquidline")) {
+      mapped.liquidLineTemp = fahrenheit;
+    } else if (lk.includes("discharge")) {
+      mapped.dischargeLineTemp = fahrenheit;
+    } else if (lk.includes("return") || lk.includes("indoor") || lk.includes("room")) {
+      mapped.returnTemp = fahrenheit;
+    } else if (lk.includes("supply") || lk.includes("vent")) {
+      mapped.supplyTemp = fahrenheit;
+    } else if (lk.includes("outdoor") || lk.includes("ambient") || lk.includes("air")) {
+      mapped.outdoorAirTemp = fahrenheit;
+    } else if (lk.includes("t115") || lk.includes("115i")) {
+      if (!mapped.suctionLineTemp) mapped.suctionLineTemp = fahrenheit;
+    } else if (lk.includes("t549") || lk.includes("549i")) {
+      // 549i temp comes with pressure, skip as a standalone temp
+    } else {
+      if (!mapped.suctionLineTemp) mapped.suctionLineTemp = fahrenheit;
+    }
   }
 
   const airTemp = findReading(readings, "airtemperature", "ambienttemp", "ambient");
-  if (airTemp) {
+  if (airTemp && !mapped.outdoorAirTemp) {
     const unit = getUnit(readings, airTemp.unitKey);
     let fahrenheit = airTemp.value;
     if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(airTemp.value);
