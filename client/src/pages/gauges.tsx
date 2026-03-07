@@ -773,7 +773,11 @@ export default function Gauges() {
       const res = await apiRequest("PATCH", `/api/sessions/${selectedSessionId}`, data);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (updatedSession) => {
+      queryClient.setQueryData(["/api/sessions"], (old: TestSession[] | undefined) => {
+        if (!old) return old;
+        return old.map(s => s.id === updatedSession.id ? updatedSession : s);
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       toast({ title: "Updated", description: "System configuration saved" });
     },
