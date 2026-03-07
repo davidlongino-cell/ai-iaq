@@ -32,8 +32,14 @@ import {
   Calendar,
   Loader2,
   Trash2,
+  Wifi,
+  WifiOff,
+  Radio,
+  Zap,
+  Thermometer,
+  Search,
 } from "lucide-react";
-import type { Customer, Equipment, TestSession, Report } from "@shared/schema";
+import type { Customer, Equipment, TestSession, Report, ShellyDevice } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
@@ -156,6 +162,107 @@ export default function CustomerDetail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/customers", params.id, "equipment"] });
       toast({ title: "Equipment Removed" });
+    },
+  });
+
+  const { data: shellyDevicesList } = useQuery<ShellyDevice[]>({
+    queryKey: ["/api/shelly/devices/customer", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/shelly/devices/customer/${params.id}`);
+      return res.json();
+    },
+    enabled: !!params.id,
+  });
+
+  const [addGatewayOpen, setAddGatewayOpen] = useState(false);
+  const [gatewayIp, setGatewayIp] = useState("");
+  const [testedIp, setTestedIp] = useState("");
+  const [gatewayName, setGatewayName] = useState("");
+  const [gatewayAuth, setGatewayAuth] = useState({ user: "", pass: "" });
+  const [testResult, setTestResult] = useState<any>(null);
+  const [testing, setTesting] = useState(false);
+  const [pollingDeviceId, setPollingDeviceId] = useState<string | null>(null);
+
+  const testGatewayMutation = useMutation({
+    mutationFn: async () => {
+      setTesting(true);
+      const res = await apiRequest("POST", "/api/shelly/test-connection", {
+        deviceIp: gatewayIp,
+        authUser: gatewayAuth.user || undefined,
+        authPass: gatewayAuth.pass || undefined,
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setTestResult(data);
+      setTestedIp(gatewayIp);
+      setTesting(false);
+      if (data.online) {
+        toast({ title: "Device Found", description: `Power: ${data.apower ?? 0}W | ${data.sensors?.length || 0} sensors detected` });
+      } else {
+        toast({ title: "Connection Failed", description: "Could not reach device at that IP", variant: "destructive" });
+      }
+    },
+    onError: () => {
+      setTesting(false);
+      toast({ title: "Connection Error", variant: "destructive" });
+    },
+  });
+
+  const addGatewayMutation = useMutation({
+    mutationFn: async () => {
+      const sensorMapping: Record<string, string> = {};
+      if (testResult?.sensors) {
+        testResult.sensors.forEach((s: any) => {
+          if (s.type === "temperature") sensorMapping[`temperature${s.id}`] = s.label || `Temp Sensor ${s.id}`;
+          if (s.type === "humidity") sensorMapping[`humidity${s.id}`] = s.label || `Humidity ${s.id}`;
+        });
+      }
+      const res = await apiRequest("POST", "/api/shelly/devices", {
+        name: gatewayName || `Shelly @ ${gatewayIp}`,
+        deviceIp: gatewayIp,
+        customerId: params.id,
+        authUser: gatewayAuth.user || undefined,
+        authPass: gatewayAuth.pass || undefined,
+        sensorMapping,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+      toast({ title: "Gateway Added" });
+      setAddGatewayOpen(false);
+      setGatewayIp("");
+      setTestedIp("");
+      setGatewayName("");
+      setGatewayAuth({ user: "", pass: "" });
+      setTestResult(null);
+    },
+  });
+
+  const deleteGatewayMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/shelly/devices/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+      toast({ title: "Gateway Removed" });
+    },
+  });
+
+  const pollGatewayMutation = useMutation({
+    mutationFn: async (id: string) => {
+      setPollingDeviceId(id);
+      const res = await apiRequest("POST", `/api/shelly/devices/${id}/poll`);
+      return res.json();
+    },
+    onSuccess: () => {
+      setPollingDeviceId(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+      toast({ title: "Device Polled" });
+    },
+    onError: () => {
+      setPollingDeviceId(null);
     },
   });
 
@@ -366,6 +473,191 @@ export default function CustomerDetail() {
                       {specs.maxFuseSize && <div><span className="text-muted-foreground">Max Fuse:</span> {specs.maxFuseSize}</div>}
                     </div>
                     <WarrantyBadge equipId={eq.id} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-sm flex items-center gap-2"><Radio className="w-4 h-4" /> Gateways ({shellyDevicesList?.length || 0})</CardTitle>
+            <Dialog open={addGatewayOpen} onOpenChange={setAddGatewayOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="button-add-gateway">
+                  <Plus className="w-3 h-3 mr-1" /> Add Gateway
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Add Shelly Gateway</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium">Device IP Address</label>
+                    <div className="flex gap-2 mt-1">
+                      <Input
+                        placeholder="192.168.1.100"
+                        value={gatewayIp}
+                        onChange={(e) => { setGatewayIp(e.target.value); setTestResult(null); }}
+                        data-testid="input-gateway-ip"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => testGatewayMutation.mutate()}
+                        disabled={!gatewayIp || testing}
+                        data-testid="button-test-gateway"
+                      >
+                        {testing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 mr-1" />}
+                        {testing ? "Scanning..." : "Scan"}
+                      </Button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium">Name (optional)</label>
+                    <Input
+                      placeholder="Condenser Monitor"
+                      value={gatewayName}
+                      onChange={(e) => setGatewayName(e.target.value)}
+                      className="mt-1"
+                      data-testid="input-gateway-name"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-medium">Auth User (if set)</label>
+                      <Input
+                        placeholder="admin"
+                        value={gatewayAuth.user}
+                        onChange={(e) => setGatewayAuth({ ...gatewayAuth, user: e.target.value })}
+                        className="mt-1"
+                        data-testid="input-gateway-auth-user"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium">Auth Password</label>
+                      <Input
+                        type="password"
+                        placeholder="password"
+                        value={gatewayAuth.pass}
+                        onChange={(e) => setGatewayAuth({ ...gatewayAuth, pass: e.target.value })}
+                        className="mt-1"
+                        data-testid="input-gateway-auth-pass"
+                      />
+                    </div>
+                  </div>
+
+                  {testResult && (
+                    <div className={`rounded-lg border p-3 text-xs space-y-2 ${testResult.online ? "border-emerald-500/30 bg-emerald-500/5" : "border-red-500/30 bg-red-500/5"}`} data-testid="gateway-test-result">
+                      <div className="flex items-center gap-2 font-medium">
+                        {testResult.online ? <Wifi className="w-4 h-4 text-emerald-500" /> : <WifiOff className="w-4 h-4 text-red-500" />}
+                        {testResult.online ? "Device Online" : "Device Offline"}
+                      </div>
+                      {testResult.online && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Power: {testResult.apower ?? 0}W</div>
+                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Voltage: {testResult.voltage ?? 0}V</div>
+                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Current: {(testResult.current ?? 0).toFixed(2)}A</div>
+                            <div className="flex items-center gap-1"><Thermometer className="w-3 h-3" /> Device: {testResult.deviceTempC ?? "—"}°C</div>
+                          </div>
+                          {testResult.sensors && testResult.sensors.length > 0 && (
+                            <div>
+                              <div className="font-medium mt-1">Add-On Sensors ({testResult.sensors.length}):</div>
+                              {testResult.sensors.map((s: any, i: number) => (
+                                <div key={i} className="flex items-center gap-2 text-muted-foreground mt-0.5">
+                                  <Thermometer className="w-3 h-3" />
+                                  {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F (${s.tC?.toFixed(1) ?? "—"}°C)` : `RH: ${s.rh ?? "—"}%`}
+                                  <span className="opacity-60">ID: {s.id}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  <Button
+                    className="w-full"
+                    onClick={() => addGatewayMutation.mutate()}
+                    disabled={!gatewayIp || !testResult?.online || testedIp !== gatewayIp || addGatewayMutation.isPending}
+                    data-testid="button-save-gateway"
+                  >
+                    {addGatewayMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+                    {!testResult?.online || testedIp !== gatewayIp ? "Scan Device First" : "Add Gateway"}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {(!shellyDevicesList || shellyDevicesList.length === 0) ? (
+            <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-gateways">No gateways attached. Add a Shelly device to enable remote monitoring.</p>
+          ) : (
+            <div className="space-y-2">
+              {shellyDevicesList.map(device => {
+                const status = device.lastStatus as any;
+                const isOnline = status?.online === true;
+                const lastPoll = status?.lastPollAt ? new Date(status.lastPollAt) : null;
+                return (
+                  <div key={device.id} className="border rounded-lg p-3 space-y-2" data-testid={`card-gateway-${device.id}`}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {isOnline ? <Wifi className="w-4 h-4 text-emerald-500" /> : <WifiOff className="w-4 h-4 text-red-400" />}
+                        <span className="font-medium text-sm">{device.name}</span>
+                        <Badge variant="outline" className="text-[10px]">{device.deviceIp}</Badge>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => pollGatewayMutation.mutate(device.id)}
+                          disabled={pollingDeviceId === device.id}
+                          data-testid={`button-poll-gateway-${device.id}`}
+                        >
+                          {pollingDeviceId === device.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radio className="w-3 h-3" />}
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="text-red-500 hover:text-red-600"
+                          onClick={() => deleteGatewayMutation.mutate(device.id)}
+                          data-testid={`button-delete-gateway-${device.id}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    {status && isOnline && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {status.apower ?? 0}W</div>
+                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {status.voltage ?? 0}V</div>
+                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {(status.current ?? 0).toFixed(2)}A</div>
+                        <div className="flex items-center gap-1"><Thermometer className="w-3 h-3" /> {status.deviceTempC ?? "—"}°C</div>
+                      </div>
+                    )}
+                    {status?.sensors && status.sensors.length > 0 && (
+                      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                        {status.sensors.map((s: any, i: number) => (
+                          <div key={i} className="flex items-center gap-1">
+                            <Thermometer className="w-3 h-3" />
+                            <span className="font-medium">{s.label}:</span>
+                            {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {lastPoll && (
+                      <div className="text-[10px] text-muted-foreground/60">
+                        Last polled: {lastPoll.toLocaleString()}
+                      </div>
+                    )}
                   </div>
                 );
               })}
