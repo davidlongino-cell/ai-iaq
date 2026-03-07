@@ -162,6 +162,49 @@ function DataPointRow({
   );
 }
 
+function getProblems(entry: MonitoringEntry): Array<{ label: string; detail: string; severity: "fail" | "warning" | "missing" }> {
+  const problems: Array<{ label: string; detail: string; severity: "fail" | "warning" | "missing" }> = [];
+  const { operatingGrade, gradeBreakdown, totalReports, latestReportStatus } = entry;
+
+  if (operatingGrade === null || totalReports === 0) {
+    problems.push({ label: "No Reports", detail: "Complete a diagnostic session to generate baseline data", severity: "missing" });
+    return problems;
+  }
+
+  const labelMap: Record<string, string> = {
+    superheat: "Superheat",
+    subcooling: "Subcooling",
+    temperatureSplit: "Temp Split",
+    staticPressure: "Static Pressure",
+    efficiency: "Efficiency",
+  };
+  const unitMap: Record<string, string> = {
+    superheat: "°F",
+    subcooling: "°F",
+    temperatureSplit: "°F",
+    staticPressure: " inH₂O",
+    efficiency: "",
+  };
+
+  for (const [key, data] of Object.entries(gradeBreakdown)) {
+    if (data.status === "fail") {
+      const val = data.value !== null ? `${data.value}${unitMap[key] || ""}` : "N/A";
+      problems.push({ label: labelMap[key] || key, detail: `FAIL — ${val}`, severity: "fail" });
+    } else if (data.status === "warning") {
+      const val = data.value !== null ? `${data.value}${unitMap[key] || ""}` : "N/A";
+      problems.push({ label: labelMap[key] || key, detail: `Warning — ${val}`, severity: "warning" });
+    } else if (data.status === "unknown" && data.value === null) {
+      problems.push({ label: labelMap[key] || key, detail: "Missing data", severity: "missing" });
+    }
+  }
+
+  if (latestReportStatus === "fail") {
+    problems.push({ label: "Latest Report", detail: "Overall status: FAIL", severity: "fail" });
+  }
+
+  return problems;
+}
+
 function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const { customer, equipment, operatingGrade, gradeBreakdown, assumedConditions, totalSessions, completedSessions, totalReports, lastServiceDate, latestReportStatus } = entry;
@@ -170,9 +213,16 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
     ? Math.floor((Date.now() - new Date(lastServiceDate).getTime()) / (1000 * 60 * 60 * 24))
     : null;
 
+  const problems = getProblems(entry);
+  const failCount = problems.filter(p => p.severity === "fail").length;
+  const warnCount = problems.filter(p => p.severity === "warning").length;
+  const missingCount = problems.filter(p => p.severity === "missing").length;
+
   return (
     <Card
-      className="transition-all duration-200 hover:shadow-md cursor-pointer"
+      className={`transition-all duration-200 hover:shadow-md cursor-pointer ${
+        failCount > 0 ? "border-red-500/30" : warnCount > 0 ? "border-yellow-500/30" : ""
+      }`}
       data-testid={`card-monitor-${customer.id}`}
     >
       <CardContent className="p-4" onClick={() => setExpanded(!expanded)}>
@@ -232,6 +282,33 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
                 </Badge>
               )}
             </div>
+
+            {problems.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`problems-${customer.id}`}>
+                {problems.map((p, i) => (
+                  <span
+                    key={i}
+                    className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${
+                      p.severity === "fail"
+                        ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                        : p.severity === "warning"
+                        ? "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                    data-testid={`problem-tag-${customer.id}-${i}`}
+                  >
+                    {p.severity === "fail" ? (
+                      <XCircle className="w-3 h-3" />
+                    ) : p.severity === "warning" ? (
+                      <AlertTriangle className="w-3 h-3" />
+                    ) : (
+                      <AlertTriangle className="w-3 h-3 opacity-50" />
+                    )}
+                    {p.label}: {p.detail}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
