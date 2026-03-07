@@ -17,6 +17,45 @@ export const insertUserSchema = createInsertSchema(users).pick({
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 
+export const customers = pgTable("customers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  address: text("address"),
+  phone: text("phone"),
+  email: text("email"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+export type Customer = typeof customers.$inferSelect;
+
+export const equipment = pgTable("equipment", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull(),
+  unitType: text("unit_type"),
+  make: text("make"),
+  model: text("model"),
+  serial: text("serial"),
+  specs: jsonb("specs"),
+  installDate: text("install_date"),
+  warrantyInfo: jsonb("warranty_info"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertEquipmentSchema = createInsertSchema(equipment).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertEquipment = z.infer<typeof insertEquipmentSchema>;
+export type Equipment = typeof equipment.$inferSelect;
+
 export const testSessions = pgTable("test_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
@@ -38,6 +77,7 @@ export const testSessions = pgTable("test_sessions", {
   indoorUnitModel: text("indoor_unit_model"),
   indoorUnitSerial: text("indoor_unit_serial"),
   indoorUnitSpecs: jsonb("indoor_unit_specs"),
+  customerId: varchar("customer_id"),
   notes: text("notes"),
   status: text("status").notNull().default("active"),
   shareToken: text("share_token"),

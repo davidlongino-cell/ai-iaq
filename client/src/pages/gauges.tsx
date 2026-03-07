@@ -32,6 +32,10 @@ import {
   Info,
   Mic,
   MicOff,
+  Shield,
+  ShieldCheck,
+  ShieldX,
+  ShieldQuestion,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
@@ -297,6 +301,30 @@ export default function Gauges() {
   const [micMuted, setMicMuted] = useState(false);
   const [scannerOpen, setScannerOpen] = useState<"outdoor" | "indoor" | null>(null);
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [warrantyData, setWarrantyData] = useState<Record<string, any>>({});
+  const [warrantyLoading, setWarrantyLoading] = useState<Record<string, boolean>>({});
+
+  const checkWarranty = async (unitType: "outdoor" | "indoor") => {
+    if (!session) return;
+    const make = unitType === "outdoor" ? session.outdoorUnitMake : session.indoorUnitMake;
+    const specs = unitType === "outdoor" ? session.outdoorUnitSpecs : session.indoorUnitSpecs;
+    if (!make) return;
+    setWarrantyLoading(prev => ({ ...prev, [unitType]: true }));
+    try {
+      const res = await fetch("/api/warranty-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ make, specs }),
+      });
+      const data = await res.json();
+      setWarrantyData(prev => ({ ...prev, [unitType]: data }));
+    } catch {
+      toast({ title: "Warranty check failed", variant: "destructive" });
+    } finally {
+      setWarrantyLoading(prev => ({ ...prev, [unitType]: false }));
+    }
+  };
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -663,6 +691,37 @@ export default function Gauges() {
                             {(session.outdoorUnitSpecs as any).yearManufactured && <DataRow label="Year" value={(session.outdoorUnitSpecs as any).yearManufactured} />}
                           </>
                         )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1 mt-2 w-full"
+                          onClick={() => checkWarranty("outdoor")}
+                          disabled={warrantyLoading.outdoor}
+                          data-testid="check-warranty-outdoor"
+                        >
+                          {warrantyLoading.outdoor ? <Loader2 className="w-3 h-3 animate-spin" /> : <Shield className="w-3 h-3" />}
+                          Check Warranty
+                        </Button>
+                        {warrantyData.outdoor && (
+                          <div className="mt-2 p-2 rounded bg-muted/50 text-xs space-y-1" data-testid="warranty-result-outdoor">
+                            <div className="flex items-center gap-1 font-semibold">
+                              {warrantyData.outdoor.warrantyStatus === "active" ? (
+                                <><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /><span className="text-emerald-600 dark:text-emerald-400">Warranty Active</span></>
+                              ) : warrantyData.outdoor.warrantyStatus === "expired" ? (
+                                <><ShieldX className="w-3.5 h-3.5 text-red-500" /><span className="text-red-600 dark:text-red-400">Warranty Expired</span></>
+                              ) : (
+                                <><ShieldQuestion className="w-3.5 h-3.5 text-muted-foreground" /><span className="text-muted-foreground">Unknown</span></>
+                              )}
+                            </div>
+                            <p className="text-muted-foreground">{warrantyData.outdoor.message}</p>
+                            {warrantyData.outdoor.partsWarranty && (
+                              <p>Parts: {warrantyData.outdoor.partsWarranty.remainingYears}yr remaining</p>
+                            )}
+                            {warrantyData.outdoor.compressorWarranty && (
+                              <p>Compressor: {warrantyData.outdoor.compressorWarranty.remainingYears}yr remaining</p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <p className="text-xs text-muted-foreground/60">Not scanned yet</p>
@@ -693,6 +752,37 @@ export default function Gauges() {
                             {(session.indoorUnitSpecs as any).rla && <DataRow label="RLA" value={(session.indoorUnitSpecs as any).rla} />}
                             {(session.indoorUnitSpecs as any).yearManufactured && <DataRow label="Year" value={(session.indoorUnitSpecs as any).yearManufactured} />}
                           </>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1 mt-2 w-full"
+                          onClick={() => checkWarranty("indoor")}
+                          disabled={warrantyLoading.indoor}
+                          data-testid="check-warranty-indoor"
+                        >
+                          {warrantyLoading.indoor ? <Loader2 className="w-3 h-3 animate-spin" /> : <Shield className="w-3 h-3" />}
+                          Check Warranty
+                        </Button>
+                        {warrantyData.indoor && (
+                          <div className="mt-2 p-2 rounded bg-muted/50 text-xs space-y-1" data-testid="warranty-result-indoor">
+                            <div className="flex items-center gap-1 font-semibold">
+                              {warrantyData.indoor.warrantyStatus === "active" ? (
+                                <><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /><span className="text-emerald-600 dark:text-emerald-400">Warranty Active</span></>
+                              ) : warrantyData.indoor.warrantyStatus === "expired" ? (
+                                <><ShieldX className="w-3.5 h-3.5 text-red-500" /><span className="text-red-600 dark:text-red-400">Warranty Expired</span></>
+                              ) : (
+                                <><ShieldQuestion className="w-3.5 h-3.5 text-muted-foreground" /><span className="text-muted-foreground">Unknown</span></>
+                              )}
+                            </div>
+                            <p className="text-muted-foreground">{warrantyData.indoor.message}</p>
+                            {warrantyData.indoor.partsWarranty && (
+                              <p>Parts: {warrantyData.indoor.partsWarranty.remainingYears}yr remaining</p>
+                            )}
+                            {warrantyData.indoor.compressorWarranty && (
+                              <p>Compressor: {warrantyData.indoor.compressorWarranty.remainingYears}yr remaining</p>
+                            )}
+                          </div>
                         )}
                       </div>
                     ) : (

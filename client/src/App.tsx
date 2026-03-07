@@ -20,6 +20,8 @@ import ReportEdit from "@/pages/report-edit";
 import Settings from "@/pages/settings";
 import Gauges from "@/pages/gauges";
 import LiveView from "@/pages/live-view";
+import Customers from "@/pages/customers";
+import CustomerDetail from "@/pages/customer-detail";
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
@@ -36,6 +38,8 @@ function Router() {
       <Route path="/" component={Dashboard} />
       <Route path="/sessions" component={Sessions} />
       <Route path="/sessions/:id" component={SessionDetail} />
+      <Route path="/customers" component={Customers} />
+      <Route path="/customers/:id" component={CustomerDetail} />
       <Route path="/readings" component={Readings} />
       <Route path="/gauges" component={Gauges} />
       <Route path="/diagnostics" component={Diagnostics} />

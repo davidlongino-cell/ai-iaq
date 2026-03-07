@@ -18,10 +18,19 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 7. **Weather from Location** - Auto-fetch atmospheric pressure, elevation, temperature, humidity, dew point via Open-Meteo API (no key needed) using browser geolocation; available on both Gauges weather tab and Readings form
 
 ## Data Model
-- `test_sessions`: System type, refrigerant, tonnage, metering device, customer info
+- `customers`: Customer profiles with name, address, phone, email, notes
+- `equipment`: Customer equipment with make, model, serial, specs (jsonb), warrantyInfo (jsonb), linked to customers via customerId
+- `test_sessions`: System type, refrigerant, tonnage, metering device, customer info, customerId (links to customers table)
 - `readings`: All measurement fields (pressures, temps, humidity, electrical, weather)
 - `diagnostic_results`: Categorized diagnostic checks with pass/warning/fail status
 - `reports`: Generated reports with JSONB for diagnostic data, readings summary, recommendations, performance calcs
+
+## Customer Database
+- Customers are auto-created when a test session is marked completed (matched by customerName)
+- Equipment is auto-transferred from session's outdoor/indoor unit data to customer's equipment list (deduped by serial number)
+- Customer detail page shows: info card, Google Maps static image, equipment with warranty badges, service history, reports
+- Test Sessions page only shows active sessions; completed sessions live under customer profiles
+- Warranty lookup: GET /api/equipment/:id/warranty — estimates warranty based on manufacturer and year manufactured for 20+ major HVAC brands (Trane, Carrier, Lennox, Goodman, Daikin, Rheem, York, etc.) with registered/unregistered terms for parts, compressor, and heat exchanger
 
 ## Diagnostic Algorithms
 - Superheat/Subcooling calculation from P-T charts (14 refrigerants including R-410A, R-22, R-407C, R-134a)

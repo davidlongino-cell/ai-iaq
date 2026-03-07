@@ -11,15 +11,21 @@ import {
   type InsertReport,
   type SessionImage,
   type InsertSessionImage,
+  type Customer,
+  type InsertCustomer,
+  type Equipment,
+  type InsertEquipment,
   users,
   testSessions,
   readings,
   diagnosticResults,
   reports,
   sessionImages,
+  customers,
+  equipment,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -48,6 +54,17 @@ export interface IStorage {
   getImagesBySession(sessionId: string): Promise<SessionImage[]>;
   createImage(image: InsertSessionImage): Promise<SessionImage>;
   deleteImage(id: string): Promise<void>;
+  getCustomers(): Promise<Customer[]>;
+  getCustomer(id: string): Promise<Customer | undefined>;
+  createCustomer(data: InsertCustomer): Promise<Customer>;
+  updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
+  deleteCustomer(id: string): Promise<void>;
+  getEquipmentByCustomer(customerId: string): Promise<Equipment[]>;
+  getEquipment(id: string): Promise<Equipment | undefined>;
+  createEquipment(data: InsertEquipment): Promise<Equipment>;
+  updateEquipment(id: string, data: Partial<InsertEquipment>): Promise<Equipment | undefined>;
+  deleteEquipment(id: string): Promise<void>;
+  getSessionsByCustomer(customerId: string): Promise<TestSession[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -186,6 +203,56 @@ export class DatabaseStorage implements IStorage {
 
   async deleteImage(id: string): Promise<void> {
     await db.delete(sessionImages).where(eq(sessionImages.id, id));
+  }
+
+  async getCustomers(): Promise<Customer[]> {
+    return db.select().from(customers).orderBy(desc(customers.createdAt));
+  }
+
+  async getCustomer(id: string): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+    return customer;
+  }
+
+  async createCustomer(data: InsertCustomer): Promise<Customer> {
+    const [created] = await db.insert(customers).values(data).returning();
+    return created;
+  }
+
+  async updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
+    const [updated] = await db.update(customers).set(data).where(eq(customers.id, id)).returning();
+    return updated;
+  }
+
+  async deleteCustomer(id: string): Promise<void> {
+    await db.delete(customers).where(eq(customers.id, id));
+  }
+
+  async getEquipmentByCustomer(customerId: string): Promise<Equipment[]> {
+    return db.select().from(equipment).where(eq(equipment.customerId, customerId)).orderBy(desc(equipment.createdAt));
+  }
+
+  async getEquipment(id: string): Promise<Equipment | undefined> {
+    const [eq_item] = await db.select().from(equipment).where(eq(equipment.id, id));
+    return eq_item;
+  }
+
+  async createEquipment(data: InsertEquipment): Promise<Equipment> {
+    const [created] = await db.insert(equipment).values(data).returning();
+    return created;
+  }
+
+  async updateEquipment(id: string, data: Partial<InsertEquipment>): Promise<Equipment | undefined> {
+    const [updated] = await db.update(equipment).set(data).where(eq(equipment.id, id)).returning();
+    return updated;
+  }
+
+  async deleteEquipment(id: string): Promise<void> {
+    await db.delete(equipment).where(eq(equipment.id, id));
+  }
+
+  async getSessionsByCustomer(customerId: string): Promise<TestSession[]> {
+    return db.select().from(testSessions).where(eq(testSessions.customerId, customerId)).orderBy(desc(testSessions.createdAt));
   }
 }
 

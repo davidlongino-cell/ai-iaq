@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, sessionImages } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -211,6 +211,24 @@ export async function registerRoutes(
     }
   }
 
+  app.get("/api/static-map", async (req, res) => {
+    const address = req.query.address as string;
+    if (!address) return res.status(400).json({ message: "address is required" });
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return res.status(500).json({ message: "Maps API key not configured" });
+    try {
+      const mapUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(address)}&zoom=15&size=600x200&scale=2&markers=color:red|${encodeURIComponent(address)}&key=${apiKey}`;
+      const response = await fetch(mapUrl);
+      if (!response.ok) return res.status(502).json({ message: "Map image fetch failed" });
+      res.setHeader("Content-Type", response.headers.get("content-type") || "image/png");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      const buffer = Buffer.from(await response.arrayBuffer());
+      res.send(buffer);
+    } catch {
+      res.status(500).json({ message: "Failed to fetch map" });
+    }
+  });
+
   app.get("/api/turn-credentials", (_req, res) => {
     const turnApiKey = process.env.METERED_TURN_API_KEY;
     if (turnApiKey) {
@@ -261,8 +279,65 @@ export async function registerRoutes(
   });
 
   app.patch("/api/sessions/:id", async (req, res) => {
+    const beforeSession = await storage.getSession(req.params.id);
     const session = await storage.updateSession(req.params.id, req.body);
     if (!session) return res.status(404).json({ message: "Session not found" });
+
+    if (req.body.status === "completed" && beforeSession?.status !== "completed" && session.customerName) {
+      try {
+        let customerId = session.customerId;
+        if (!customerId) {
+          const allCustomers = await storage.getCustomers();
+          const existing = allCustomers.find(c => c.name.toLowerCase().trim() === session.customerName!.toLowerCase().trim());
+          if (existing) {
+            customerId = existing.id;
+          } else {
+            const newCustomer = await storage.createCustomer({
+              name: session.customerName,
+              address: session.customerAddress || undefined,
+            });
+            customerId = newCustomer.id;
+          }
+          await storage.updateSession(session.id, { customerId });
+        }
+
+        if (session.outdoorUnitMake || session.outdoorUnitModel) {
+          const existingEquip = await storage.getEquipmentByCustomer(customerId);
+          const alreadyExists = existingEquip.some(e =>
+            e.serial && session.outdoorUnitSerial && e.serial === session.outdoorUnitSerial
+          );
+          if (!alreadyExists) {
+            await storage.createEquipment({
+              customerId,
+              unitType: "outdoor",
+              make: session.outdoorUnitMake || undefined,
+              model: session.outdoorUnitModel || undefined,
+              serial: session.outdoorUnitSerial || undefined,
+              specs: session.outdoorUnitSpecs || undefined,
+            });
+          }
+        }
+        if (session.indoorUnitMake || session.indoorUnitModel) {
+          const existingEquip = await storage.getEquipmentByCustomer(customerId);
+          const alreadyExists = existingEquip.some(e =>
+            e.serial && session.indoorUnitSerial && e.serial === session.indoorUnitSerial
+          );
+          if (!alreadyExists) {
+            await storage.createEquipment({
+              customerId,
+              unitType: "indoor",
+              make: session.indoorUnitMake || undefined,
+              model: session.indoorUnitModel || undefined,
+              serial: session.indoorUnitSerial || undefined,
+              specs: session.indoorUnitSpecs || undefined,
+            });
+          }
+        }
+      } catch (err) {
+        console.error("Auto-link customer/equipment error:", err);
+      }
+    }
+
     broadcastToSession(req.params.id, { type: "session_update", session });
     res.json(session);
   });
@@ -566,6 +641,187 @@ Example response:
     } catch {
       res.status(500).json({ message: "Geocoding failed" });
     }
+  });
+
+  app.get("/api/customers", async (_req, res) => {
+    const custs = await storage.getCustomers();
+    res.json(custs);
+  });
+
+  app.get("/api/customers/:id", async (req, res) => {
+    const customer = await storage.getCustomer(req.params.id);
+    if (!customer) return res.status(404).json({ message: "Customer not found" });
+    res.json(customer);
+  });
+
+  app.post("/api/customers", async (req, res) => {
+    try {
+      const parsed = insertCustomerSchema.parse(req.body);
+      const customer = await storage.createCustomer(parsed);
+      res.status(201).json(customer);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid customer data" });
+    }
+  });
+
+  app.patch("/api/customers/:id", async (req, res) => {
+    const updated = await storage.updateCustomer(req.params.id, req.body);
+    if (!updated) return res.status(404).json({ message: "Customer not found" });
+    res.json(updated);
+  });
+
+  app.delete("/api/customers/:id", async (req, res) => {
+    await storage.deleteCustomer(req.params.id);
+    res.json({ success: true });
+  });
+
+  app.get("/api/customers/:id/equipment", async (req, res) => {
+    const equip = await storage.getEquipmentByCustomer(req.params.id);
+    res.json(equip);
+  });
+
+  app.post("/api/customers/:id/equipment", async (req, res) => {
+    try {
+      const parsed = insertEquipmentSchema.parse({ ...req.body, customerId: req.params.id });
+      const equip = await storage.createEquipment(parsed);
+      res.status(201).json(equip);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Invalid equipment data" });
+    }
+  });
+
+  app.patch("/api/equipment/:id", async (req, res) => {
+    const updated = await storage.updateEquipment(req.params.id, req.body);
+    if (!updated) return res.status(404).json({ message: "Equipment not found" });
+    res.json(updated);
+  });
+
+  app.delete("/api/equipment/:id", async (req, res) => {
+    await storage.deleteEquipment(req.params.id);
+    res.json({ success: true });
+  });
+
+  app.get("/api/customers/:id/sessions", async (req, res) => {
+    const sessions = await storage.getSessionsByCustomer(req.params.id);
+    res.json(sessions);
+  });
+
+  const WARRANTY_DATA: Record<string, { parts: number; compressor: number; heatExchanger?: number; registeredParts?: number; registeredCompressor?: number }> = {
+    "trane": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 12 },
+    "american standard": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 12 },
+    "carrier": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "bryant": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "lennox": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+    "goodman": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "daikin": { parts: 5, compressor: 10, registeredParts: 12, registeredCompressor: 12 },
+    "amana": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10, heatExchanger: 20 },
+    "rheem": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+    "ruud": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+    "york": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "coleman": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "heil": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "tempstar": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "comfortmaker": { parts: 5, compressor: 10, registeredParts: 10, registeredCompressor: 10 },
+    "maytag": { parts: 5, compressor: 10, registeredParts: 12, registeredCompressor: 12 },
+    "frigidaire": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+    "mitsubishi": { parts: 5, compressor: 7, registeredParts: 12, registeredCompressor: 12 },
+    "fujitsu": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+    "bosch": { parts: 5, compressor: 5, registeredParts: 10, registeredCompressor: 10 },
+  };
+
+  app.get("/api/equipment/:id/warranty", async (req, res) => {
+    const equip = await storage.getEquipment(req.params.id);
+    if (!equip) return res.status(404).json({ message: "Equipment not found" });
+
+    const make = (equip.make || "").toLowerCase().trim();
+    const specs = (equip.specs || {}) as any;
+    const yearMfg = specs.yearManufactured ? parseInt(specs.yearManufactured) : null;
+    const currentYear = new Date().getFullYear();
+
+    const brandInfo = Object.entries(WARRANTY_DATA).find(([brand]) => make.includes(brand));
+
+    if (!brandInfo || !yearMfg) {
+      return res.json({
+        warrantyStatus: "unknown",
+        make: equip.make,
+        yearManufactured: yearMfg,
+        message: !brandInfo ? "Manufacturer warranty data not available for this brand" : "Year of manufacture unknown - cannot estimate warranty",
+        partsWarranty: null,
+        compressorWarranty: null,
+      });
+    }
+
+    const [, terms] = brandInfo;
+    const age = currentYear - yearMfg;
+    const partsYears = terms.registeredParts || terms.parts;
+    const compressorYears = terms.registeredCompressor || terms.compressor;
+    const partsRemaining = Math.max(0, partsYears - age);
+    const compressorRemaining = Math.max(0, compressorYears - age);
+    const heatExRemaining = terms.heatExchanger ? Math.max(0, terms.heatExchanger - age) : null;
+
+    const anyActive = partsRemaining > 0 || compressorRemaining > 0 || (heatExRemaining !== null && heatExRemaining > 0);
+
+    res.json({
+      warrantyStatus: anyActive ? "active" : "expired",
+      make: equip.make,
+      yearManufactured: yearMfg,
+      age,
+      partsWarranty: { totalYears: partsYears, remainingYears: partsRemaining, status: partsRemaining > 0 ? "active" : "expired" },
+      compressorWarranty: { totalYears: compressorYears, remainingYears: compressorRemaining, status: compressorRemaining > 0 ? "active" : "expired" },
+      heatExchangerWarranty: terms.heatExchanger ? { totalYears: terms.heatExchanger, remainingYears: heatExRemaining, status: (heatExRemaining || 0) > 0 ? "active" : "expired" } : null,
+      registeredTerms: terms.registeredParts ? { parts: terms.registeredParts, compressor: terms.registeredCompressor } : null,
+      unregisteredTerms: { parts: terms.parts, compressor: terms.compressor },
+      message: anyActive
+        ? `Warranty coverage active. Equipment is ${age} year(s) old.`
+        : `Warranty expired. Equipment is ${age} year(s) old, exceeding all coverage periods.`,
+      note: "Warranty estimates assume product registration. Unregistered units may have shorter coverage. Verify with manufacturer for exact terms.",
+    });
+  });
+
+  app.post("/api/warranty-check", async (req, res) => {
+    const { make: rawMake, specs: rawSpecs } = req.body;
+    const make = (rawMake || "").toLowerCase().trim();
+    const specs = (rawSpecs || {}) as any;
+    const yearMfg = specs.yearManufactured ? parseInt(specs.yearManufactured) : null;
+    const currentYear = new Date().getFullYear();
+
+    const brandInfo = Object.entries(WARRANTY_DATA).find(([brand]) => make.includes(brand));
+
+    if (!brandInfo || !yearMfg) {
+      return res.json({
+        warrantyStatus: "unknown",
+        make: rawMake,
+        yearManufactured: yearMfg,
+        message: !brandInfo ? "Manufacturer warranty data not available for this brand" : "Year of manufacture unknown - cannot estimate warranty",
+        partsWarranty: null,
+        compressorWarranty: null,
+      });
+    }
+
+    const [, terms] = brandInfo;
+    const age = currentYear - yearMfg;
+    const partsYears = terms.registeredParts || terms.parts;
+    const compressorYears = terms.registeredCompressor || terms.compressor;
+    const partsRemaining = Math.max(0, partsYears - age);
+    const compressorRemaining = Math.max(0, compressorYears - age);
+    const heatExRemaining = terms.heatExchanger ? Math.max(0, terms.heatExchanger - age) : null;
+    const anyActive = partsRemaining > 0 || compressorRemaining > 0 || (heatExRemaining !== null && heatExRemaining > 0);
+
+    res.json({
+      warrantyStatus: anyActive ? "active" : "expired",
+      make: rawMake,
+      yearManufactured: yearMfg,
+      age,
+      partsWarranty: { totalYears: partsYears, remainingYears: partsRemaining, status: partsRemaining > 0 ? "active" : "expired" },
+      compressorWarranty: { totalYears: compressorYears, remainingYears: compressorRemaining, status: compressorRemaining > 0 ? "active" : "expired" },
+      heatExchangerWarranty: terms.heatExchanger ? { totalYears: terms.heatExchanger, remainingYears: heatExRemaining, status: (heatExRemaining || 0) > 0 ? "active" : "expired" } : null,
+      registeredTerms: terms.registeredParts ? { parts: terms.registeredParts, compressor: terms.registeredCompressor } : null,
+      unregisteredTerms: { parts: terms.parts, compressor: terms.compressor },
+      message: anyActive
+        ? `Warranty coverage active. Equipment is ${age} year(s) old.`
+        : `Warranty expired. Equipment is ${age} year(s) old, exceeding all coverage periods.`,
+      note: "Warranty estimates assume product registration. Unregistered units may have shorter coverage.",
+    });
   });
 
   app.get("/api/reports", async (_req, res) => {

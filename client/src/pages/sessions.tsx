@@ -34,7 +34,7 @@ import { Link } from "wouter";
 import { Plus, ClipboardList, ArrowRight, Calendar } from "lucide-react";
 import { useState } from "react";
 import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
-import type { TestSession, InsertTestSession } from "@shared/schema";
+import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -44,6 +44,10 @@ export default function Sessions() {
 
   const { data: sessions, isLoading } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
+  });
+
+  const { data: customers } = useQuery<Customer[]>({
+    queryKey: ["/api/customers"],
   });
 
   const form = useForm<InsertTestSession>({
@@ -94,7 +98,7 @@ export default function Sessions() {
               Test Sessions
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Manage your HVAC diagnostic sessions
+              Active diagnostic sessions. Completed sessions move to customer profiles.
             </p>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -261,6 +265,29 @@ export default function Sessions() {
                       )}
                     />
                   </div>
+                  {customers && customers.length > 0 && (
+                    <div>
+                      <label className="text-sm font-medium">Link to Existing Customer</label>
+                      <select
+                        className="w-full border rounded-md px-3 py-2 text-sm mt-1"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const c = customers.find(c => c.id === e.target.value);
+                          if (c) {
+                            form.setValue("customerName", c.name);
+                            form.setValue("customerAddress", c.address || "");
+                            form.setValue("customerId", c.id);
+                          }
+                        }}
+                        data-testid="select-existing-customer"
+                      >
+                        <option value="">-- New Customer --</option>
+                        {customers.map(c => (
+                          <option key={c.id} value={c.id}>{c.name}{c.address ? ` - ${c.address}` : ""}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <FormField
                     control={form.control}
                     name="customerName"
@@ -338,9 +365,9 @@ export default function Sessions() {
               <Skeleton key={i} className="h-24 w-full" />
             ))}
           </div>
-        ) : sessions && sessions.length > 0 ? (
+        ) : sessions && sessions.filter(s => s.status === "active").length > 0 ? (
           <div className="space-y-3">
-            {sessions.map((session) => (
+            {sessions.filter(s => s.status === "active").map((session) => (
               <Link key={session.id} href={`/sessions/${session.id}`}>
                 <Card className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`}>
                   <CardContent className="p-4">
@@ -386,9 +413,9 @@ export default function Sessions() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16">
               <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
-              <p className="text-lg font-medium text-muted-foreground">No test sessions</p>
+              <p className="text-lg font-medium text-muted-foreground">No active sessions</p>
               <p className="text-sm text-muted-foreground/70 mt-1">
-                Create your first session to start diagnostics
+                Create a new session to start diagnostics. Completed sessions are under Customers.
               </p>
               <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
                 <Plus className="w-4 h-4 mr-2" />
