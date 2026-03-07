@@ -541,18 +541,23 @@ export function mapTestoReadingsToFields(
       else if (unit.includes("mpa")) psi = p.value * 145.038;
       return { psi: Math.round(psi * 10) / 10, key: p.key };
     });
-    const sorted = pressures.sort((a, b) => a.psi - b.psi);
-    const lowKey = sorted[0].key.toLowerCase();
-    const highKey = sorted[1].key.toLowerCase();
-    if (lowKey.includes("high") || lowKey.includes("hp") || lowKey.includes("discharge")) {
-      mapped.highPressure = sorted[0].psi;
-      mapped.lowPressure = sorted[1].psi;
-    } else if (highKey.includes("low") || highKey.includes("lp") || highKey.includes("suction")) {
-      mapped.lowPressure = sorted[1].psi;
-      mapped.highPressure = sorted[0].psi;
-    } else {
-      mapped.lowPressure = sorted[0].psi;
-      mapped.highPressure = sorted[1].psi;
+
+    let lowAssigned = false;
+    let highAssigned = false;
+    for (const p of pressures) {
+      const lk = p.key.toLowerCase();
+      if (!lowAssigned && (lk.includes("low") || lk.includes("lp") || lk.includes("suction"))) {
+        mapped.lowPressure = p.psi;
+        lowAssigned = true;
+      } else if (!highAssigned && (lk.includes("high") || lk.includes("hp") || lk.includes("discharge") || lk.includes("condensat"))) {
+        mapped.highPressure = p.psi;
+        highAssigned = true;
+      }
+    }
+    if (!lowAssigned || !highAssigned) {
+      const sorted = pressures.sort((a, b) => a.psi - b.psi);
+      if (!lowAssigned) mapped.lowPressure = sorted[0].psi;
+      if (!highAssigned) mapped.highPressure = sorted[sorted.length - 1].psi;
     }
   } else if (allPressures.length === 1) {
     const pressure = allPressures[0];
@@ -574,15 +579,21 @@ export function mapTestoReadingsToFields(
 
   if (allTemps.length >= 2 && isManifold) {
     for (const tempR of allTemps) {
+      const lk = tempR.key.toLowerCase();
+      if (lk.includes("superheat") || lk.includes("subcool") || lk.includes("evaporat") || lk.includes("condensat")) continue;
+
       const unit = getUnit(readings, tempR.unitKey);
       let fahrenheit = tempR.value;
       if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(tempR.value);
       fahrenheit = Math.round(fahrenheit * 10) / 10;
 
-      const lk = tempR.key.toLowerCase();
-      if (lk.includes("suction") || lk.includes("low") || lk.includes("lp")) {
+      if (lk.includes("suction") || lk === "temperaturelow") {
         mapped.suctionLineTemp = fahrenheit;
-      } else if (lk.includes("liquid") || lk.includes("high") || lk.includes("hp") || lk.includes("discharge")) {
+      } else if (lk.includes("liquid") || lk === "temperaturehigh" || lk.includes("discharge")) {
+        mapped.liquidLineTemp = fahrenheit;
+      } else if (lk.includes("low")) {
+        mapped.suctionLineTemp = fahrenheit;
+      } else if (lk.includes("high")) {
         mapped.liquidLineTemp = fahrenheit;
       } else if (!mapped.suctionLineTemp) {
         mapped.suctionLineTemp = fahrenheit;
@@ -630,14 +641,14 @@ export function mapTestoReadingsToFields(
   }
 
   if (isManifold) {
-    const sh = findReading(readings, "superheat");
+    const sh = findReading(readings, "superheat", "superheating");
     if (sh) {
       const unit = getUnit(readings, sh.unitKey);
       let val = sh.value;
       if (unit.includes("°c") || unit.includes("k")) val = val * 9 / 5;
       mapped.superheat = Math.round(val * 10) / 10;
     }
-    const sc = findReading(readings, "subcooling");
+    const sc = findReading(readings, "subcool", "subcooling");
     if (sc) {
       const unit = getUnit(readings, sc.unitKey);
       let val = sc.value;
