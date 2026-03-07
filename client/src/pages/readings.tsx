@@ -789,6 +789,46 @@ export default function Readings() {
 
   const bleScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const testoActiveRef = useRef(false);
+  const testoFailCountRef = useRef(0);
+
+  const pollTestoLiveLoop = useCallback(async () => {
+    if (!testoActiveRef.current) return;
+    try {
+      const data = await fetchTestoLiveData();
+      if (data && testoActiveRef.current) {
+        const parsed = parseTestoLiveReadings(data);
+        setTestoLiveProbes(parsed.probes);
+        setTestoLiveStatus("connected");
+        testoFailCountRef.current = 0;
+        if (testoActiveRef.current) {
+          testoLiveRef.current = setTimeout(pollTestoLiveLoop, 2000) as any;
+        }
+      } else if (testoActiveRef.current) {
+        testoFailCountRef.current++;
+        if (testoFailCountRef.current >= 5) {
+          setTestoLiveStatus("unavailable");
+          setTestoLivePolling(false);
+          testoActiveRef.current = false;
+        } else {
+          setTestoLiveStatus("checking");
+          testoLiveRef.current = setTimeout(pollTestoLiveLoop, 3000) as any;
+        }
+      }
+    } catch (err) {
+      if (testoActiveRef.current) {
+        testoFailCountRef.current++;
+        if (testoFailCountRef.current >= 5) {
+          setTestoLiveStatus("unavailable");
+          setTestoLivePolling(false);
+          testoActiveRef.current = false;
+        } else {
+          testoLiveRef.current = setTimeout(pollTestoLiveLoop, 3000) as any;
+        }
+      }
+    }
+  }, []);
+
   const startTestoLivePolling = useCallback(async () => {
     setTestoLiveStatus("checking");
     const data = await fetchTestoLiveData();
@@ -800,30 +840,19 @@ export default function Readings() {
     setTestoLiveProbes(parsed.probes);
     setTestoLiveStatus("connected");
     setTestoLivePolling(true);
+    testoActiveRef.current = true;
+    testoFailCountRef.current = 0;
 
-    if (testoLiveRef.current) clearInterval(testoLiveRef.current);
-    testoLiveRef.current = setInterval(async () => {
-      const freshData = await fetchTestoLiveData();
-      if (freshData) {
-        const freshParsed = parseTestoLiveReadings(freshData);
-        setTestoLiveProbes(freshParsed.probes);
-        setTestoLiveStatus("connected");
-      } else {
-        setTestoLiveStatus("unavailable");
-        setTestoLivePolling(false);
-        if (testoLiveRef.current) {
-          clearInterval(testoLiveRef.current);
-          testoLiveRef.current = null;
-        }
-      }
-    }, 2000);
-  }, []);
+    if (testoLiveRef.current) clearTimeout(testoLiveRef.current as any);
+    testoLiveRef.current = setTimeout(pollTestoLiveLoop, 2000) as any;
+  }, [pollTestoLiveLoop]);
 
   const stopTestoLivePolling = useCallback(() => {
+    testoActiveRef.current = false;
     setTestoLivePolling(false);
     setTestoLiveStatus("idle");
     if (testoLiveRef.current) {
-      clearInterval(testoLiveRef.current);
+      clearTimeout(testoLiveRef.current as any);
       testoLiveRef.current = null;
     }
   }, []);
