@@ -747,6 +747,109 @@ Example response:
     res.json({ customers, sessions, reports });
   });
 
+  app.get("/api/customers/monitoring", async (_req, res) => {
+    try {
+      const [allCustomers, allSessions, allReports] = await Promise.all([
+        storage.getCustomers(),
+        storage.getSessions(),
+        storage.getReports(),
+      ]);
+
+      const monitoringData = await Promise.all(allCustomers.map(async (customer) => {
+        const custSessions = allSessions.filter(s => s.customerId === customer.id);
+        const custSessionIds = new Set(custSessions.map(s => s.id));
+        const custReports = allReports.filter(r => custSessionIds.has(r.sessionId));
+        const custEquipment = await storage.getEquipmentByCustomer(customer.id);
+
+        const latestReport = custReports.length > 0
+          ? custReports.reduce((a, b) => new Date(a.createdAt!) > new Date(b.createdAt!) ? a : b)
+          : null;
+
+        let operatingGrade: number | null = null;
+        let gradeBreakdown: Record<string, { score: number; value: number | null; status: string }> = {};
+        let assumedConditions: Record<string, number | null> = {};
+
+        if (latestReport) {
+          const diags = (latestReport.diagnosticData as any[]) || [];
+          const perf = (latestReport.performanceCalcs as any) || {};
+          const readings = (latestReport.readingsSummary as any) || {};
+
+          const superheatDiag = diags.find((d: any) => d.parameter === "Superheat");
+          const subcoolingDiag = diags.find((d: any) => d.parameter === "Subcooling");
+          const tempSplitDiag = diags.find((d: any) => d.parameter === "Temperature Split");
+          const staticPressureDiag = diags.find((d: any) => d.parameter === "Total External Static Pressure");
+
+          const gradeFromDiag = (diag: any): number => {
+            if (!diag) return 0;
+            if (diag.status === "pass") return 2;
+            if (diag.status === "warning") return 1;
+            return 0;
+          };
+
+          const superheatScore = gradeFromDiag(superheatDiag);
+          const subcoolingScore = gradeFromDiag(subcoolingDiag);
+          const tempSplitScore = gradeFromDiag(tempSplitDiag);
+          const staticPressureScore = gradeFromDiag(staticPressureDiag);
+
+          let eerScore = 0;
+          const eer = perf.eer;
+          const seer = perf.approxSeer;
+          const efficiencyValue = seer || eer;
+          if (efficiencyValue) {
+            if (efficiencyValue >= 14) eerScore = 2;
+            else if (efficiencyValue >= 10) eerScore = 1.5;
+            else if (efficiencyValue >= 8) eerScore = 1;
+            else eerScore = 0.5;
+          }
+
+          const rawScore = superheatScore + subcoolingScore + tempSplitScore + staticPressureScore + eerScore;
+          operatingGrade = Math.round(rawScore);
+          if (operatingGrade > 10) operatingGrade = 10;
+          if (operatingGrade < 1) operatingGrade = 1;
+
+          gradeBreakdown = {
+            superheat: { score: superheatScore, value: readings.superheat ?? null, status: superheatDiag?.status || "unknown" },
+            subcooling: { score: subcoolingScore, value: readings.subcooling ?? null, status: subcoolingDiag?.status || "unknown" },
+            temperatureSplit: { score: tempSplitScore, value: perf.tempSplitActual ?? null, status: tempSplitDiag?.status || "unknown" },
+            staticPressure: { score: staticPressureScore, value: readings.totalExternalStaticPressure ?? null, status: staticPressureDiag?.status || "unknown" },
+            efficiency: { score: eerScore, value: efficiencyValue ?? null, status: eerScore >= 2 ? "pass" : eerScore >= 1 ? "warning" : "fail" },
+          };
+
+          assumedConditions = {
+            superheat: readings.superheat ?? null,
+            subcooling: readings.subcooling ?? null,
+            temperatureSplit: perf.tempSplitActual ?? null,
+            staticPressure: readings.totalExternalStaticPressure ?? null,
+            efficiency: efficiencyValue ?? null,
+          };
+        }
+
+        const completedSessions = custSessions.filter(s => s.status === "completed").length;
+        const lastServiceDate = custSessions.length > 0
+          ? custSessions.reduce((a, b) => new Date(a.createdAt!) > new Date(b.createdAt!) ? a : b).createdAt
+          : null;
+
+        return {
+          customer,
+          equipment: custEquipment,
+          totalSessions: custSessions.length,
+          completedSessions,
+          totalReports: custReports.length,
+          lastServiceDate,
+          latestReportStatus: latestReport?.overallStatus || null,
+          operatingGrade,
+          gradeBreakdown,
+          assumedConditions,
+        };
+      }));
+
+      res.json(monitoringData);
+    } catch (err) {
+      console.error("Monitoring endpoint error:", err);
+      res.status(500).json({ message: "Failed to load monitoring data" });
+    }
+  });
+
   app.get("/api/customers", async (_req, res) => {
     const custs = await storage.getCustomers();
     res.json(custs);

@@ -25,6 +25,23 @@ An HVAC system diagnostic application inspired by MeasureQuick, with Testo Smart
 - `diagnostic_results`: Categorized diagnostic checks with pass/warning/fail status
 - `reports`: Generated reports with JSONB for diagnostic data, readings summary, recommendations, performance calcs
 
+## Live Monitoring
+- **Monitoring page** (`/monitoring`): At-a-glance view of all customers with operating grades
+- **Operating Grade (1-10)**: Calculated from 5 key HVAC data points from the latest report:
+  1. Superheat (0-2 pts): pass=2, warning=1, fail=0
+  2. Subcooling (0-2 pts): pass=2, warning=1, fail=0
+  3. Temperature Split (0-2 pts): pass=2, warning=1, fail=0
+  4. Static Pressure (0-2 pts): pass=2, warning=1, fail=0
+  5. Efficiency EER/SEER (0-2 pts): ≥14=2, ≥10=1.5, ≥8=1, <8=0.5
+- **Customer cards**: Show grade ring, contact info, equipment count, last service date, report status
+- **Expandable details**: Click card to see 5 data point breakdown with values + status indicators, equipment list
+- **Sorting**: Worst First, Best First, Recent, A-Z
+- **Search**: Filter by customer name, address, phone, email, equipment make/model
+- **Summary stats**: Total customers, avg grade, healthy count, needs-attention count
+- **Assumed operating conditions**: After reports are completed, the 5 data points serve as reference baseline
+- API endpoint: `GET /api/customers/monitoring`
+- Key file: `client/src/pages/monitoring.tsx`
+
 ## Customer Database
 - Customers are auto-created when a test session is marked completed (matched by customerName)
 - Equipment is auto-transferred from session's outdoor/indoor unit data to customer's equipment list (deduped by serial number)

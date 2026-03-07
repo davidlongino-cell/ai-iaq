@@ -21,10 +21,12 @@ import {
   Thermometer,
   Activity,
   Users,
+  Monitor,
 } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Monitoring", url: "/monitoring", icon: Monitor },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Test Sessions", url: "/sessions", icon: ClipboardList },
   { title: "Gauges", url: "/gauges", icon: Gauge },
