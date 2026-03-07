@@ -25,8 +25,8 @@ import {
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Test Sessions", url: "/sessions", icon: ClipboardList },
   { title: "Customers", url: "/customers", icon: Users },
+  { title: "Test Sessions", url: "/sessions", icon: ClipboardList },
   { title: "Gauges", url: "/gauges", icon: Gauge },
   { title: "Live Readings", url: "/readings", icon: Thermometer },
   { title: "Diagnostics", url: "/diagnostics", icon: Activity },
