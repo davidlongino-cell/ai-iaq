@@ -49,7 +49,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { EquipmentScanner } from "@/components/equipment-scanner";
-import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative } from "@/lib/testo-ble";
+import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative, PROBE_ASSIGNMENT_LABELS, type ProbeAssignment } from "@/lib/testo-ble";
 import { Wifi, WifiOff, Smartphone } from "lucide-react";
 
 function AnalogGauge({
@@ -309,6 +309,10 @@ export default function Gauges() {
   const [testoLiveActive, setTestoLiveActive] = useState(false);
   const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
   const testoLiveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [testoProbes, setTestoProbes] = useState<Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>>([]);
+  const [probeAssignments, setProbeAssignments] = useState<Record<string, ProbeAssignment>>({});
+  const probeAssignmentsRef = useRef<Record<string, ProbeAssignment>>({});
+  const [showProbeConfig, setShowProbeConfig] = useState(false);
 
   const checkWarranty = async (unitType: "outdoor" | "indoor") => {
     if (!session) return;
@@ -484,6 +488,16 @@ export default function Gauges() {
     }
   }, [cameraOn]);
 
+  const applyProbeData = useCallback((probes: Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>, assignments: Record<string, ProbeAssignment>) => {
+    const allMapped: Record<string, number> = {};
+    for (const probe of probes) {
+      const assignment = assignments[probe.serial] || "auto";
+      const m = mapTestoReadingsToFields(probe.readings, probe.model, assignment);
+      Object.assign(allMapped, m);
+    }
+    setTestoLive(allMapped);
+  }, []);
+
   const startTestoLive = useCallback(async () => {
     setTestoLiveStatus("checking");
     const data = await fetchTestoLiveData();
@@ -493,14 +507,24 @@ export default function Gauges() {
       return;
     }
     const parsed = parseTestoLiveReadings(data);
-    if (parsed.probes.length > 0) {
-      const allMapped: Record<string, number> = {};
-      for (const probe of parsed.probes) {
-        const m = mapTestoReadingsToFields(probe.readings, probe.model);
-        Object.assign(allMapped, m);
-      }
-      setTestoLive(allMapped);
+    setTestoProbes(parsed.probes);
+
+    const tempProbes = parsed.probes.filter(p => {
+      const hasTemp = Object.keys(p.readings).some(k => k.toLowerCase().includes("temp"));
+      return hasTemp;
+    });
+    if (tempProbes.length >= 2 && Object.keys(probeAssignments).length === 0) {
+      const defaults: Record<string, ProbeAssignment> = {};
+      defaults[tempProbes[0].serial] = "suctionLineTemp";
+      if (tempProbes.length > 1) defaults[tempProbes[1].serial] = "liquidLineTemp";
+      setProbeAssignments(defaults);
+      probeAssignmentsRef.current = defaults;
+      setShowProbeConfig(true);
+      applyProbeData(parsed.probes, defaults);
+    } else {
+      applyProbeData(parsed.probes, probeAssignmentsRef.current);
     }
+
     setTestoLiveStatus("connected");
     setTestoLiveActive(true);
 
@@ -509,14 +533,8 @@ export default function Gauges() {
       const freshData = await fetchTestoLiveData();
       if (freshData) {
         const freshParsed = parseTestoLiveReadings(freshData);
-        if (freshParsed.probes.length > 0) {
-          const allMapped: Record<string, number> = {};
-          for (const probe of freshParsed.probes) {
-            const m = mapTestoReadingsToFields(probe.readings, probe.model);
-            Object.assign(allMapped, m);
-          }
-          setTestoLive(allMapped);
-        }
+        setTestoProbes(freshParsed.probes);
+        applyProbeData(freshParsed.probes, probeAssignmentsRef.current);
         setTestoLiveStatus("connected");
       } else {
         setTestoLiveStatus("unavailable");
@@ -527,7 +545,7 @@ export default function Gauges() {
         }
       }
     }, 2000);
-  }, []);
+  }, [applyProbeData]);
 
   const stopTestoLive = useCallback(() => {
     setTestoLiveActive(false);
@@ -1369,7 +1387,67 @@ export default function Gauges() {
                   <><Wifi className="w-3 h-3" /> Testo Live Gauges</>
                 )}
               </Button>
+              {testoLiveActive && testoProbes.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-[10px] gap-1"
+                  onClick={() => setShowProbeConfig(!showProbeConfig)}
+                  data-testid="button-probe-config"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  {showProbeConfig ? "Hide" : "Assign"} Probes ({testoProbes.length})
+                </Button>
+              )}
             </div>
+
+            {showProbeConfig && testoLiveActive && testoProbes.length > 0 && (
+              <Card className="mx-2 mb-2">
+                <CardContent className="p-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Probe Assignments</p>
+                  <p className="text-[10px] text-muted-foreground mb-3">Assign each probe to the measurement it's clipped to</p>
+                  {testoProbes.map((probe) => {
+                    const tempVal = Object.entries(probe.readings).find(([k, v]) => typeof v === "number" && (k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature")));
+                    const pressVal = Object.entries(probe.readings).find(([k, v]) => typeof v === "number" && k.toLowerCase().includes("pressure"));
+                    const displayVal = tempVal ? `${(tempVal[1] as number).toFixed(1)}°F` : pressVal ? `${(pressVal[1] as number).toFixed(1)} psi` : "—";
+                    const currentAssignment = probeAssignments[probe.serial] || "auto";
+                    const isTemp = !!tempVal;
+                    const isPressure = !!pressVal;
+
+                    const options: ProbeAssignment[] = isTemp
+                      ? ["auto", "suctionLineTemp", "liquidLineTemp", "dischargeLineTemp", "returnTemp", "supplyTemp", "outdoorAirTemp"]
+                      : isPressure
+                      ? ["auto", "lowPressure", "highPressure"]
+                      : ["auto"];
+
+                    return (
+                      <div key={probe.serial} className="flex items-center gap-2 mb-2 last:mb-0" data-testid={`probe-row-${probe.serial}`}>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium truncate">{probe.label}</p>
+                          <p className="text-[10px] text-muted-foreground">SN: {probe.serial} · {displayVal}</p>
+                        </div>
+                        <select
+                          className="text-[11px] bg-background border rounded px-2 py-1 min-w-[130px]"
+                          value={currentAssignment}
+                          onChange={(e) => {
+                            const newAssignments = { ...probeAssignments, [probe.serial]: e.target.value as ProbeAssignment };
+                            setProbeAssignments(newAssignments);
+                            probeAssignmentsRef.current = newAssignments;
+                            applyProbeData(testoProbes, newAssignments);
+                          }}
+                          data-testid={`select-probe-${probe.serial}`}
+                        >
+                          {options.map(opt => (
+                            <option key={opt} value={opt}>{PROBE_ASSIGNMENT_LABELS[opt]}</option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
 
             <div className="flex justify-center gap-2">
               <AnalogGauge

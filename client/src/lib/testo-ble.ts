@@ -492,14 +492,26 @@ function getUnit(readings: Record<string, number | string>, unitKey: string): st
   return String(readings[unitKey] || "").toLowerCase();
 }
 
+export type ProbeAssignment = "suctionLineTemp" | "liquidLineTemp" | "dischargeLineTemp" | "returnTemp" | "supplyTemp" | "outdoorAirTemp" | "lowPressure" | "highPressure" | "auto";
+
+export const PROBE_ASSIGNMENT_LABELS: Record<ProbeAssignment, string> = {
+  auto: "Auto-Detect",
+  suctionLineTemp: "Suction Line Temp",
+  liquidLineTemp: "Liquid Line Temp",
+  dischargeLineTemp: "Discharge Line Temp",
+  returnTemp: "Return Air Temp",
+  supplyTemp: "Supply Air Temp",
+  outdoorAirTemp: "Outdoor Air Temp",
+  lowPressure: "Low Side Pressure",
+  highPressure: "High Side Pressure",
+};
+
 export function mapTestoReadingsToFields(
   readings: Record<string, number | string>,
   model: string,
+  assignment?: ProbeAssignment,
 ): Record<string, number> {
   const mapped: Record<string, number> = {};
-
-  console.log("[Testo Map] Raw readings:", JSON.stringify(readings));
-  console.log("[Testo Map] Model:", model);
 
   const pressure = findReading(readings, "pressure");
   if (pressure) {
@@ -510,56 +522,33 @@ export function mapTestoReadingsToFields(
     else if (unit.includes("mpa")) psi = pressure.value * 145.038;
     psi = Math.round(psi * 10) / 10;
 
-    if (["549", "550", "557", "552", "570"].includes(model)) {
-      mapped.lowPressure = psi;
+    if (assignment === "highPressure") {
+      mapped.highPressure = psi;
     } else {
       mapped.lowPressure = psi;
     }
   }
 
-  const allTemps: Array<{ key: string; value: number; unit: string }> = [];
-  for (const [key, val] of Object.entries(readings)) {
-    if (typeof val === "number" && !key.endsWith("_unit") && !key.endsWith("_display")) {
-      const lk = key.toLowerCase();
-      if (lk.includes("temp") || lk.includes("temperature")) {
-        allTemps.push({ key, value: val, unit: getUnit(readings, `${key}_unit`) });
-      }
-    }
-  }
-
-  for (const t of allTemps) {
-    const lk = t.key.toLowerCase();
-    let fahrenheit = t.value;
-    if (t.unit.includes("°c") || t.unit === "c") fahrenheit = convertCtoF(t.value);
+  const tempReading = findReading(readings, "temperature", "temp", "linetemperature");
+  if (tempReading) {
+    const unit = getUnit(readings, tempReading.unitKey);
+    let fahrenheit = tempReading.value;
+    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(tempReading.value);
     fahrenheit = Math.round(fahrenheit * 10) / 10;
 
-    if (lk.includes("suction") || lk.includes("suctionline")) {
-      mapped.suctionLineTemp = fahrenheit;
-    } else if (lk.includes("liquid") || lk.includes("liquidline")) {
-      mapped.liquidLineTemp = fahrenheit;
-    } else if (lk.includes("discharge")) {
-      mapped.dischargeLineTemp = fahrenheit;
-    } else if (lk.includes("return") || lk.includes("indoor") || lk.includes("room")) {
-      mapped.returnTemp = fahrenheit;
-    } else if (lk.includes("supply") || lk.includes("vent")) {
-      mapped.supplyTemp = fahrenheit;
-    } else if (lk.includes("outdoor") || lk.includes("ambient") || lk.includes("air")) {
-      mapped.outdoorAirTemp = fahrenheit;
-    } else if (lk.includes("t115") || lk.includes("115i")) {
-      if (!mapped.suctionLineTemp) mapped.suctionLineTemp = fahrenheit;
-    } else if (lk.includes("t549") || lk.includes("549i")) {
-      // 549i temp comes with pressure, skip as a standalone temp
+    if (assignment && assignment !== "auto" && !assignment.includes("Pressure")) {
+      mapped[assignment] = fahrenheit;
     } else {
-      if (!mapped.suctionLineTemp) mapped.suctionLineTemp = fahrenheit;
-    }
-  }
+      const lk = Object.keys(readings).find(k => typeof readings[k] === "number" && (k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature")))?.toLowerCase() || "";
 
-  const airTemp = findReading(readings, "airtemperature", "ambienttemp", "ambient");
-  if (airTemp && !mapped.outdoorAirTemp) {
-    const unit = getUnit(readings, airTemp.unitKey);
-    let fahrenheit = airTemp.value;
-    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(airTemp.value);
-    mapped.outdoorAirTemp = Math.round(fahrenheit * 10) / 10;
+      if (lk.includes("suction")) mapped.suctionLineTemp = fahrenheit;
+      else if (lk.includes("liquid")) mapped.liquidLineTemp = fahrenheit;
+      else if (lk.includes("discharge")) mapped.dischargeLineTemp = fahrenheit;
+      else if (lk.includes("return") || lk.includes("indoor")) mapped.returnTemp = fahrenheit;
+      else if (lk.includes("supply") || lk.includes("vent")) mapped.supplyTemp = fahrenheit;
+      else if (lk.includes("outdoor") || lk.includes("ambient") || lk.includes("air")) mapped.outdoorAirTemp = fahrenheit;
+      else mapped.suctionLineTemp = fahrenheit;
+    }
   }
 
   const humidity = findReading(readings, "humidity", "rh");
@@ -580,6 +569,5 @@ export function mapTestoReadingsToFields(
     mapped.airflowCFM = Math.round(velocity.value * 10) / 10;
   }
 
-  console.log("[Testo Map] Mapped fields:", JSON.stringify(mapped));
   return mapped;
 }
