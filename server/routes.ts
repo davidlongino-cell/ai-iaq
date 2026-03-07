@@ -1496,7 +1496,11 @@ Example response:
     drawPageFooter();
 
     const pdfBuffer = doc.output("arraybuffer");
-    const fileName = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
+    const sanitize = (s: string) => s.replace(/[^a-zA-Z0-9 ]/g, "").replace(/\s+/g, "_").substring(0, 60);
+    const namePart = session?.customerName ? `_${sanitize(session.customerName)}` : "";
+    const addrPart = session?.customerAddress ? `_${sanitize(session.customerAddress)}` : "";
+    const datePart = new Date(report.createdAt).toISOString().slice(0, 10);
+    const fileName = `HVAC_Report${namePart}${addrPart}_${datePart}.pdf`;
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
