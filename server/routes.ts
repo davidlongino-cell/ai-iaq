@@ -872,6 +872,8 @@ Example response:
           assumedConditions,
           connectionStatus,
           lastReadingAge,
+          latestDiagnostics: latestReport ? (latestReport.diagnosticData as any[]) || [] : [],
+          latestRecommendations: latestReport ? (latestReport.recommendations as string[]) || [] : [],
         };
       }));
 

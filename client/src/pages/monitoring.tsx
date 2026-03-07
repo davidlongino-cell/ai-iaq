@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getPotentialCauses, type DiagnosticCheck } from "@/lib/hvac-diagnostics";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,24 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Monitor,
   Search,
-  MapPin,
-  Phone,
-  Mail,
-  ArrowRight,
-  Thermometer,
-  Droplets,
-  Wind,
-  Gauge,
-  Zap,
-  Calendar,
-  Package,
-  TrendingUp,
-  TrendingDown,
   AlertTriangle,
   CheckCircle2,
-  XCircle,
-  ChevronDown,
-  ChevronUp,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -66,6 +51,17 @@ interface MonitoringEntry {
   assumedConditions: Record<string, number | null>;
   connectionStatus: "online" | "low_wifi" | "offline";
   lastReadingAge: number | null;
+  latestDiagnostics: Array<{
+    parameter: string;
+    value: number | null;
+    unit: string;
+    status: string;
+    message: string;
+    category: string;
+    targetMin?: number;
+    targetMax?: number;
+  }>;
+  latestRecommendations: string[];
 }
 
 function getGradeColor(grade: number): string {
@@ -90,12 +86,6 @@ function getGradeLabel(grade: number): string {
   return "Critical";
 }
 
-function getStatusIcon(status: string) {
-  if (status === "pass") return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />;
-  if (status === "warning") return <AlertTriangle className="w-3.5 h-3.5 text-yellow-500" />;
-  if (status === "fail") return <XCircle className="w-3.5 h-3.5 text-red-500" />;
-  return <div className="w-3.5 h-3.5 rounded-full bg-muted" />;
-}
 
 function GradeRing({ grade, size = 64 }: { grade: number | null; size?: number }) {
   const radius = (size - 8) / 2;
@@ -138,51 +128,43 @@ function GradeRing({ grade, size = 64 }: { grade: number | null; size?: number }
   );
 }
 
-function DataPointRow({
-  icon,
-  label,
-  value,
-  unit,
-  status,
-}: {
-  icon: React.ReactNode;
+
+interface Problem {
   label: string;
-  value: number | null;
-  unit: string;
-  status: string;
-}) {
-  return (
-    <div className="flex items-center justify-between py-1.5">
-      <div className="flex items-center gap-2 text-sm">
-        {icon}
-        <span className="text-muted-foreground">{label}</span>
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">
-          {value !== null ? `${value}${unit}` : "N/A"}
-        </span>
-        {getStatusIcon(status)}
-      </div>
-    </div>
-  );
+  value: string;
+  detail: string;
+  severity: "fail" | "warning" | "missing";
+  causes: Array<{ cause: string; action: string }>;
 }
 
-function getProblems(entry: MonitoringEntry): Array<{ label: string; detail: string; severity: "fail" | "warning" | "missing" }> {
-  const problems: Array<{ label: string; detail: string; severity: "fail" | "warning" | "missing" }> = [];
-  const { operatingGrade, gradeBreakdown, totalReports, latestReportStatus } = entry;
+function getProblems(entry: MonitoringEntry): Problem[] {
+  const problems: Problem[] = [];
+  const { operatingGrade, gradeBreakdown, totalReports, latestDiagnostics, latestRecommendations } = entry;
 
   if (operatingGrade === null || totalReports === 0) {
-    problems.push({ label: "No Reports", detail: "Complete a diagnostic session to generate baseline data", severity: "missing" });
+    problems.push({ label: "No Reports", value: "", detail: "Complete a diagnostic session to generate baseline data", severity: "missing", causes: [] });
     return problems;
   }
 
-  const labelMap: Record<string, string> = {
+  const diagChecks: DiagnosticCheck[] = latestDiagnostics.map(d => ({
+    parameter: d.parameter,
+    value: d.value,
+    unit: d.unit,
+    status: d.status as "pass" | "warning" | "fail" | "info",
+    message: d.message,
+    category: d.category,
+    targetMin: d.targetMin,
+    targetMax: d.targetMax,
+  }));
+
+  const gradeKeyToParam: Record<string, string> = {
     superheat: "Superheat",
     subcooling: "Subcooling",
-    temperatureSplit: "Temp Split",
-    staticPressure: "Static Pressure",
+    temperatureSplit: "Temperature Split",
+    staticPressure: "Total External Static Pressure",
     efficiency: "Efficiency",
   };
+
   const unitMap: Record<string, string> = {
     superheat: "°F",
     subcooling: "°F",
@@ -192,36 +174,52 @@ function getProblems(entry: MonitoringEntry): Array<{ label: string; detail: str
   };
 
   for (const [key, data] of Object.entries(gradeBreakdown)) {
-    if (data.status === "fail") {
-      const val = data.value !== null ? `${data.value}${unitMap[key] || ""}` : "N/A";
-      problems.push({ label: labelMap[key] || key, detail: `FAIL — ${val}`, severity: "fail" });
-    } else if (data.status === "warning") {
-      const val = data.value !== null ? `${data.value}${unitMap[key] || ""}` : "N/A";
-      problems.push({ label: labelMap[key] || key, detail: `Warning — ${val}`, severity: "warning" });
-    } else if (data.status === "unknown" && data.value === null) {
-      problems.push({ label: labelMap[key] || key, detail: "Missing data", severity: "missing" });
-    }
-  }
+    const paramName = gradeKeyToParam[key] || key;
+    const diagCheck = diagChecks.find(c => c.parameter === paramName);
 
-  if (latestReportStatus === "fail") {
-    problems.push({ label: "Latest Report", detail: "Overall status: FAIL", severity: "fail" });
+    if (data.status === "fail" || data.status === "warning") {
+      const val = data.value !== null ? `${data.value}${unitMap[key] || ""}` : "N/A";
+      const severity = data.status === "fail" ? "fail" as const : "warning" as const;
+      let causes: Array<{ cause: string; action: string }> = [];
+
+      if (diagCheck) {
+        causes = getPotentialCauses(diagCheck, diagChecks);
+      }
+
+      if (causes.length === 0 && key === "efficiency") {
+        causes = [{ cause: "No efficiency data recorded", action: "Ensure condenser amperage and voltage are recorded during diagnostics to calculate EER/SEER." }];
+      }
+
+      const labelName = key === "temperatureSplit" ? "Temp Split" : key === "staticPressure" ? "Static Pressure" : key.charAt(0).toUpperCase() + key.slice(1);
+
+      problems.push({
+        label: labelName,
+        value: val,
+        detail: causes.length > 0 ? causes[0].cause : (diagCheck?.message || "Check system"),
+        severity,
+        causes,
+      });
+    } else if (data.status === "unknown" && data.value === null) {
+      const labelName = key === "temperatureSplit" ? "Temp Split" : key === "staticPressure" ? "Static Pressure" : key.charAt(0).toUpperCase() + key.slice(1);
+      problems.push({
+        label: labelName,
+        value: "",
+        detail: "Not measured — include in next diagnostic",
+        severity: "missing",
+        causes: [],
+      });
+    }
   }
 
   return problems;
 }
 
 function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const { customer, equipment, operatingGrade, gradeBreakdown, assumedConditions, totalSessions, completedSessions, activeSessions, totalReports, lastServiceDate, latestReportStatus, connectionStatus } = entry;
-
-  const daysSinceService = lastServiceDate
-    ? Math.floor((Date.now() - new Date(lastServiceDate).getTime()) / (1000 * 60 * 60 * 24))
-    : null;
+  const { customer, operatingGrade, activeSessions, connectionStatus } = entry;
 
   const problems = getProblems(entry);
   const failCount = problems.filter(p => p.severity === "fail").length;
   const warnCount = problems.filter(p => p.severity === "warning").length;
-  const missingCount = problems.filter(p => p.severity === "missing").length;
 
   return (
     <Card
@@ -229,8 +227,9 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
         failCount > 0 ? "border-red-500/30" : warnCount > 0 ? "border-yellow-500/30" : ""
       }`}
       data-testid={`card-monitor-${customer.id}`}
+      onClick={() => onNavigate()}
     >
-      <CardContent className="p-4" onClick={() => setExpanded(!expanded)}>
+      <CardContent className="p-4">
         <div className="flex items-start gap-4">
           <GradeRing grade={operatingGrade} />
 
@@ -265,168 +264,38 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
                 >
                   {operatingGrade !== null ? getGradeLabel(operatingGrade) : "No Data"}
                 </Badge>
-                {expanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground mb-2">
-              {customer.address && (
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3 h-3" /> {customer.address}
-                </span>
-              )}
-              {customer.phone && (
-                <span className="flex items-center gap-1">
-                  <Phone className="w-3 h-3" /> {customer.phone}
-                </span>
-              )}
-              {customer.email && (
-                <span className="flex items-center gap-1">
-                  <Mail className="w-3 h-3" /> {customer.email}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-3 text-xs">
-              <span className="flex items-center gap-1 text-muted-foreground">
-                <Package className="w-3 h-3" />
-                {equipment.length} unit{equipment.length !== 1 ? "s" : ""}
-              </span>
-              <span className="flex items-center gap-1 text-muted-foreground">
-                <Calendar className="w-3 h-3" />
-                {daysSinceService !== null ? `${daysSinceService}d ago` : "No service"}
-              </span>
-              <span className="flex items-center gap-1 text-muted-foreground">
-                {completedSessions}/{totalSessions} sessions
-              </span>
-              {latestReportStatus && (
-                <Badge variant={latestReportStatus === "pass" ? "default" : latestReportStatus === "warning" ? "secondary" : "destructive"} className="text-xs h-5">
-                  {latestReportStatus === "pass" ? "Passing" : latestReportStatus === "warning" ? "Warning" : "Failing"}
-                </Badge>
-              )}
-            </div>
-
             {problems.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`problems-${customer.id}`}>
-                {problems.map((p, i) => (
-                  <span
-                    key={i}
-                    className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${
-                      p.severity === "fail"
-                        ? "bg-red-500/10 text-red-600 dark:text-red-400"
-                        : p.severity === "warning"
-                        ? "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                    data-testid={`problem-tag-${customer.id}-${i}`}
-                  >
-                    {p.severity === "fail" ? (
-                      <XCircle className="w-3 h-3" />
-                    ) : p.severity === "warning" ? (
-                      <AlertTriangle className="w-3 h-3" />
-                    ) : (
-                      <AlertTriangle className="w-3 h-3 opacity-50" />
-                    )}
-                    {p.label}: {p.detail}
-                  </span>
+              <div className="mt-1 space-y-1" data-testid={`problems-${customer.id}`}>
+                {problems.filter(p => p.severity !== "missing").map((p, i) => (
+                  <div key={i} className={`text-xs px-2 py-1 rounded-md ${
+                    p.severity === "fail"
+                      ? "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
+                      : "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border border-yellow-500/20"
+                  }`} data-testid={`problem-tag-${customer.id}-${i}`}>
+                    <span className="font-medium">{p.label}: {p.value}</span> — {p.causes.length > 0 ? p.causes[0].cause : "Check system"}
+                  </div>
                 ))}
+                {problems.every(p => p.severity === "missing") && (
+                  <div className="text-xs text-muted-foreground px-2 py-1 rounded-md bg-muted border border-muted" data-testid={`problem-tag-${customer.id}-missing`}>
+                    No diagnostic data — run a session to get readings
+                  </div>
+                )}
+              </div>
+            )}
+
+            {problems.length === 0 && operatingGrade !== null && (
+              <div className="mt-1">
+                <div className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1" data-testid={`status-ok-${customer.id}`}>
+                  <CheckCircle2 className="w-3 h-3" />
+                  All parameters within normal range
+                </div>
               </div>
             )}
           </div>
         </div>
-
-        {expanded && (
-          <div className="mt-4 pt-4 border-t space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4" />
-                  Operating Data Points
-                </h4>
-                <div className="space-y-0.5">
-                  <DataPointRow
-                    icon={<Thermometer className="w-3.5 h-3.5 text-blue-500" />}
-                    label="Superheat"
-                    value={gradeBreakdown.superheat?.value ?? assumedConditions.superheat ?? null}
-                    unit="°F"
-                    status={gradeBreakdown.superheat?.status || "unknown"}
-                  />
-                  <DataPointRow
-                    icon={<Droplets className="w-3.5 h-3.5 text-cyan-500" />}
-                    label="Subcooling"
-                    value={gradeBreakdown.subcooling?.value ?? assumedConditions.subcooling ?? null}
-                    unit="°F"
-                    status={gradeBreakdown.subcooling?.status || "unknown"}
-                  />
-                  <DataPointRow
-                    icon={<TrendingDown className="w-3.5 h-3.5 text-purple-500" />}
-                    label="Temp Split"
-                    value={gradeBreakdown.temperatureSplit?.value ?? assumedConditions.temperatureSplit ?? null}
-                    unit="°F"
-                    status={gradeBreakdown.temperatureSplit?.status || "unknown"}
-                  />
-                  <DataPointRow
-                    icon={<Wind className="w-3.5 h-3.5 text-green-500" />}
-                    label="Static Pressure"
-                    value={gradeBreakdown.staticPressure?.value ?? assumedConditions.staticPressure ?? null}
-                    unit=" inH₂O"
-                    status={gradeBreakdown.staticPressure?.status || "unknown"}
-                  />
-                  <DataPointRow
-                    icon={<Zap className="w-3.5 h-3.5 text-amber-500" />}
-                    label="Efficiency (SEER/EER)"
-                    value={gradeBreakdown.efficiency?.value ?? assumedConditions.efficiency ?? null}
-                    unit=""
-                    status={gradeBreakdown.efficiency?.status || "unknown"}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
-                  <Gauge className="w-4 h-4" />
-                  Equipment
-                </h4>
-                {equipment.length > 0 ? (
-                  <div className="space-y-2">
-                    {equipment.map((eq) => (
-                      <div key={eq.id} className="p-2 rounded-md bg-muted/50 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium capitalize">{eq.unitType || "Unit"}</span>
-                          {eq.specs?.refrigerant && (
-                            <Badge variant="outline" className="text-xs h-5">{eq.specs.refrigerant}</Badge>
-                          )}
-                        </div>
-                        <div className="text-muted-foreground mt-0.5">
-                          {[eq.make, eq.model].filter(Boolean).join(" ") || "Unknown"}
-                          {eq.serial && <span className="ml-2 opacity-70">S/N: {eq.serial}</span>}
-                        </div>
-                        {eq.specs?.tonnage && (
-                          <div className="text-muted-foreground">{eq.specs.tonnage} Ton</div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No equipment registered</p>
-                )}
-
-                <div className="mt-3">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full"
-                    onClick={(e) => { e.stopPropagation(); onNavigate(); }}
-                    data-testid={`button-view-customer-${customer.id}`}
-                  >
-                    View Full Details
-                    <ArrowRight className="w-3.5 h-3.5 ml-2" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </CardContent>
     </Card>
   );
