@@ -49,6 +49,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { EquipmentScanner } from "@/components/equipment-scanner";
+import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative } from "@/lib/testo-ble";
+import { Wifi, WifiOff, Smartphone } from "lucide-react";
 
 function AnalogGauge({
   value,
@@ -303,6 +305,10 @@ export default function Gauges() {
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [warrantyData, setWarrantyData] = useState<Record<string, any>>({});
   const [warrantyLoading, setWarrantyLoading] = useState<Record<string, boolean>>({});
+  const [testoLive, setTestoLive] = useState<Record<string, number>>({});
+  const [testoLiveActive, setTestoLiveActive] = useState(false);
+  const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
+  const testoLiveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const checkWarranty = async (unitType: "outdoor" | "indoor") => {
     if (!session) return;
@@ -477,6 +483,70 @@ export default function Gauges() {
       videoRef.current.play().catch(() => {});
     }
   }, [cameraOn]);
+
+  const startTestoLive = useCallback(async () => {
+    setTestoLiveStatus("checking");
+    const data = await fetchTestoLiveData();
+    if (!data) {
+      setTestoLiveStatus("unavailable");
+      setTimeout(() => setTestoLiveStatus("idle"), 3000);
+      return;
+    }
+    const parsed = parseTestoLiveReadings(data);
+    if (parsed.probes.length > 0) {
+      const allMapped: Record<string, number> = {};
+      for (const probe of parsed.probes) {
+        const m = mapTestoReadingsToFields(probe.readings, probe.model);
+        Object.assign(allMapped, m);
+      }
+      setTestoLive(allMapped);
+    }
+    setTestoLiveStatus("connected");
+    setTestoLiveActive(true);
+
+    if (testoLiveTimerRef.current) clearInterval(testoLiveTimerRef.current);
+    testoLiveTimerRef.current = setInterval(async () => {
+      const freshData = await fetchTestoLiveData();
+      if (freshData) {
+        const freshParsed = parseTestoLiveReadings(freshData);
+        if (freshParsed.probes.length > 0) {
+          const allMapped: Record<string, number> = {};
+          for (const probe of freshParsed.probes) {
+            const m = mapTestoReadingsToFields(probe.readings, probe.model);
+            Object.assign(allMapped, m);
+          }
+          setTestoLive(allMapped);
+        }
+        setTestoLiveStatus("connected");
+      } else {
+        setTestoLiveStatus("unavailable");
+        setTestoLiveActive(false);
+        if (testoLiveTimerRef.current) {
+          clearInterval(testoLiveTimerRef.current);
+          testoLiveTimerRef.current = null;
+        }
+      }
+    }, 2000);
+  }, []);
+
+  const stopTestoLive = useCallback(() => {
+    setTestoLiveActive(false);
+    setTestoLiveStatus("idle");
+    setTestoLive({});
+    if (testoLiveTimerRef.current) {
+      clearInterval(testoLiveTimerRef.current);
+      testoLiveTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (testoLiveTimerRef.current) {
+        clearInterval(testoLiveTimerRef.current);
+        testoLiveTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -1263,17 +1333,45 @@ export default function Gauges() {
                   ACTIVE
                 </span>
               )}
+              {testoLiveActive && testoLiveStatus === "connected" && (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-medium text-blue-600">
+                  <Smartphone className="w-3 h-3" />
+                  TESTO LIVE
+                </span>
+              )}
+            </div>
+
+            <div className="flex justify-center mb-1">
+              <Button
+                type="button"
+                variant={testoLiveActive ? "destructive" : "outline"}
+                size="sm"
+                className="h-7 text-[10px] gap-1"
+                onClick={testoLiveActive ? stopTestoLive : startTestoLive}
+                disabled={testoLiveStatus === "checking"}
+                data-testid="button-gauges-testo-live"
+              >
+                {testoLiveStatus === "checking" ? (
+                  <><Loader2 className="w-3 h-3 animate-spin" /> Connecting...</>
+                ) : testoLiveActive ? (
+                  <><WifiOff className="w-3 h-3" /> Stop Testo Live</>
+                ) : testoLiveStatus === "unavailable" ? (
+                  <><WifiOff className="w-3 h-3" /> Testo App Not Found</>
+                ) : (
+                  <><Wifi className="w-3 h-3" /> Testo Live Gauges</>
+                )}
+              </Button>
             </div>
 
             <div className="flex justify-center gap-2">
               <AnalogGauge
-                value={latestReading?.lowPressure}
-                satTemp={lowSatTemp}
+                value={testoLive.lowPressure ?? latestReading?.lowPressure}
+                satTemp={testoLive.lowPressure != null && session ? getSatTemp(testoLive.lowPressure, session.refrigerantType) : lowSatTemp}
                 min={0} max={300} unit="PSIG" label="Low Side" color="blue" size={165}
               />
               <AnalogGauge
-                value={latestReading?.highPressure}
-                satTemp={highSatTemp}
+                value={testoLive.highPressure ?? latestReading?.highPressure}
+                satTemp={testoLive.highPressure != null && session ? getSatTemp(testoLive.highPressure, session.refrigerantType) : highSatTemp}
                 min={0} max={600} unit="PSIG" label="High Side" color="red" size={165}
               />
             </div>
