@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, insertShellyDeviceSchema } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -15,6 +15,7 @@ import {
 } from "@shared/hvac-calculations";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
+import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices } from "./shelly";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2205,6 +2206,114 @@ Example response:
       stream.on("end", () => { try { fs.unlinkSync(tarPath); } catch {} });
     } catch (e: any) {
       res.status(500).json({ error: "Failed to create download: " + e.message });
+    }
+  });
+
+  // ===== Shelly Device Management =====
+
+  app.get("/api/shelly/devices", async (_req, res) => {
+    try {
+      const devices = await db.select().from(shellyDevices);
+      res.json(devices);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/devices/:id", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json(device);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices", async (req, res) => {
+    try {
+      const parsed = insertShellyDeviceSchema.parse(req.body);
+      const [device] = await db.insert(shellyDevices).values(parsed).returning();
+      res.status(201).json(device);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/shelly/devices/:id", async (req, res) => {
+    try {
+      const { name, deviceIp, authUser, authPass, sensorMapping, customerId, sessionId, isActive } = req.body;
+      const updates: Record<string, any> = {};
+      if (name !== undefined) updates.name = name;
+      if (deviceIp !== undefined) updates.deviceIp = deviceIp;
+      if (authUser !== undefined) updates.authUser = authUser;
+      if (authPass !== undefined) updates.authPass = authPass;
+      if (sensorMapping !== undefined) updates.sensorMapping = sensorMapping;
+      if (customerId !== undefined) updates.customerId = customerId;
+      if (sessionId !== undefined) updates.sessionId = sessionId;
+      if (isActive !== undefined) updates.isActive = isActive;
+
+      const [device] = await db.update(shellyDevices)
+        .set(updates)
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json(device);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/shelly/devices/:id", async (req, res) => {
+    try {
+      const [device] = await db.delete(shellyDevices)
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json({ message: "Device deleted" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/poll", async (req, res) => {
+    try {
+      const result = await pollAndUpdateDevice(req.params.id);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/poll-all", async (_req, res) => {
+    try {
+      const results = await pollAllActiveDevices();
+      const output: Record<string, any> = {};
+      results.forEach((val, key) => { output[key] = val; });
+      res.json(output);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/test-connection", async (req, res) => {
+    try {
+      const { deviceIp, authUser, authPass } = req.body;
+      if (!deviceIp) return res.status(400).json({ message: "deviceIp is required" });
+      const result = await pollShellyDevice(deviceIp, authUser, authPass);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/devices/customer/:customerId", async (req, res) => {
+    try {
+      const devices = await db.select().from(shellyDevices)
+        .where(eq(shellyDevices.customerId, req.params.customerId));
+      res.json(devices);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
     }
   });
 

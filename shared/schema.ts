@@ -271,3 +271,53 @@ export const SEER_RATINGS = [
 
 export const DIAGNOSTIC_STATUSES = ["pass", "warning", "fail", "info"] as const;
 export const SESSION_STATUSES = ["active", "completed", "archived"] as const;
+
+export const shellyDevices = pgTable("shelly_devices", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").references(() => customers.id),
+  sessionId: varchar("session_id"),
+  name: text("name").notNull(),
+  deviceIp: text("device_ip").notNull(),
+  deviceType: text("device_type").notNull().default("plus_1pm"),
+  authUser: text("auth_user"),
+  authPass: text("auth_pass"),
+  sensorMapping: jsonb("sensor_mapping").$type<{
+    switch0?: string;
+    temperature100?: string;
+    temperature101?: string;
+    temperature102?: string;
+    temperature103?: string;
+    temperature104?: string;
+    humidity100?: string;
+  }>(),
+  lastStatus: jsonb("last_status").$type<{
+    online: boolean;
+    apower?: number;
+    voltage?: number;
+    current?: number;
+    energyTotal?: number;
+    powerFactor?: number;
+    frequency?: number;
+    deviceTempC?: number;
+    sensors?: Array<{
+      id: number;
+      type: string;
+      label: string;
+      tC: number | null;
+      tF: number | null;
+      rh: number | null;
+    }>;
+    lastPollAt?: string;
+  }>(),
+  isActive: text("is_active").notNull().default("true"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertShellyDeviceSchema = createInsertSchema(shellyDevices).omit({
+  id: true,
+  lastStatus: true,
+  createdAt: true,
+});
+
+export type InsertShellyDevice = z.infer<typeof insertShellyDeviceSchema>;
+export type ShellyDevice = typeof shellyDevices.$inferSelect;
