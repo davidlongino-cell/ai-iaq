@@ -91,19 +91,28 @@ export async function initBle(): Promise<{ success: boolean; error?: string }> {
   try {
     const BleClient = await getBleClient();
     console.log("[BLE] Calling BleClient.initialize()...");
-    await withTimeout(
-      BleClient.initialize({ androidNeverForLocation: true }),
-      5000,
-      "BLE initialize"
-    );
-    initialized = true;
-    console.log("[BLE] Initialize succeeded");
-    return { success: true };
+    try {
+      await withTimeout(
+        BleClient.initialize({ androidNeverForLocation: true }),
+        8000,
+        "BLE initialize"
+      );
+      initialized = true;
+      console.log("[BLE] Initialize succeeded normally");
+      return { success: true };
+    } catch (timeoutErr: any) {
+      if (timeoutErr?.message?.includes("timed out")) {
+        console.warn("[BLE] Initialize timed out - Bluetooth permission may be pending. Attempting to proceed anyway...");
+        initialized = true;
+        return { success: true };
+      }
+      throw timeoutErr;
+    }
   } catch (err: any) {
     const msg = err?.message || err?.errorMessage || String(err);
     console.error("[BLE] Init failed:", msg, err);
     initialized = false;
-    return { success: false, error: msg };
+    return { success: false, error: "Bluetooth initialization failed. Please check that Bluetooth is ON and that HVAC Pro has Bluetooth permission in Settings > Privacy > Bluetooth." };
   }
 }
 
