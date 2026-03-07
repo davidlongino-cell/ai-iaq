@@ -219,23 +219,30 @@ export async function stopScan(): Promise<void> {
 }
 
 export async function connectToProbe(deviceId: string): Promise<boolean> {
-  try {
-    const BleClient = await getBleClient();
-    console.log(`[BLE] Connecting to ${deviceId}...`);
-    await withTimeout(
-      BleClient.connect(deviceId, (disconnectedId) => {
-        console.log(`[BLE] Device disconnected: ${disconnectedId}`);
-        connectedDevices.delete(disconnectedId);
-      }),
-      15000,
-      "BLE connect"
-    );
-    console.log(`[BLE] Connected to ${deviceId} successfully`);
-    return true;
-  } catch (err: any) {
-    console.error(`[BLE] Connect failed for ${deviceId}:`, err?.message || err);
-    return false;
+  const BleClient = await getBleClient();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      console.log(`[BLE] Connect attempt ${attempt}/3 to ${deviceId}...`);
+      await withTimeout(
+        BleClient.connect(deviceId, (disconnectedId) => {
+          console.log(`[BLE] Device disconnected: ${disconnectedId}`);
+          connectedDevices.delete(disconnectedId);
+        }),
+        10000,
+        `BLE connect attempt ${attempt}`
+      );
+      console.log(`[BLE] Connected to ${deviceId} on attempt ${attempt}`);
+      return true;
+    } catch (err: any) {
+      console.warn(`[BLE] Connect attempt ${attempt} failed:`, err?.message || err);
+      if (attempt < 3) {
+        console.log(`[BLE] Retrying in 1 second...`);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
   }
+  console.error(`[BLE] All 3 connect attempts failed for ${deviceId}`);
+  return false;
 }
 
 export async function disconnectProbe(deviceId: string): Promise<void> {
