@@ -161,6 +161,7 @@ export default function LiveView() {
   const [videoExpanded, setVideoExpanded] = useState(false);
   const [videoState, setVideoState] = useState<"waiting" | "connecting" | "connected" | "failed">("waiting");
   const [audioMuted, setAudioMuted] = useState(true);
+  const [needsPlayTap, setNeedsPlayTap] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const broadcasterIdRef = useRef<string | null>(null);
@@ -210,11 +211,32 @@ export default function LiveView() {
           if (videoRef.current && event.streams[0]) {
             const stream = event.streams[0];
             videoRef.current.srcObject = stream;
-            videoRef.current.play().catch(() => {});
-            
+            videoRef.current.muted = true;
+            videoRef.current.setAttribute("playsinline", "true");
+            videoRef.current.setAttribute("autoplay", "true");
+
+            const tryPlay = () => {
+              if (!videoRef.current) return;
+              const playPromise = videoRef.current.play();
+              if (playPromise) {
+                playPromise.then(() => {
+                  setNeedsPlayTap(false);
+                }).catch(() => {
+                  setNeedsPlayTap(true);
+                });
+              }
+            };
+
+            tryPlay();
+            setTimeout(tryPlay, 500);
+            setTimeout(tryPlay, 1500);
+
             const videoTrack = stream.getVideoTracks()[0];
             if (videoTrack) {
-              videoTrack.onunmute = () => setVideoState("connected");
+              videoTrack.onunmute = () => {
+                setVideoState("connected");
+                tryPlay();
+              };
               if (!videoTrack.muted) setVideoState("connected");
             } else {
               setVideoState("connected");
@@ -391,9 +413,27 @@ export default function LiveView() {
               playsInline
               muted={audioMuted}
               className="w-full h-full object-contain"
-              onPlaying={() => setVideoState("connected")}
+              onPlaying={() => { setVideoState("connected"); setNeedsPlayTap(false); }}
             />
-            {videoState !== "connected" && (
+            {needsPlayTap && (
+              <button
+                className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 z-10"
+                onClick={() => {
+                  if (videoRef.current) {
+                    videoRef.current.play().then(() => {
+                      setNeedsPlayTap(false);
+                      setVideoState("connected");
+                    }).catch(() => {});
+                  }
+                }}
+                data-testid="button-tap-to-play"
+              >
+                <Video className="w-10 h-10 text-white mb-2" />
+                <p className="text-white text-sm font-medium">Tap to Start Video</p>
+                <p className="text-white/60 text-xs mt-1">Your browser requires a tap to play video</p>
+              </button>
+            )}
+            {videoState !== "connected" && !needsPlayTap && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <p className="text-white/70 text-xs">
                   {videoState === "waiting" ? "Waiting for camera feed..." :
