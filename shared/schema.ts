@@ -97,6 +97,7 @@ export type TestSession = typeof testSessions.$inferSelect;
 export const readings = pgTable("readings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   sessionId: varchar("session_id").notNull(),
+  readingType: text("reading_type").notNull().default("full"),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
   lowPressure: real("low_pressure"),
   highPressure: real("high_pressure"),

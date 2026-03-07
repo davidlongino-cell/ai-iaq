@@ -36,7 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import type { TestSession, Reading, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio } from "@/lib/hvac-diagnostics";
+import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   scanForDevices,
@@ -78,6 +78,7 @@ export default function Readings() {
   const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
+  const [readingMode, setReadingMode] = useState<"full" | "quick_check">("full");
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [bleScanning, setBleScanning] = useState(false);
   const [bleDevices, setBleDevices] = useState<TestoProbe[]>([]);
@@ -347,6 +348,7 @@ export default function Readings() {
       }
       if (!editReadingId) {
         cleaned.sessionId = data.sessionId;
+        cleaned.readingType = readingMode;
         const res = await apiRequest("POST", "/api/readings", cleaned);
         return res.json();
       } else {
@@ -1079,16 +1081,42 @@ export default function Readings() {
       <div className="p-6 max-w-4xl mx-auto space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-readings-title">
-            Live Readings
+            {readingMode === "quick_check" ? "Quick Check" : "Live Readings"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Enter measurement data manually or import from Testo Smart
+            {readingMode === "quick_check"
+              ? "Non-invasive diagnostics — no gauge hookup required"
+              : "Enter measurement data manually or import from Testo Smart"}
           </p>
+        </div>
+
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant={readingMode === "full" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setReadingMode("full")}
+            data-testid="button-mode-full"
+          >
+            <Gauge className="w-3.5 h-3.5 mr-1.5" />
+            Full Diagnostic
+          </Button>
+          <Button
+            type="button"
+            variant={readingMode === "quick_check" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setReadingMode("quick_check")}
+            data-testid="button-mode-quick-check"
+          >
+            <Thermometer className="w-3.5 h-3.5 mr-1.5" />
+            Quick Check
+          </Button>
         </div>
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
 
+        {readingMode === "full" && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm flex items-center gap-2">
@@ -1604,6 +1632,74 @@ export default function Readings() {
             </Tabs>
           </CardContent>
         </Card>
+        )}
+
+        {readingMode === "quick_check" && (
+          <Card className="border-blue-200 dark:border-blue-800">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Thermometer className="w-4 h-4 text-blue-500" />
+                Quick Check — Non-Invasive Measurements
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Alert className="border-blue-200 bg-blue-50 dark:bg-blue-950/20">
+                <Info className="h-4 w-4 text-blue-500" />
+                <AlertDescription className="text-xs text-blue-700 dark:text-blue-300">
+                  No gauge hookup needed. Use clamp-on pipe temps and indoor/outdoor air measurements to evaluate system performance. Enthalpy, wet bulb, dew point, and temperature split are calculated automatically.
+                </AlertDescription>
+              </Alert>
+              <p className="text-xs font-semibold text-muted-foreground">Indoor Air (at return & supply registers)</p>
+              <div className="grid grid-cols-2 gap-3">
+                {numField("returnTemp", "Return Air Temp (°F)", "77", "°F")}
+                {numField("returnRh", "Return Air %RH", "50", "%")}
+                {numField("supplyTemp", "Supply Air Temp (°F)", "57", "°F")}
+                {numField("supplyRh", "Supply Air %RH", "90", "%")}
+              </div>
+              <Separator />
+              <p className="text-xs font-semibold text-muted-foreground">Line Temps (clamp-on, no gauges)</p>
+              <div className="grid grid-cols-2 gap-3">
+                {numField("suctionLineTemp", "Suction Line (°F)", "52", "°F")}
+                {numField("liquidLineTemp", "Liquid Line (°F)", "95", "°F")}
+              </div>
+              <Separator />
+              <p className="text-xs font-semibold text-muted-foreground">Outdoor / Environment</p>
+              <div className="grid grid-cols-2 gap-3">
+                {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
+                {numField("totalExternalStaticPressure", "Static Press. (inH₂O)", "", "inH₂O")}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={fetchingWeather}
+                onClick={async () => {
+                  setFetchingWeather(true);
+                  try {
+                    const w = await getLocationWeather();
+                    form.setValue("outdoorAirTemp", w.weatherTemp);
+                    form.setValue("atmosphericPressure", w.atmosphericPressure);
+                    form.setValue("elevation", w.elevation);
+                    form.setValue("weatherTemp", w.weatherTemp);
+                    form.setValue("weatherHumidity", w.weatherHumidity);
+                    form.setValue("dewPoint", w.dewPoint);
+                    toast({ title: "Weather Updated", description: `Outdoor: ${w.weatherTemp}°F, ${w.weatherHumidity}% RH` });
+                  } catch (err: any) {
+                    toast({ title: "Weather Failed", description: err.message || "Could not get location/weather", variant: "destructive" });
+                  } finally {
+                    setFetchingWeather(false);
+                  }
+                }}
+                data-testid="button-quick-check-weather"
+              >
+                {fetchingWeather ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <MapPin className="w-3 h-3 mr-1" />}
+                {fetchingWeather ? "Getting Weather..." : "Auto-Fill Outdoor Temp from Weather"}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
             <Card>
               <CardContent className="p-4">
                 <FormField
@@ -1637,6 +1733,7 @@ export default function Readings() {
               </CardContent>
             </Card>
 
+            {readingMode === "full" && (
             <Accordion type="multiple" defaultValue={["outdoor", "indoor"]} className="space-y-3">
               <AccordionItem value="outdoor" className="border rounded-md bg-card px-4">
                 <AccordionTrigger className="py-3 hover:no-underline">
@@ -1751,11 +1848,12 @@ export default function Readings() {
                 </AccordionContent>
               </AccordionItem>
             </Accordion>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="submit" disabled={saveMutation.isPending} data-testid="button-save-reading">
                 <Save className="w-4 h-4 mr-2" />
-                {saveMutation.isPending ? "Saving..." : "Save Reading & Run Diagnostics"}
+                {saveMutation.isPending ? "Saving..." : readingMode === "quick_check" ? "Save Quick Check" : "Save Reading & Run Diagnostics"}
               </Button>
             </div>
           </form>

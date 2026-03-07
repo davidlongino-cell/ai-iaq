@@ -17,6 +17,65 @@ import { eq } from "drizzle-orm";
 import { db } from "./db";
 
 
+function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
+  const checks: any[] = [];
+
+  if (reading.returnTemp != null && reading.supplyTemp != null) {
+    const dt = Math.round((reading.returnTemp - reading.supplyTemp) * 10) / 10;
+    let status = "pass", message = "Temperature split is within normal range", severity = "info";
+    if (dt < 10) { status = "fail"; severity = "critical"; message = "Temperature split dangerously low."; }
+    else if (dt < 14) { status = "warning"; severity = "warning"; message = "Temperature split below normal."; }
+    else if (dt > 25) { status = "fail"; severity = "critical"; message = "Temperature split very high."; }
+    else if (dt > 22) { status = "warning"; severity = "warning"; message = "Temperature split slightly high."; }
+    checks.push({ category: "Air Performance", parameter: "Temperature Split", value: dt, unit: "°F", status, targetMin: 14, targetMax: 22, message, severity });
+  }
+
+  if (reading.returnRh != null) {
+    let status = "pass", message = "Indoor humidity within comfortable range", severity = "info";
+    if (reading.returnRh > 65) { status = "fail"; severity = "critical"; message = "Indoor humidity very high."; }
+    else if (reading.returnRh > 55) { status = "warning"; severity = "warning"; message = "Indoor humidity slightly elevated."; }
+    else if (reading.returnRh < 30) { status = "warning"; severity = "warning"; message = "Indoor humidity low."; }
+    checks.push({ category: "Air Quality", parameter: "Indoor Humidity", value: reading.returnRh, unit: "%RH", status, targetMin: 35, targetMax: 55, message, severity });
+  }
+
+  if (reading.suctionLineTemp != null && reading.returnTemp != null) {
+    const suctionDelta = Math.round((reading.returnTemp - reading.suctionLineTemp) * 10) / 10;
+    let status = "pass", message = "Suction line temp consistent with normal operation", severity = "info";
+    if (reading.suctionLineTemp > reading.returnTemp) {
+      status = "fail"; severity = "critical"; message = "Suction line warmer than return air — system may not be running.";
+    } else if (suctionDelta < 15) {
+      status = "warning"; severity = "warning"; message = "Suction line close to return air — possible low charge.";
+    } else if (suctionDelta > 45) {
+      status = "warning"; severity = "warning"; message = "Suction line very cold — possible overcharge, check for ice.";
+    }
+    checks.push({ category: "Line Temps", parameter: "Suction Line vs Return Air", value: reading.suctionLineTemp, unit: "°F", status, targetMin: reading.returnTemp - 40, targetMax: reading.returnTemp - 15, message, severity });
+  }
+
+  if (reading.liquidLineTemp != null && reading.outdoorAirTemp != null) {
+    const liquidDelta = Math.round((reading.liquidLineTemp - reading.outdoorAirTemp) * 10) / 10;
+    let status = "pass", message = "Liquid line temp consistent with normal condenser operation", severity = "info";
+    if (liquidDelta > 30) { status = "fail"; severity = "critical"; message = "Liquid line much hotter than outdoor — possible dirty condenser or overcharge."; }
+    else if (liquidDelta > 20) { status = "warning"; severity = "warning"; message = "Liquid line elevated — condenser may need cleaning."; }
+    else if (liquidDelta < 5) { status = "warning"; severity = "warning"; message = "Liquid line very close to outdoor temp — possible undercharge."; }
+    else if (reading.liquidLineTemp < reading.outdoorAirTemp) { status = "fail"; severity = "critical"; message = "Liquid line cooler than outdoor — abnormal."; }
+    checks.push({ category: "Line Temps", parameter: "Liquid Line vs Outdoor Temp", value: reading.liquidLineTemp, unit: "°F", status, targetMin: reading.outdoorAirTemp + 5, targetMax: reading.outdoorAirTemp + 20, message, severity });
+  }
+
+  if (reading.totalExternalStaticPressure != null) {
+    const sp = reading.totalExternalStaticPressure;
+    let status = "pass", message = "Static pressure is within normal range", severity = "info";
+    if (sp > 0.8) { status = "fail"; severity = "critical"; message = "Static pressure too high."; }
+    else if (sp > 0.5) { status = "warning"; severity = "warning"; message = "Static pressure elevated."; }
+    checks.push({ category: "Air Distribution", parameter: "Total External Static Pressure", value: sp, unit: "inH2O", status, targetMin: 0.2, targetMax: 0.5, message, severity });
+  }
+
+  if (reading.outdoorAirTemp != null) {
+    checks.push({ category: "Environment", parameter: "Outdoor Air Temp", value: reading.outdoorAirTemp, unit: "°F", status: "info", targetMin: null, targetMax: null, message: `Outdoor temperature: ${reading.outdoorAirTemp}°F`, severity: "info" });
+  }
+
+  return checks;
+}
+
 function runServerDiagnostics(reading: any, refrigerant: string, systemType: string, session: any) {
   const checks: any[] = [];
   const isTXV = session.meteringDevice === "TXV" || session.meteringDevice === "EEV";
@@ -509,7 +568,10 @@ Example response:
     const reading = await storage.createReading(parsed.data);
 
     await storage.deleteDiagnosticsBySession(session.id);
-    const checks = runServerDiagnostics(reading, session.refrigerantType, session.systemType, session);
+    const isQuickCheck = body.readingType === "quick_check";
+    const checks = isQuickCheck
+      ? runQuickCheckServerDiagnostics(reading, session.systemType, session)
+      : runServerDiagnostics(reading, session.refrigerantType, session.systemType, session);
     for (const check of checks) {
       await storage.createDiagnosticResult({
         sessionId: session.id,
@@ -564,7 +626,10 @@ Example response:
     if (!updated) return res.status(500).json({ message: "Failed to update reading" });
 
     await storage.deleteDiagnosticsBySession(session.id);
-    const checks = runServerDiagnostics(updated, session.refrigerantType, session.systemType, session);
+    const isQuickCheck = (updated.readingType || existing.readingType) === "quick_check";
+    const checks = isQuickCheck
+      ? runQuickCheckServerDiagnostics(updated, session.systemType, session)
+      : runServerDiagnostics(updated, session.refrigerantType, session.systemType, session);
     for (const check of checks) {
       await storage.createDiagnosticResult({
         sessionId: session.id,
@@ -961,8 +1026,10 @@ Example response:
 
     const report = await storage.createReport({
       sessionId: session.id,
-      title: `A/C System Test - ${session.name}`,
-      summary: `${session.systemType} system using ${session.refrigerantType}. ${diagnostics.length} diagnostic checks performed.`,
+      title: latestReading.readingType === "quick_check" ? `Quick Check - ${session.name}` : `A/C System Test - ${session.name}`,
+      summary: latestReading.readingType === "quick_check"
+        ? `Quick Check (non-invasive) for ${session.systemType} system. ${diagnostics.length} checks performed.`
+        : `${session.systemType} system using ${session.refrigerantType}. ${diagnostics.length} diagnostic checks performed.`,
       overallStatus,
       diagnosticData: diagnostics.map(d => ({
         category: d.category, parameter: d.parameter, value: d.value,

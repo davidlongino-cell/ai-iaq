@@ -750,6 +750,471 @@ export function generateStructuredRecommendations(checks: DiagnosticCheck[]): Hv
   return recs;
 }
 
+export function runQuickCheckDiagnostics(
+  reading: Partial<Reading>,
+  systemType: string,
+  nominalTonnage: number | null,
+): DiagnosticCheck[] {
+  const checks: DiagnosticCheck[] = [];
+
+  if (reading.returnTemp != null && reading.supplyTemp != null) {
+    const dt = Math.round((reading.returnTemp - reading.supplyTemp) * 10) / 10;
+    let targetSplit: number | null = null;
+    if (reading.outdoorAirTemp != null) {
+      targetSplit = calculateTempSplitTarget(reading.returnTemp, reading.returnRh ?? null, reading.outdoorAirTemp);
+    }
+    const targetMin = 14;
+    const targetMax = 22;
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Temperature split is within normal range";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (dt < 10) {
+      status = "fail"; severity = "critical";
+      message = "Temperature split dangerously low — system may not be cooling effectively.";
+    } else if (dt < targetMin) {
+      status = "warning"; severity = "warning";
+      message = "Temperature split below normal — reduced cooling capacity.";
+    } else if (dt > 25) {
+      status = "fail"; severity = "critical";
+      message = "Temperature split very high — likely severe airflow restriction.";
+    } else if (dt > targetMax) {
+      status = "warning"; severity = "warning";
+      message = "Temperature split slightly high — possible airflow restriction.";
+    }
+    checks.push({
+      category: "Air Performance", parameter: "Temperature Split",
+      value: dt, unit: "°F", status, targetMin, targetMax,
+      message: targetSplit != null ? `${message} Target: ${targetSplit}°F` : message, severity
+    });
+  }
+
+  const returnEnthalpy = (reading.returnTemp != null && reading.returnRh != null)
+    ? calcEnthalpy(reading.returnTemp, reading.returnRh) : null;
+  const supplyEnthalpy = (reading.supplyTemp != null && reading.supplyRh != null)
+    ? calcEnthalpy(reading.supplyTemp, reading.supplyRh) : null;
+
+  if (returnEnthalpy != null) {
+    checks.push({
+      category: "Psychrometrics", parameter: "Return Air Enthalpy",
+      value: Math.round(returnEnthalpy * 10) / 10, unit: "BTU/lb",
+      status: "info", targetMin: null, targetMax: null,
+      message: `Return air total heat content: ${returnEnthalpy.toFixed(1)} BTU/lb`, severity: "info"
+    });
+  }
+  if (supplyEnthalpy != null) {
+    checks.push({
+      category: "Psychrometrics", parameter: "Supply Air Enthalpy",
+      value: Math.round(supplyEnthalpy * 10) / 10, unit: "BTU/lb",
+      status: "info", targetMin: null, targetMax: null,
+      message: `Supply air total heat content: ${supplyEnthalpy.toFixed(1)} BTU/lb`, severity: "info"
+    });
+  }
+
+  if (returnEnthalpy != null && supplyEnthalpy != null) {
+    const enthalpyDelta = Math.round((returnEnthalpy - supplyEnthalpy) * 10) / 10;
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Enthalpy difference is within normal range — good total cooling";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (enthalpyDelta < 5) {
+      status = "fail"; severity = "critical";
+      message = "Very low enthalpy difference — system not removing significant heat or moisture.";
+    } else if (enthalpyDelta < 8) {
+      status = "warning"; severity = "warning";
+      message = "Low enthalpy difference — reduced total cooling capacity.";
+    } else if (enthalpyDelta > 20) {
+      status = "warning"; severity = "warning";
+      message = "High enthalpy difference — possible low airflow concentrating cooling.";
+    }
+    checks.push({
+      category: "Air Performance", parameter: "Enthalpy Difference (ΔH)",
+      value: enthalpyDelta, unit: "BTU/lb", status, targetMin: 8, targetMax: 18, message, severity
+    });
+  }
+
+  if (reading.returnRh != null) {
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Indoor humidity is within comfortable range";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (reading.returnRh > 65) {
+      status = "fail"; severity = "critical";
+      message = "Indoor humidity very high — system not dehumidifying adequately.";
+    } else if (reading.returnRh > 55) {
+      status = "warning"; severity = "warning";
+      message = "Indoor humidity slightly elevated — monitor comfort levels.";
+    } else if (reading.returnRh < 30) {
+      status = "warning"; severity = "warning";
+      message = "Indoor humidity low — may cause discomfort and static.";
+    }
+    checks.push({
+      category: "Air Quality", parameter: "Indoor Humidity",
+      value: reading.returnRh, unit: "%RH", status, targetMin: 35, targetMax: 55, message, severity
+    });
+  }
+
+  if (reading.returnTemp != null && reading.returnRh != null) {
+    const dewPt = calcDewPoint(reading.returnTemp, reading.returnRh);
+    if (dewPt != null) {
+      let status: DiagnosticCheck["status"] = "pass";
+      let message = "Indoor dew point is comfortable";
+      let severity: DiagnosticCheck["severity"] = "info";
+      if (dewPt > 65) {
+        status = "fail"; severity = "critical";
+        message = "Dew point very high — muggy conditions, mold risk.";
+      } else if (dewPt > 60) {
+        status = "warning"; severity = "warning";
+        message = "Dew point elevated — space may feel humid.";
+      }
+      checks.push({
+        category: "Air Quality", parameter: "Indoor Dew Point",
+        value: Math.round(dewPt * 10) / 10, unit: "°F", status, targetMin: 40, targetMax: 60, message, severity
+      });
+    }
+    const wetBulb = calcWetBulb(reading.returnTemp, reading.returnRh);
+    if (wetBulb != null) {
+      checks.push({
+        category: "Psychrometrics", parameter: "Return Wet Bulb",
+        value: Math.round(wetBulb * 10) / 10, unit: "°F", status: "info",
+        targetMin: null, targetMax: null,
+        message: `Return air wet bulb: ${wetBulb.toFixed(1)}°F`, severity: "info"
+      });
+    }
+  }
+
+  if (reading.suctionLineTemp != null && reading.returnTemp != null) {
+    const suctionDelta = Math.round((reading.returnTemp - reading.suctionLineTemp) * 10) / 10;
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Suction line temperature is consistent with normal operation";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (reading.suctionLineTemp > reading.returnTemp) {
+      status = "fail"; severity = "critical";
+      message = "Suction line warmer than return air — system may not be running or compressor issue.";
+    } else if (suctionDelta < 15) {
+      status = "warning"; severity = "warning";
+      message = "Suction line temp close to return air — possible low charge or compressor issue.";
+    } else if (suctionDelta > 45) {
+      status = "warning"; severity = "warning";
+      message = "Suction line very cold — possible overcharge or metering issue, check for ice on suction line.";
+    }
+    checks.push({
+      category: "Line Temps", parameter: "Suction Line vs Return Air",
+      value: reading.suctionLineTemp, unit: "°F", status,
+      targetMin: reading.returnTemp - 40, targetMax: reading.returnTemp - 15, message, severity
+    });
+  }
+
+  if (reading.liquidLineTemp != null && reading.outdoorAirTemp != null) {
+    const liquidDelta = Math.round((reading.liquidLineTemp - reading.outdoorAirTemp) * 10) / 10;
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Liquid line temperature is consistent with normal condenser operation";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (liquidDelta > 30) {
+      status = "fail"; severity = "critical";
+      message = "Liquid line much hotter than outdoor air — possible dirty condenser, failed fan, or overcharge.";
+    } else if (liquidDelta > 20) {
+      status = "warning"; severity = "warning";
+      message = "Liquid line elevated above outdoor temp — condenser may need cleaning.";
+    } else if (liquidDelta < 5) {
+      status = "warning"; severity = "warning";
+      message = "Liquid line very close to outdoor temp — possible undercharge.";
+    } else if (reading.liquidLineTemp < reading.outdoorAirTemp) {
+      status = "fail"; severity = "critical";
+      message = "Liquid line cooler than outdoor air — abnormal, check system operation.";
+    }
+    checks.push({
+      category: "Line Temps", parameter: "Liquid Line vs Outdoor Temp",
+      value: reading.liquidLineTemp, unit: "°F", status,
+      targetMin: reading.outdoorAirTemp + 5, targetMax: reading.outdoorAirTemp + 20,
+      message: `${message} (Liquid: ${reading.liquidLineTemp}°F, Outdoor: ${reading.outdoorAirTemp}°F, Δ${liquidDelta}°F)`,
+      severity
+    });
+  }
+
+  if (reading.outdoorAirTemp != null) {
+    checks.push({
+      category: "Environment", parameter: "Outdoor Air Temp",
+      value: reading.outdoorAirTemp, unit: "°F", status: "info",
+      targetMin: null, targetMax: null,
+      message: `Outdoor temperature: ${reading.outdoorAirTemp}°F`, severity: "info"
+    });
+  }
+
+  if (reading.supplyTemp != null && reading.supplyRh != null) {
+    const supplyDewPt = calcDewPoint(reading.supplyTemp, reading.supplyRh);
+    if (supplyDewPt != null) {
+      const evapApproach = reading.supplyTemp - supplyDewPt;
+      if (evapApproach < 2 && reading.supplyRh > 95) {
+        checks.push({
+          category: "Air Quality", parameter: "Supply Saturation Warning",
+          value: reading.supplyRh, unit: "%RH", status: "warning",
+          targetMin: null, targetMax: 95,
+          message: "Supply air near saturation — risk of condensation on ductwork or water dripping from registers.",
+          severity: "warning"
+        });
+      }
+    }
+  }
+
+  if (reading.totalExternalStaticPressure != null) {
+    const sp = reading.totalExternalStaticPressure;
+    let status: DiagnosticCheck["status"] = "pass";
+    let message = "Static pressure is within normal range";
+    let severity: DiagnosticCheck["severity"] = "info";
+    if (sp > 0.8) {
+      status = "fail"; severity = "critical";
+      message = "Static pressure too high — check for restrictions, dirty filter, or undersized ductwork.";
+    } else if (sp > 0.5) {
+      status = "warning"; severity = "warning";
+      message = "Static pressure elevated.";
+    } else if (sp < 0.1) {
+      status = "warning"; severity = "warning";
+      message = "Static pressure very low — possible duct leak.";
+    }
+    checks.push({
+      category: "Air Distribution", parameter: "Total External Static Pressure",
+      value: sp, unit: "inH2O", status, targetMin: 0.2, targetMax: 0.5, message, severity
+    });
+  }
+
+  return checks;
+}
+
+export function getQuickCheckPotentialCauses(check: DiagnosticCheck, allChecks: DiagnosticCheck[]): PotentialCause[] {
+  if (check.status === "pass" || check.status === "info") return [];
+  const causes: PotentialCause[] = [];
+  const get = (param: string) => allChecks.find(c => c.parameter === param);
+  const tempSplit = get("Temperature Split");
+  const suctionVsReturn = get("Suction Line vs Return Air");
+  const liquidVsOutdoor = get("Liquid Line vs Outdoor Temp");
+  const humidity = get("Indoor Humidity");
+  const enthalpyDiff = get("Enthalpy Difference (ΔH)");
+
+  switch (check.parameter) {
+    case "Temperature Split":
+      if (check.value !== null && check.value < 14) {
+        if (suctionVsReturn && suctionVsReturn.status !== "pass" && suctionVsReturn.status !== "info") {
+          causes.push({ cause: "Low refrigerant charge", action: "Schedule full diagnostic with gauge hookup to verify superheat and subcooling." });
+        }
+        causes.push(
+          { cause: "Blower speed too high for cooling mode", action: "Verify blower is on correct speed tap. High airflow reduces temperature split." },
+          { cause: "Dirty condenser reducing system capacity", action: "Inspect and clean condenser coil. Remove debris within 2 feet of unit." },
+          { cause: "Compressor not running at full capacity", action: "Listen for compressor operation. Check if compressor is short-cycling." },
+          { cause: "Duct leakage mixing unconditioned air", action: "Inspect ductwork for disconnected joints, especially in attic or crawlspace." },
+        );
+      } else if (check.value !== null && check.value > 22) {
+        causes.push(
+          { cause: "Dirty or clogged air filter", action: "Inspect and replace air filter. Check filter size and MERV rating." },
+          { cause: "Dirty or iced evaporator coil", action: "Inspect evaporator coil for dirt buildup or ice formation." },
+          { cause: "Low blower speed or failing blower motor", action: "Verify blower is running at correct speed. Check capacitor if PSC motor." },
+          { cause: "Restricted ductwork or closed registers", action: "Check all supply registers are open. Inspect flex duct for kinks or crushing." },
+        );
+      }
+      break;
+
+    case "Suction Line vs Return Air":
+      if (check.value !== null && check.value > (check.targetMax ?? 0)) {
+        causes.push(
+          { cause: "System not running or compressor off", action: "Verify thermostat is calling for cooling. Check contactor and power to condenser." },
+          { cause: "Low refrigerant charge", action: "Schedule full diagnostic with gauges to confirm charge level." },
+          { cause: "Compressor mechanical failure", action: "Listen for compressor operation. Check amperage draw." },
+        );
+      } else if (check.value !== null && suctionVsReturn && check.status === "warning") {
+        const suctionTemp = check.value;
+        const returnTemp = get("Temperature Split")?.targetMin != null ? suctionTemp + 40 : 75;
+        if (suctionTemp < returnTemp - 40) {
+          causes.push(
+            { cause: "Possible refrigerant overcharge", action: "Schedule full diagnostic — very cold suction line may indicate flooding." },
+            { cause: "Metering device stuck open", action: "Check for ice on suction line — indicates liquid refrigerant in suction." },
+          );
+        } else {
+          causes.push(
+            { cause: "Suction line close to return — reduced cooling", action: "Schedule full diagnostic with gauge hookup to check superheat." },
+          );
+        }
+      }
+      break;
+
+    case "Liquid Line vs Outdoor Temp":
+      if (check.value !== null && liquidVsOutdoor) {
+        const liquidTemp = check.value;
+        const outdoorTemp = check.targetMin != null ? check.targetMin - 5 : 85;
+        if (liquidTemp > outdoorTemp + 20) {
+          causes.push(
+            { cause: "Dirty condenser coil restricting heat rejection", action: "Wash condenser coil with approved cleaner. Clear vegetation and debris." },
+            { cause: "Condenser fan motor failing or running slow", action: "Verify fan is running and at correct speed. Check capacitor." },
+            { cause: "System overcharged with refrigerant", action: "Schedule full diagnostic with gauges to verify subcooling." },
+            { cause: "Non-condensable gas (air) in the system", action: "Schedule recovery, evacuation, and recharge if suspected." },
+          );
+        } else if (liquidTemp < outdoorTemp + 5) {
+          causes.push(
+            { cause: "Low refrigerant charge (undercharged)", action: "Schedule full diagnostic with gauges to confirm." },
+            { cause: "Compressor not compressing efficiently", action: "Check compressor amperage and listen for unusual sounds." },
+          );
+        }
+      }
+      break;
+
+    case "Indoor Humidity":
+      if (check.value !== null && check.value > 55) {
+        causes.push(
+          { cause: "Oversized equipment (short cycling)", action: "System may be too large for the space — not running long enough to dehumidify." },
+          { cause: "Blower speed too high reducing dehumidification", action: "Reduce blower speed to 350 CFM/ton for better moisture removal." },
+          { cause: "Evaporator coil not getting cold enough", action: "Check for low charge or airflow issues affecting coil temperature." },
+          { cause: "Excessive outdoor air infiltration", action: "Check building envelope — doors, windows, ductwork in unconditioned spaces." },
+        );
+      }
+      break;
+
+    case "Indoor Dew Point":
+      if (check.value !== null && check.value > 60) {
+        causes.push(
+          { cause: "System not removing enough moisture", action: "Check that system runs long enough cycles. Verify correct blower speed for dehumidification." },
+          { cause: "Building envelope issues", action: "Check for air leaks, open windows, or unsealed penetrations bringing in humid outdoor air." },
+        );
+      }
+      break;
+
+    case "Enthalpy Difference (ΔH)":
+      if (check.value !== null && check.value < 8) {
+        if (tempSplit && tempSplit.status !== "pass" && tempSplit.status !== "info" && (tempSplit.value ?? 20) < 14) {
+          causes.push({ cause: "Low temperature split is reducing sensible cooling", action: "Address temperature split issue first — see Temperature Split diagnostics." });
+        }
+        causes.push(
+          { cause: "Low refrigerant charge reducing coil capacity", action: "Schedule full diagnostic with gauge hookup." },
+          { cause: "Dirty evaporator coil reducing heat transfer", action: "Inspect and clean evaporator coil." },
+          { cause: "Compressor running at reduced capacity", action: "Check compressor amperage and capacitor." },
+        );
+      } else if (check.value !== null && check.value > 20) {
+        causes.push(
+          { cause: "Low airflow concentrating cooling across the coil", action: "Check air filter, blower speed, and ductwork." },
+        );
+      }
+      break;
+
+    case "Total External Static Pressure":
+      if (check.value !== null && check.value > 0.5) {
+        causes.push(
+          { cause: "Dirty or restrictive air filter", action: "Replace filter. Check MERV rating is appropriate." },
+          { cause: "Undersized ductwork", action: "Measure individual supply and return static to isolate restriction." },
+          { cause: "Closed dampers or blocked registers", action: "Check all supply registers and zone dampers are open." },
+        );
+      } else if (check.value !== null && check.value < 0.1) {
+        causes.push(
+          { cause: "Significant duct leakage", action: "Inspect for disconnected joints in unconditioned spaces." },
+        );
+      }
+      break;
+
+    case "Supply Saturation Warning":
+      causes.push(
+        { cause: "Evaporator coil running too cold", action: "Check for low airflow or overcharge causing excessively cold coil." },
+        { cause: "Ductwork in unconditioned space causing condensation", action: "Check duct insulation — supply ducts in hot attics can cause sweating." },
+      );
+      break;
+  }
+
+  return causes;
+}
+
+export function generateQuickCheckRecommendations(checks: DiagnosticCheck[]): HvacRecommendation[] {
+  const recs: HvacRecommendation[] = [];
+  const get = (param: string) => checks.find(c => c.parameter === param);
+
+  const dt = get("Temperature Split");
+  const suction = get("Suction Line vs Return Air");
+  const liquid = get("Liquid Line vs Outdoor Temp");
+  const humidity = get("Indoor Humidity");
+  const dewPt = get("Indoor Dew Point");
+  const deltaH = get("Enthalpy Difference (ΔH)");
+  const esp = get("Total External Static Pressure");
+
+  const dtLow = dt && (dt.status === "fail" || dt.status === "warning") && (dt.value ?? 20) < 14;
+  const dtHigh = dt && (dt.status === "fail" || dt.status === "warning") && (dt.value ?? 18) > 22;
+  const suctionBad = suction && (suction.status === "fail" || suction.status === "warning");
+  const liquidBad = liquid && (liquid.status === "fail" || liquid.status === "warning");
+  const humidityHigh = humidity && (humidity.status === "fail" || humidity.status === "warning") && (humidity.value ?? 50) > 55;
+  const espHigh = esp && (esp.status === "fail" || esp.status === "warning") && (esp.value ?? 0.3) > 0.5;
+
+  if (dtLow && suctionBad && suction?.value != null && suction.value > (suction.targetMax ?? 0)) {
+    recs.push({
+      priority: "critical", category: "System Performance",
+      title: "System Not Cooling — Possible Compressor or Charge Issue",
+      detail: `Low temperature split (${dt?.value}°F) combined with warm suction line suggests the system is not effectively cooling the air. The compressor may not be running, refrigerant charge may be critically low, or there could be a compressor mechanical failure. Recommend full diagnostic with gauges to check superheat, subcooling, and compressor amperage.`,
+      rootCause: "Refrigerant system not transferring adequate heat from indoor air."
+    });
+  } else if (dtLow && liquidBad && liquid?.value != null && (liquid.value - (liquid.targetMin ?? 85) + 5) < 5) {
+    recs.push({
+      priority: "high", category: "Refrigerant System",
+      title: "Low Cooling With Low Liquid Line — Probable Undercharge",
+      detail: `Temperature split of ${dt?.value}°F is below normal, and the liquid line temperature is unusually close to outdoor temperature, suggesting insufficient refrigerant charge. Schedule a full diagnostic with gauge hookup to confirm superheat and subcooling values. Perform a leak search if undercharge is confirmed.`,
+      rootCause: "Insufficient refrigerant reduces both evaporator capacity and condenser liquid backup."
+    });
+  } else if (dtLow) {
+    recs.push({
+      priority: "high", category: "Air Performance",
+      title: "Low Temperature Split",
+      detail: `Temperature split of ${dt?.value}°F is below the normal 14-22°F range. This indicates reduced cooling capacity. Possible causes include: low refrigerant charge, excessive airflow, dirty condenser, or compressor not at full capacity. A full diagnostic with pressure readings is recommended to identify the root cause.`,
+      rootCause: "The system is not removing enough heat from the air."
+    });
+  }
+
+  if (dtHigh) {
+    const context = espHigh ? ` The elevated static pressure (${esp?.value} inH₂O) confirms airflow restriction.` : "";
+    recs.push({
+      priority: "high", category: "Air Distribution",
+      title: "High Temperature Split — Airflow Restriction",
+      detail: `Temperature split of ${dt?.value}°F exceeds the normal range, indicating low airflow across the evaporator. Check: air filter condition, evaporator coil for dirt/ice, blower motor operation, closed registers, and ductwork for kinks or crushing.${context}`,
+      rootCause: "Restricted airflow causes air to stay in contact with the coil longer."
+    });
+  }
+
+  if (liquidBad && liquid?.value != null) {
+    const outdoorBase = liquid.targetMin != null ? liquid.targetMin - 5 : 85;
+    const liquidDelta = liquid.value - outdoorBase;
+    if (liquidDelta > 20) {
+      recs.push({
+        priority: "high", category: "Condenser",
+        title: "Elevated Liquid Line — Condenser Performance Issue",
+        detail: `Liquid line is ${liquid.value}°F, which is ${liquidDelta}°F above outdoor temperature. This suggests the condenser is not rejecting heat efficiently. Common causes: dirty condenser coil, failed or slow condenser fan, or system overcharge. Clean the condenser coil, verify fan operation, and clear any obstructions.`,
+        rootCause: "Poor heat rejection at the condenser increases liquid line temperature."
+      });
+    }
+  }
+
+  if (humidityHigh) {
+    recs.push({
+      priority: "medium", category: "Comfort",
+      title: "Elevated Indoor Humidity",
+      detail: `Indoor humidity of ${humidity?.value}%RH is above the ideal 35-55% comfort range. This may indicate: oversized equipment (short cycling), blower speed too high for dehumidification, or excessive air infiltration. For better moisture removal, consider reducing blower speed to 350 CFM/ton and ensuring the system runs longer cycles.`,
+      rootCause: "System not running long enough or moving too much air for effective dehumidification."
+    });
+  }
+
+  if (suctionBad && suction?.status === "fail" && !dtLow) {
+    recs.push({
+      priority: "high", category: "System Performance",
+      title: "Abnormal Suction Line Temperature",
+      detail: `Suction line temperature reading is abnormal relative to indoor conditions. This is a strong indicator that a full diagnostic with gauge hookup is needed to evaluate superheat and system charge. Do not adjust charge based on line temperature alone.`,
+      rootCause: "Suction line temperature outside expected range for operating conditions."
+    });
+  }
+
+  if (checks.every(c => c.status === "pass" || c.status === "info")) {
+    recs.push({
+      priority: "low", category: "System",
+      title: "Quick Check Passed — System Appears Normal",
+      detail: "All non-invasive measurements are within acceptable ranges. The system appears to be operating normally based on temperatures, humidity, and line temps. Document these readings as a baseline for future comparison. For a complete system evaluation, a full diagnostic with gauge hookup is recommended annually.",
+      rootCause: "No issues detected from non-invasive measurements."
+    });
+  }
+
+  recs.sort((a, b) => {
+    const order = { critical: 0, high: 1, medium: 2, low: 3 };
+    return order[a.priority] - order[b.priority];
+  });
+
+  return recs;
+}
+
 function barToPsig(bar: number): number {
   return Math.round((bar * 14.5038 - 14.696) * 100) / 100;
 }

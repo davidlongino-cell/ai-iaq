@@ -40,7 +40,7 @@ import {
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculateSuperheat, calculateSubcooling, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus, getPotentialCauses } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculateSuperheat, calculateSubcooling, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, runQuickCheckDiagnostics, generateStructuredRecommendations, generateQuickCheckRecommendations, getOverallStatus, getPotentialCauses, getQuickCheckPotentialCauses } from "@/lib/hvac-diagnostics";
 import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
 import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
@@ -1201,16 +1201,19 @@ export default function Gauges() {
         );
 
       case "diagnosis": {
-        const checks = latestReading && session ? runDiagnostics(
-          latestReading,
-          session.refrigerantType,
-          session.systemType,
-          session.nominalTonnage,
-          session.nominalAirflow ?? 400,
-          session.meteringDevice
-        ) : [];
+        const isQuickCheck = latestReading?.readingType === "quick_check";
+        const checks = latestReading && session ? (isQuickCheck
+          ? runQuickCheckDiagnostics(latestReading, session.systemType, session.nominalTonnage)
+          : runDiagnostics(
+            latestReading,
+            session.refrigerantType,
+            session.systemType,
+            session.nominalTonnage,
+            session.nominalAirflow ?? 400,
+            session.meteringDevice
+          )) : [];
         const overallStatus = getOverallStatus(checks);
-        const structured = generateStructuredRecommendations(checks);
+        const structured = isQuickCheck ? generateQuickCheckRecommendations(checks) : generateStructuredRecommendations(checks);
         const failChecks = checks.filter(c => c.status === "fail");
         const warnChecks = checks.filter(c => c.status === "warning");
         const passChecks = checks.filter(c => c.status === "pass");
@@ -1259,7 +1262,7 @@ export default function Gauges() {
                 {checks.length > 0 && (
                   <div className="space-y-2">
                     {[...failChecks, ...warnChecks].map((c, i) => {
-                      const causes = getPotentialCauses(c, checks);
+                      const causes = isQuickCheck ? getQuickCheckPotentialCauses(c, checks) : getPotentialCauses(c, checks);
                       const isFail = c.status === "fail";
                       return (
                         <div key={`issue-${i}`} className={`rounded-lg border ${isFail ? "border-red-200 dark:border-red-800/40 bg-red-50 dark:bg-red-900/10" : "border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-900/10"}`} data-testid={`check-${c.status}-${i}`}>
