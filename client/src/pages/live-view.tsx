@@ -458,17 +458,30 @@ export default function LiveView() {
                 className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 z-10"
                 onClick={() => {
                   if (videoRef.current) {
-                    videoRef.current.play().then(() => {
-                      setNeedsPlayTap(false);
-                      setVideoState("connected");
-                    }).catch(() => {});
+                    videoRef.current.muted = true;
+                    videoRef.current.setAttribute("playsinline", "true");
+                    const p = videoRef.current.play();
+                    if (p) {
+                      p.then(() => {
+                        setNeedsPlayTap(false);
+                        setVideoState("connected");
+                      }).catch(() => {
+                        videoRef.current!.load();
+                        setTimeout(() => {
+                          videoRef.current?.play().then(() => {
+                            setNeedsPlayTap(false);
+                            setVideoState("connected");
+                          }).catch(() => {});
+                        }, 300);
+                      });
+                    }
                   }
                 }}
                 data-testid="button-tap-to-play"
               >
                 <Video className="w-10 h-10 text-white mb-2" />
                 <p className="text-white text-sm font-medium">Tap to Start Video</p>
-                <p className="text-white/60 text-xs mt-1">Your browser requires a tap to play video</p>
+                <p className="text-white/60 text-xs mt-1">Tap anywhere on the video to begin playback</p>
               </button>
             )}
             {videoState !== "connected" && !needsPlayTap && (
