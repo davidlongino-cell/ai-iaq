@@ -498,6 +498,47 @@ export default function Gauges() {
     setTestoLive(allMapped);
   }, []);
 
+  const testoActiveRef = useRef(false);
+  const testoFailCountRef = useRef(0);
+
+  const pollTestoLive = useCallback(async () => {
+    if (!testoActiveRef.current) return;
+    try {
+      const data = await fetchTestoLiveData();
+      if (data && testoActiveRef.current) {
+        const parsed = parseTestoLiveReadings(data);
+        setTestoProbes(parsed.probes);
+        applyProbeData(parsed.probes, probeAssignmentsRef.current);
+        setTestoLiveStatus("connected");
+        testoFailCountRef.current = 0;
+        if (testoActiveRef.current) {
+          testoLiveTimerRef.current = setTimeout(pollTestoLive, 2000) as any;
+        }
+      } else if (testoActiveRef.current) {
+        testoFailCountRef.current++;
+        if (testoFailCountRef.current >= 5) {
+          setTestoLiveStatus("unavailable");
+          setTestoLiveActive(false);
+          testoActiveRef.current = false;
+        } else {
+          setTestoLiveStatus("checking");
+          testoLiveTimerRef.current = setTimeout(pollTestoLive, 3000) as any;
+        }
+      }
+    } catch (err) {
+      if (testoActiveRef.current) {
+        testoFailCountRef.current++;
+        if (testoFailCountRef.current >= 5) {
+          setTestoLiveStatus("unavailable");
+          setTestoLiveActive(false);
+          testoActiveRef.current = false;
+        } else {
+          testoLiveTimerRef.current = setTimeout(pollTestoLive, 3000) as any;
+        }
+      }
+    }
+  }, [applyProbeData]);
+
   const startTestoLive = useCallback(async () => {
     setTestoLiveStatus("checking");
     const data = await fetchTestoLiveData();
@@ -527,40 +568,29 @@ export default function Gauges() {
 
     setTestoLiveStatus("connected");
     setTestoLiveActive(true);
+    testoActiveRef.current = true;
+    testoFailCountRef.current = 0;
 
-    if (testoLiveTimerRef.current) clearInterval(testoLiveTimerRef.current);
-    testoLiveTimerRef.current = setInterval(async () => {
-      const freshData = await fetchTestoLiveData();
-      if (freshData) {
-        const freshParsed = parseTestoLiveReadings(freshData);
-        setTestoProbes(freshParsed.probes);
-        applyProbeData(freshParsed.probes, probeAssignmentsRef.current);
-        setTestoLiveStatus("connected");
-      } else {
-        setTestoLiveStatus("unavailable");
-        setTestoLiveActive(false);
-        if (testoLiveTimerRef.current) {
-          clearInterval(testoLiveTimerRef.current);
-          testoLiveTimerRef.current = null;
-        }
-      }
-    }, 2000);
-  }, [applyProbeData]);
+    if (testoLiveTimerRef.current) clearTimeout(testoLiveTimerRef.current as any);
+    testoLiveTimerRef.current = setTimeout(pollTestoLive, 2000) as any;
+  }, [applyProbeData, pollTestoLive, probeAssignments]);
 
   const stopTestoLive = useCallback(() => {
+    testoActiveRef.current = false;
     setTestoLiveActive(false);
     setTestoLiveStatus("idle");
     setTestoLive({});
     if (testoLiveTimerRef.current) {
-      clearInterval(testoLiveTimerRef.current);
+      clearTimeout(testoLiveTimerRef.current as any);
       testoLiveTimerRef.current = null;
     }
   }, []);
 
   useEffect(() => {
     return () => {
+      testoActiveRef.current = false;
       if (testoLiveTimerRef.current) {
-        clearInterval(testoLiveTimerRef.current);
+        clearTimeout(testoLiveTimerRef.current as any);
         testoLiveTimerRef.current = null;
       }
     };
