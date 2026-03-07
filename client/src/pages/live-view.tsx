@@ -212,24 +212,29 @@ export default function LiveView() {
         pc.ontrack = (event) => {
           if (videoRef.current && event.streams[0]) {
             const stream = event.streams[0];
-            videoRef.current.srcObject = stream;
-            videoRef.current.muted = true;
-            videoRef.current.setAttribute("playsinline", "true");
-            videoRef.current.setAttribute("autoplay", "true");
+            const vid = videoRef.current;
 
-            let hasActuallyPlayed = false;
+            vid.srcObject = stream;
+            vid.muted = true;
+            vid.playsInline = true;
+            vid.autoplay = true;
 
-            const onActualPlay = () => {
-              hasActuallyPlayed = true;
+            const markPlaying = () => {
               setNeedsPlayTap(false);
               setVideoState("connected");
             };
 
-            videoRef.current.addEventListener("playing", onActualPlay, { once: true });
+            vid.onplaying = markPlaying;
+            vid.ontimeupdate = () => {
+              if (vid.currentTime > 0) {
+                markPlaying();
+                vid.ontimeupdate = null;
+              }
+            };
 
             const tryPlay = () => {
-              if (!videoRef.current || hasActuallyPlayed) return;
-              videoRef.current.play().catch(() => {
+              if (!vid.srcObject) return;
+              vid.play().catch(() => {
                 setNeedsPlayTap(true);
               });
             };
@@ -237,20 +242,18 @@ export default function LiveView() {
             tryPlay();
             setTimeout(tryPlay, 500);
             setTimeout(tryPlay, 1500);
+            setTimeout(tryPlay, 3000);
 
             setTimeout(() => {
-              if (!hasActuallyPlayed && videoRef.current?.srcObject) {
+              if (vid.paused && vid.srcObject) {
                 setNeedsPlayTap(true);
               }
-            }, 3000);
+            }, 4000);
 
+            stream.onaddtrack = () => tryPlay();
             const videoTrack = stream.getVideoTracks()[0];
             if (videoTrack) {
-              videoTrack.onunmute = () => {
-                setVideoState("connecting");
-                tryPlay();
-              };
-              if (!videoTrack.muted) setVideoState("connecting");
+              videoTrack.onunmute = () => tryPlay();
             }
           }
         };
@@ -457,25 +460,23 @@ export default function LiveView() {
               <button
                 className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 z-10"
                 onClick={() => {
-                  if (videoRef.current) {
-                    videoRef.current.muted = true;
-                    videoRef.current.setAttribute("playsinline", "true");
-                    const p = videoRef.current.play();
-                    if (p) {
-                      p.then(() => {
-                        setNeedsPlayTap(false);
-                        setVideoState("connected");
-                      }).catch(() => {
-                        videoRef.current!.load();
-                        setTimeout(() => {
-                          videoRef.current?.play().then(() => {
-                            setNeedsPlayTap(false);
-                            setVideoState("connected");
-                          }).catch(() => {});
-                        }, 300);
-                      });
-                    }
-                  }
+                  const vid = videoRef.current;
+                  if (!vid) return;
+                  setNeedsPlayTap(false);
+                  setVideoState("connecting");
+
+                  vid.muted = true;
+                  vid.playsInline = true;
+
+                  const attempt = (n: number) => {
+                    if (!vid.srcObject || n <= 0) return;
+                    vid.play().then(() => {
+                      setVideoState("connected");
+                    }).catch(() => {
+                      setTimeout(() => attempt(n - 1), 500);
+                    });
+                  };
+                  attempt(10);
                 }}
                 data-testid="button-tap-to-play"
               >
