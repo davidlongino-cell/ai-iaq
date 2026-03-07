@@ -1,0 +1,47 @@
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 3 3 0 17
+⚡️  [warn] - [BLE] Connect attempt 1 failed: BLE connect attempt 1 timed out after 10000ms
+⚡️  [log] - [BLE] Retrying in 1 second...
+⚡️  BluetoothLe - setTimeout 3 3 17 17
+⚡️  BluetoothLe - Reject connect Connection timeout
+ERROR MESSAGE:  {"message":"Connection timeout","errorMessage":"Connection timeout"}
+⚡️  [error] - {"message":"Connection timeout","errorMessage":"Connection timeout"}
+⚡️  To Native ->  BluetoothLe stopLEScan 63788714
+⚡️  BluetoothLe - Stop scanning.
+⚡️  TO JS undefined
+⚡️  [log] - [BLE] Scan complete, found 40 total devices
+⚡️  To Native ->  BluetoothLe removeListener 63788715
+⚡️  [log] - [BLE] Connect attempt 2/3 to 476213F1-3F07-C7EA-8C5F-6798ED00644A...
+⚡️  To Native ->  BluetoothLe addListener 63788716
+⚡️  To Native ->  BluetoothLe connect 63788717
+⚡️  BluetoothLe - Connecting to peripheral <CBPeripheral: 0x10cd97560, identifier = 476213F1-3F07-C7EA-8C5F-6798ED00644A, name = T549i SN:47202446, mtu = 23, state = disconnected>
+⚡️  BluetoothLe - Connected to device <CBPeripheral: 0x10cd97560, identifier = 476213F1-3F07-C7EA-8C5F-6798ED00644A, name = T549i SN:47202446, mtu = 23, state = connected>
+⚡️  BluetoothLe - Resolve connect|476213F1-3F07-C7EA-8C5F-6798ED00644A Successfully connected.
+⚡️  BluetoothLe - Connected to peripheral. Waiting for service discovery.
+⚡️  BluetoothLe - didDiscoverServices 3
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 1 3 0 4
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 2 3 0 13
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 3 3 0 17
+⚡️  [warn] - [BLE] Connect attempt 2 failed: BLE connect attempt 2 timed out after 10000ms
+⚡️  [log] - [BLE] Retrying in 1 second...
+⚡️  BluetoothLe - setTimeout 3 3 17 17
+⚡️  BluetoothLe - Reject connect Connection timeout
+ERROR MESSAGE:  {"message":"Connection timeout","errorMessage":"Connection timeout"}
+⚡️  [error] - {"message":"Connection timeout","errorMessage":"Connection timeout"}
+⚡️  To Native ->  BluetoothLe removeListener 63788718
+⚡️  [log] - [BLE] Connect attempt 3/3 to 476213F1-3F07-C7EA-8C5F-6798ED00644A...
+⚡️  To Native ->  BluetoothLe addListener 63788719
+⚡️  To Native ->  BluetoothLe connect 63788720
+⚡️  BluetoothLe - Connecting to peripheral <CBPeripheral: 0x10cd97560, identifier = 476213F1-3F07-C7EA-8C5F-6798ED00644A, name = T549i SN:47202446, mtu = 23, state = disconnected>
+⚡️  BluetoothLe - Connected to device <CBPeripheral: 0x10cd97560, identifier = 476213F1-3F07-C7EA-8C5F-6798ED00644A, name = T549i SN:47202446, mtu = 23, state = connected>
+⚡️  BluetoothLe - Resolve connect|476213F1-3F07-C7EA-8C5F-6798ED00644A Successfully connected.
+⚡️  BluetoothLe - Connected to peripheral. Waiting for service discovery.
+⚡️  BluetoothLe - didDiscoverServices 3
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 1 3 0 4
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 2 3 0 13
+⚡️  BluetoothLe - didDiscoverCharacteristicsFor 3 3 0 17
+⚡️  [warn] - [BLE] Connect attempt 3 failed: BLE connect attempt 3 timed out after 10000ms
+⚡️  [error] - [BLE] All 3 connect attempts failed for 476213F1-3F07-C7EA-8C5F-6798ED00644A
+⚡️  BluetoothLe - setTimeout 3 3 17 17
+⚡️  BluetoothLe - Reject connect Connection timeout
+ERROR MESSAGE:  {"message":"Connection timeout","errorMessage":"Connection timeout"}
+⚡️  [error] - {"message":"Connection timeout","errorMessage":"Connection timeout"}
