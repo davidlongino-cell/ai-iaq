@@ -11,8 +11,9 @@ const viteLogger = createLogger();
 export async function setupVite(server: Server, app: Express) {
   const serverOptions = {
     middlewareMode: true,
-    hmr: { server, path: "/vite-hmr" },
+    hmr: { server, path: "/vite-hmr", overlay: false },
     allowedHosts: true as const,
+    cors: true,
   };
 
   const vite = await createViteServer({

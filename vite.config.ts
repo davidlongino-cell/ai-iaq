@@ -37,6 +37,7 @@ export default defineConfig({
       deny: ["**/.*"],
     },
     hmr: {
+      path: "/vite-hmr",
       overlay: false,
     },
   },

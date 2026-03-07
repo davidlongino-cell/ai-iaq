@@ -7,8 +7,9 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sun, AlertTriangle, RefreshCw } from "lucide-react";
 import { MasterSearch } from "@/components/master-search";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import NotFound from "@/pages/not-found";
 import Dashboard from "@/pages/dashboard";
 import Sessions from "@/pages/sessions";
@@ -23,6 +24,37 @@ import Gauges from "@/pages/gauges";
 import LiveView from "@/pages/live-view";
 import Customers from "@/pages/customers";
 import CustomerDetail from "@/pages/customer-detail";
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[HVAC Pro] React error caught by boundary:", error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex items-center justify-center h-screen bg-background">
+          <div className="text-center p-8 max-w-md">
+            <AlertTriangle className="w-12 h-12 text-amber-500 mx-auto mb-4" />
+            <h2 className="text-lg font-semibold mb-2">Something went wrong</h2>
+            <p className="text-sm text-muted-foreground mb-4">{this.state.error?.message || "An unexpected error occurred"}</p>
+            <Button onClick={() => { this.setState({ hasError: false, error: null }); window.location.href = "/"; }} data-testid="button-error-recover">
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Return to Dashboard
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
@@ -80,17 +112,19 @@ function AppLayout() {
 
 function App() {
   return (
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <Switch>
-            <Route path="/live/:token" component={LiveView} />
-            <Route>{() => <AppLayout />}</Route>
-          </Switch>
-          <Toaster />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <Switch>
+              <Route path="/live/:token" component={LiveView} />
+              <Route>{() => <AppLayout />}</Route>
+            </Switch>
+            <Toaster />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
 
