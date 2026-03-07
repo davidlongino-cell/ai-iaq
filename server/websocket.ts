@@ -34,7 +34,10 @@ export function setupWebSocket(httpServer: Server) {
         const msg = JSON.parse(raw.toString());
 
         if (msg.type === "subscribe" && msg.sessionId) {
-          authorizedSessions.add(msg.sessionId);
+          if (!authorizedSessions.has(msg.sessionId)) {
+            ws.send(JSON.stringify({ type: "error", message: "Session not found or not authorized" }));
+            return;
+          }
 
           if (clientInfo) {
             removeClient(clientInfo);

@@ -98,7 +98,17 @@ Multiple data import methods using official Testo protocols:
   - Manager sees live camera feed above gauges on Live View page, with expand/collapse toggle
   - Uses `facingMode: "environment"` for rear camera (show the equipment, not face)
   - No TURN server — works on same network; STUN via `stun.l.google.com:19302`
+- WebSocket validates session authorization before allowing subscribe (authorizedSessions set)
 - Key files: `server/websocket.ts`, `client/src/lib/websocket.ts`, `client/src/pages/live-view.tsx`
+
+## Production Security
+- `trust proxy` enabled for correct IP/protocol detection behind Replit reverse proxy
+- Security headers: X-Content-Type-Options, X-Frame-Options, X-XSS-Protection, Referrer-Policy
+- WebSocket authorization: sessions must be authorized (via API creation) before WebSocket clients can subscribe
+- All API keys (GOOGLE_MAPS_API_KEY, METERED_TURN_API_KEY, Gemini AI) accessed server-side only via process.env
+- No client-side env vars exposed (no VITE_ prefixed vars)
+- WebSocket URL auto-detects ws/wss protocol from page location
+- Capacitor config server.url must point to published .replit.app URL for App Store builds
 
 ## Equipment Nameplate Scanning
 - Two-stage scan: outdoor unit and indoor unit, each with separate camera capture
