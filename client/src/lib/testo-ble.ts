@@ -476,58 +476,81 @@ export function parseTestoLiveReadings(data: TestoLiveData): {
   return { probes };
 }
 
+function findReading(readings: Record<string, number | string>, ...patterns: string[]): { value: number; unitKey: string } | null {
+  for (const pattern of patterns) {
+    const lowerPattern = pattern.toLowerCase();
+    for (const [key, val] of Object.entries(readings)) {
+      if (typeof val === "number" && key.toLowerCase().includes(lowerPattern) && !key.endsWith("_unit") && !key.endsWith("_display")) {
+        return { value: val, unitKey: `${key}_unit` };
+      }
+    }
+  }
+  return null;
+}
+
+function getUnit(readings: Record<string, number | string>, unitKey: string): string {
+  return String(readings[unitKey] || "").toLowerCase();
+}
+
 export function mapTestoReadingsToFields(
   readings: Record<string, number | string>,
   model: string,
 ): Record<string, number> {
   const mapped: Record<string, number> = {};
 
-  const pressure = readings.Pressure;
-  if (typeof pressure === "number") {
-    const unit = String(readings.Pressure_unit || "").toLowerCase();
-    let psi = pressure;
-    if (unit.includes("bar")) psi = convertBarToPsig(pressure);
-    else if (unit.includes("kpa")) psi = pressure * 0.145038;
-    else if (unit.includes("mpa")) psi = pressure * 145.038;
+  console.log("[Testo Map] Raw readings:", JSON.stringify(readings));
+  console.log("[Testo Map] Model:", model);
 
-    if (model === "549" || model === "550" || model === "557" || model === "552" || model === "570") {
-      if (!mapped.lowPressure) mapped.lowPressure = Math.round(psi * 10) / 10;
+  const pressure = findReading(readings, "pressure");
+  if (pressure) {
+    const unit = getUnit(readings, pressure.unitKey);
+    let psi = pressure.value;
+    if (unit.includes("bar")) psi = convertBarToPsig(pressure.value);
+    else if (unit.includes("kpa")) psi = pressure.value * 0.145038;
+    else if (unit.includes("mpa")) psi = pressure.value * 145.038;
+    psi = Math.round(psi * 10) / 10;
+
+    if (["549", "550", "557", "552", "570"].includes(model)) {
+      mapped.lowPressure = psi;
+    } else {
+      mapped.lowPressure = psi;
     }
   }
 
-  const temp = readings.Temperature;
-  if (typeof temp === "number") {
-    const unit = String(readings.Temperature_unit || "").toLowerCase();
-    let fahrenheit = temp;
-    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(temp);
+  const temp = findReading(readings, "temperature");
+  if (temp) {
+    const unit = getUnit(readings, temp.unitKey);
+    let fahrenheit = temp.value;
+    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(temp.value);
     mapped.suctionLineTemp = Math.round(fahrenheit * 10) / 10;
   }
 
-  const airTemp = readings.AirTemperature;
-  if (typeof airTemp === "number") {
-    const unit = String(readings.AirTemperature_unit || "").toLowerCase();
-    let fahrenheit = airTemp;
-    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(airTemp);
+  const airTemp = findReading(readings, "airtemperature", "ambienttemp", "ambient");
+  if (airTemp) {
+    const unit = getUnit(readings, airTemp.unitKey);
+    let fahrenheit = airTemp.value;
+    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(airTemp.value);
     mapped.outdoorAirTemp = Math.round(fahrenheit * 10) / 10;
   }
 
-  const humidity = readings.Humidity;
-  if (typeof humidity === "number") {
-    mapped.weatherHumidity = Math.round(humidity * 10) / 10;
+  const humidity = findReading(readings, "humidity", "rh");
+  if (humidity) {
+    mapped.weatherHumidity = Math.round(humidity.value * 10) / 10;
   }
 
-  const dewPoint = readings.DewPointTemperature;
-  if (typeof dewPoint === "number") {
-    const unit = String(readings.DewPointTemperature_unit || "").toLowerCase();
-    let fahrenheit = dewPoint;
-    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(dewPoint);
+  const dewPoint = findReading(readings, "dewpoint");
+  if (dewPoint) {
+    const unit = getUnit(readings, dewPoint.unitKey);
+    let fahrenheit = dewPoint.value;
+    if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(dewPoint.value);
     mapped.dewPoint = Math.round(fahrenheit * 10) / 10;
   }
 
-  const velocity = readings.Velocity;
-  if (typeof velocity === "number") {
-    mapped.airflowCFM = Math.round(velocity * 10) / 10;
+  const velocity = findReading(readings, "velocity", "airspeed", "windspeed");
+  if (velocity) {
+    mapped.airflowCFM = Math.round(velocity.value * 10) / 10;
   }
 
+  console.log("[Testo Map] Mapped fields:", JSON.stringify(mapped));
   return mapped;
 }
