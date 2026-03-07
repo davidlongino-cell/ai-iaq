@@ -62,6 +62,16 @@ function buildServiceUUIDs(): string[] {
 let initialized = false;
 const connectedDevices = new Map<string, TestoProbe>();
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => { clearTimeout(timer); resolve(val); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
 export function identifyTestoModel(name: string): { model: string; label: string; fields: string[] } | null {
   if (!name) return null;
   const upper = name.toUpperCase();
@@ -80,12 +90,19 @@ export async function initBle(): Promise<{ success: boolean; error?: string }> {
   if (initialized) return { success: true };
   try {
     const BleClient = await getBleClient();
-    await BleClient.initialize({ androidNeverForLocation: true });
+    console.log("[BLE] Calling BleClient.initialize()...");
+    await withTimeout(
+      BleClient.initialize({ androidNeverForLocation: true }),
+      5000,
+      "BLE initialize"
+    );
     initialized = true;
+    console.log("[BLE] Initialize succeeded");
     return { success: true };
   } catch (err: any) {
     const msg = err?.message || err?.errorMessage || String(err);
     console.error("[BLE] Init failed:", msg, err);
+    initialized = false;
     return { success: false, error: msg };
   }
 }
@@ -93,10 +110,13 @@ export async function initBle(): Promise<{ success: boolean; error?: string }> {
 export async function checkBluetoothEnabled(): Promise<boolean> {
   try {
     const BleClient = await getBleClient();
-    const enabled = await BleClient.isEnabled();
+    console.log("[BLE] Calling BleClient.isEnabled()...");
+    const enabled = await withTimeout(BleClient.isEnabled(), 3000, "BLE isEnabled");
+    console.log("[BLE] isEnabled returned:", enabled);
     return enabled;
-  } catch {
-    return false;
+  } catch (err) {
+    console.warn("[BLE] isEnabled check failed, assuming enabled:", err);
+    return true;
   }
 }
 
@@ -108,48 +128,56 @@ export async function scanForDevices(
 
   console.log("[BLE] Step 1: Initializing BLE...");
   const result = await initBle();
-  console.log("[BLE] Step 1 complete, success:", result.success, result.error || "");
+  console.log("[BLE] Step 1 result:", result.success, result.error || "");
   if (!result.success) throw new Error(result.error || "Bluetooth initialization failed");
 
-  console.log("[BLE] Step 2: Checking if Bluetooth is enabled...");
+  console.log("[BLE] Step 2: Checking Bluetooth enabled...");
   const enabled = await checkBluetoothEnabled();
-  console.log("[BLE] Step 2 complete, enabled:", enabled);
+  console.log("[BLE] Step 2 result: enabled =", enabled);
   if (!enabled) throw new Error("Bluetooth is turned off. Please enable Bluetooth in Settings.");
 
   const BleClient = await getBleClient();
   const seen = new Set<string>();
 
-  console.log("[BLE] Step 3: Starting requestLEScan...");
+  console.log("[BLE] Step 3: Calling requestLEScan...");
 
-  await BleClient.requestLEScan(
-    { allowDuplicates: false },
-    (scanResult) => {
-      const device = scanResult.device;
-      const name = device.name || scanResult.localName || "";
+  try {
+    await withTimeout(
+      BleClient.requestLEScan(
+        { allowDuplicates: false },
+        (scanResult) => {
+          const device = scanResult.device;
+          const name = device.name || scanResult.localName || "";
 
-      if (seen.has(device.deviceId)) return;
-      seen.add(device.deviceId);
+          if (seen.has(device.deviceId)) return;
+          seen.add(device.deviceId);
 
-      console.log(`[BLE] Found device: name="${name}" id=${device.deviceId} rssi=${scanResult.rssi}`);
+          console.log(`[BLE] Found device: name="${name}" id=${device.deviceId} rssi=${scanResult.rssi}`);
 
-      if (!name) return;
+          if (!name) return;
 
-      const testoInfo = identifyTestoModel(name);
+          const testoInfo = identifyTestoModel(name);
 
-      const probe: TestoProbe = {
-        deviceId: device.deviceId,
-        name: name,
-        model: testoInfo?.model || "unknown",
-        rssi: scanResult.rssi || -100,
-        connected: false,
-        readings: {},
-      };
+          const probe: TestoProbe = {
+            deviceId: device.deviceId,
+            name: name,
+            model: testoInfo?.model || "unknown",
+            rssi: scanResult.rssi || -100,
+            connected: false,
+            readings: {},
+          };
 
-      onDeviceFound(probe);
-    },
-  );
-
-  console.log("[BLE] Step 3 complete: requestLEScan started successfully");
+          onDeviceFound(probe);
+        },
+      ),
+      5000,
+      "BLE requestLEScan"
+    );
+    console.log("[BLE] Step 3 complete: scan started successfully");
+  } catch (err: any) {
+    console.error("[BLE] Step 3 failed:", err?.message || err);
+    throw new Error("BLE scan failed to start: " + (err?.message || String(err)));
+  }
 
   setTimeout(async () => {
     try {
