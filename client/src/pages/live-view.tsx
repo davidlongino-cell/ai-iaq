@@ -215,31 +215,40 @@ export default function LiveView() {
             videoRef.current.setAttribute("playsinline", "true");
             videoRef.current.setAttribute("autoplay", "true");
 
+            let hasActuallyPlayed = false;
+
+            const onActualPlay = () => {
+              hasActuallyPlayed = true;
+              setNeedsPlayTap(false);
+              setVideoState("connected");
+            };
+
+            videoRef.current.addEventListener("playing", onActualPlay, { once: true });
+
             const tryPlay = () => {
-              if (!videoRef.current) return;
-              const playPromise = videoRef.current.play();
-              if (playPromise) {
-                playPromise.then(() => {
-                  setNeedsPlayTap(false);
-                }).catch(() => {
-                  setNeedsPlayTap(true);
-                });
-              }
+              if (!videoRef.current || hasActuallyPlayed) return;
+              videoRef.current.play().catch(() => {
+                setNeedsPlayTap(true);
+              });
             };
 
             tryPlay();
             setTimeout(tryPlay, 500);
             setTimeout(tryPlay, 1500);
 
+            setTimeout(() => {
+              if (!hasActuallyPlayed && videoRef.current?.srcObject) {
+                setNeedsPlayTap(true);
+              }
+            }, 3000);
+
             const videoTrack = stream.getVideoTracks()[0];
             if (videoTrack) {
               videoTrack.onunmute = () => {
-                setVideoState("connected");
+                setVideoState("connecting");
                 tryPlay();
               };
-              if (!videoTrack.muted) setVideoState("connected");
-            } else {
-              setVideoState("connected");
+              if (!videoTrack.muted) setVideoState("connecting");
             }
           }
         };
