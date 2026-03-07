@@ -305,6 +305,39 @@ export default function Gauges() {
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [warrantyData, setWarrantyData] = useState<Record<string, any>>({});
   const [warrantyLoading, setWarrantyLoading] = useState<Record<string, boolean>>({});
+  const loadSavedProbeAssignments = (): Record<string, ProbeAssignment> => {
+    try {
+      const raw = localStorage.getItem("hvacpro_probe_assignments");
+      return raw ? JSON.parse(raw) : {};
+    } catch { return {}; }
+  };
+
+  const saveProbeAssignment = (serial: string, assignment: ProbeAssignment, model?: string, label?: string) => {
+    try {
+      const existing = loadSavedProbeAssignments();
+      existing[serial] = assignment;
+      localStorage.setItem("hvacpro_probe_assignments", JSON.stringify(existing));
+      const meta = JSON.parse(localStorage.getItem("hvacpro_probe_meta") || "{}");
+      meta[serial] = { model: model || "", label: label || "", lastSeen: Date.now() };
+      localStorage.setItem("hvacpro_probe_meta", JSON.stringify(meta));
+    } catch {}
+  };
+
+  const getProbeNickname = (serial: string): string | null => {
+    try {
+      const nicknames = JSON.parse(localStorage.getItem("hvacpro_probe_nicknames") || "{}");
+      return nicknames[serial] || null;
+    } catch { return null; }
+  };
+
+  const setProbeNickname = (serial: string, name: string) => {
+    try {
+      const nicknames = JSON.parse(localStorage.getItem("hvacpro_probe_nicknames") || "{}");
+      nicknames[serial] = name;
+      localStorage.setItem("hvacpro_probe_nicknames", JSON.stringify(nicknames));
+    } catch {}
+  };
+
   const [testoLive, setTestoLive] = useState<Record<string, number>>({});
   const [testoLiveActive, setTestoLiveActive] = useState(false);
   const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
@@ -583,28 +616,42 @@ export default function Gauges() {
     if (Object.keys(probeAssignmentsRef.current).length === 0) {
       const defaults: Record<string, ProbeAssignment> = {};
       let needsConfig = false;
+      let allRecognized = true;
 
-      const tempProbes = parsed.probes.filter(p =>
-        Object.keys(p.readings).some(k => k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature"))
-      );
-      if (tempProbes.length >= 2) {
-        defaults[tempProbes[0].serial] = "suctionLineTemp";
-        defaults[tempProbes[1].serial] = "liquidLineTemp";
-        needsConfig = true;
+      const saved = loadSavedProbeAssignments();
+
+      for (const probe of parsed.probes) {
+        if (saved[probe.serial]) {
+          defaults[probe.serial] = saved[probe.serial];
+        } else {
+          allRecognized = false;
+        }
       }
 
-      const pressureProbes = parsed.probes.filter(p =>
-        Object.keys(p.readings).some(k => k.toLowerCase().includes("pressure"))
-      );
-      if (pressureProbes.length >= 2) {
-        defaults[pressureProbes[0].serial] = "lowPressure";
-        defaults[pressureProbes[1].serial] = "highPressure";
-        needsConfig = true;
+      if (!allRecognized) {
+        const tempProbes = parsed.probes.filter(p =>
+          !defaults[p.serial] && Object.keys(p.readings).some(k => k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature"))
+        );
+        if (tempProbes.length >= 2) {
+          defaults[tempProbes[0].serial] = "suctionLineTemp";
+          defaults[tempProbes[1].serial] = "liquidLineTemp";
+          needsConfig = true;
+        }
+
+        const pressureProbes = parsed.probes.filter(p =>
+          !defaults[p.serial] && Object.keys(p.readings).some(k => k.toLowerCase().includes("pressure"))
+        );
+        if (pressureProbes.length >= 2) {
+          defaults[pressureProbes[0].serial] = "lowPressure";
+          defaults[pressureProbes[1].serial] = "highPressure";
+          needsConfig = true;
+        }
       }
 
-      if (needsConfig) {
-        setProbeAssignments(defaults);
-        probeAssignmentsRef.current = defaults;
+      setProbeAssignments(defaults);
+      probeAssignmentsRef.current = defaults;
+
+      if (needsConfig && !allRecognized) {
         setShowProbeConfig(true);
       }
     }
@@ -1518,6 +1565,9 @@ export default function Gauges() {
                     const currentAssignment = probeAssignments[probe.serial] || "auto";
                     const isTemp = !!tempVal;
                     const isPressure = !!pressVal;
+                    const savedAssignments = loadSavedProbeAssignments();
+                    const isSaved = !!savedAssignments[probe.serial];
+                    const nickname = getProbeNickname(probe.serial);
 
                     const options: ProbeAssignment[] = isTemp
                       ? ["auto", "suctionLineTemp", "liquidLineTemp", "dischargeLineTemp", "returnTemp", "supplyTemp", "outdoorAirTemp"]
@@ -1528,16 +1578,21 @@ export default function Gauges() {
                     return (
                       <div key={probe.serial} className="flex items-center gap-2 mb-2 last:mb-0" data-testid={`probe-row-${probe.serial}`}>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-medium truncate">{probe.label}</p>
+                          <div className="flex items-center gap-1">
+                            <p className="text-xs font-medium truncate">{nickname || probe.label}</p>
+                            {isSaved && <span className="text-[9px] text-green-500 font-medium">✓ SAVED</span>}
+                          </div>
                           <p className="text-[10px] text-muted-foreground">SN: {probe.serial} · {displayVal}</p>
                         </div>
                         <select
                           className="text-[11px] bg-background border rounded px-2 py-1 min-w-[130px]"
                           value={currentAssignment}
                           onChange={(e) => {
-                            const newAssignments = { ...probeAssignments, [probe.serial]: e.target.value as ProbeAssignment };
+                            const newVal = e.target.value as ProbeAssignment;
+                            const newAssignments = { ...probeAssignments, [probe.serial]: newVal };
                             setProbeAssignments(newAssignments);
                             probeAssignmentsRef.current = newAssignments;
+                            saveProbeAssignment(probe.serial, newVal, probe.model, probe.label);
                             applyProbeData(testoProbes, newAssignments);
                           }}
                           data-testid={`select-probe-${probe.serial}`}
@@ -1549,6 +1604,9 @@ export default function Gauges() {
                       </div>
                     );
                   })}
+                  <div className="mt-3 pt-2 border-t border-border/50">
+                    <p className="text-[10px] text-muted-foreground mb-1">Assignments are saved automatically and will be recognized next time.</p>
+                  </div>
                 </CardContent>
               </Card>
             )}
