@@ -550,7 +550,7 @@ export default function Gauges() {
     const parsed = parseTestoLiveReadings(data);
     setTestoProbes(parsed.probes);
 
-    if (Object.keys(probeAssignments).length === 0) {
+    if (Object.keys(probeAssignmentsRef.current).length === 0) {
       const defaults: Record<string, ProbeAssignment> = {};
       let needsConfig = false;
 
@@ -576,13 +576,10 @@ export default function Gauges() {
         setProbeAssignments(defaults);
         probeAssignmentsRef.current = defaults;
         setShowProbeConfig(true);
-        applyProbeData(parsed.probes, defaults);
-      } else {
-        applyProbeData(parsed.probes, probeAssignmentsRef.current);
       }
-    } else {
-      applyProbeData(parsed.probes, probeAssignmentsRef.current);
     }
+
+    applyProbeData(parsed.probes, probeAssignmentsRef.current);
 
     setTestoLiveStatus("connected");
     setTestoLiveActive(true);
@@ -591,13 +588,17 @@ export default function Gauges() {
 
     if (testoLiveTimerRef.current) clearTimeout(testoLiveTimerRef.current as any);
     testoLiveTimerRef.current = setTimeout(pollTestoLive, 2000) as any;
-  }, [applyProbeData, pollTestoLive, probeAssignments]);
+  }, [applyProbeData, pollTestoLive]);
 
   const stopTestoLive = useCallback(() => {
     testoActiveRef.current = false;
     setTestoLiveActive(false);
     setTestoLiveStatus("idle");
     setTestoLive({});
+    setTestoProbes([]);
+    setProbeAssignments({});
+    probeAssignmentsRef.current = {};
+    setShowProbeConfig(false);
     if (testoLiveTimerRef.current) {
       clearTimeout(testoLiveTimerRef.current as any);
       testoLiveTimerRef.current = null;
