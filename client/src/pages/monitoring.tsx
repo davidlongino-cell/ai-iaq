@@ -27,6 +27,8 @@ import {
   XCircle,
   ChevronDown,
   ChevronUp,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 
 interface GradeBreakdown {
@@ -55,12 +57,15 @@ interface MonitoringEntry {
   }>;
   totalSessions: number;
   completedSessions: number;
+  activeSessions: number;
   totalReports: number;
   lastServiceDate: string | null;
   latestReportStatus: string | null;
   operatingGrade: number | null;
   gradeBreakdown: Record<string, GradeBreakdown>;
   assumedConditions: Record<string, number | null>;
+  connectionStatus: "online" | "low_wifi" | "offline";
+  lastReadingAge: number | null;
 }
 
 function getGradeColor(grade: number): string {
@@ -207,7 +212,7 @@ function getProblems(entry: MonitoringEntry): Array<{ label: string; detail: str
 
 function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
   const [expanded, setExpanded] = useState(false);
-  const { customer, equipment, operatingGrade, gradeBreakdown, assumedConditions, totalSessions, completedSessions, totalReports, lastServiceDate, latestReportStatus } = entry;
+  const { customer, equipment, operatingGrade, gradeBreakdown, assumedConditions, totalSessions, completedSessions, activeSessions, totalReports, lastServiceDate, latestReportStatus, connectionStatus } = entry;
 
   const daysSinceService = lastServiceDate
     ? Math.floor((Date.now() - new Date(lastServiceDate).getTime()) / (1000 * 60 * 60 * 24))
@@ -235,6 +240,24 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
                 {customer.name}
               </h3>
               <div className="flex items-center gap-2 shrink-0">
+                {connectionStatus === "online" && (
+                  <Badge variant="outline" className="text-xs bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400" data-testid={`badge-wifi-${customer.id}`}>
+                    <Wifi className="w-3 h-3 mr-1" />
+                    Online
+                  </Badge>
+                )}
+                {connectionStatus === "low_wifi" && (
+                  <Badge variant="outline" className="text-xs bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400 animate-pulse" data-testid={`badge-wifi-${customer.id}`}>
+                    <Wifi className="w-3 h-3 mr-1" />
+                    Low WiFi
+                  </Badge>
+                )}
+                {connectionStatus === "offline" && activeSessions > 0 && (
+                  <Badge variant="outline" className="text-xs bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400" data-testid={`badge-wifi-${customer.id}`}>
+                    <WifiOff className="w-3 h-3 mr-1" />
+                    Disconnected
+                  </Badge>
+                )}
                 <Badge
                   variant="outline"
                   className={`text-xs ${operatingGrade !== null ? getGradeBg(operatingGrade) : "bg-muted/50 border-muted"}`}

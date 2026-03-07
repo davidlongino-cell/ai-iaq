@@ -825,21 +825,53 @@ Example response:
         }
 
         const completedSessions = custSessions.filter(s => s.status === "completed").length;
+        const activeSessions = custSessions.filter(s => s.status === "active");
         const lastServiceDate = custSessions.length > 0
           ? custSessions.reduce((a, b) => new Date(a.createdAt!) > new Date(b.createdAt!) ? a : b).createdAt
           : null;
+
+        let connectionStatus: "online" | "low_wifi" | "offline" = "offline";
+        let lastReadingAge: number | null = null;
+        if (activeSessions.length > 0) {
+          const activeSessionIds = activeSessions.map(s => s.id);
+          let latestReadingTime: Date | null = null;
+          for (const sid of activeSessionIds) {
+            const latestReading = await storage.getLatestReading(sid);
+            if (latestReading && latestReading.timestamp) {
+              const t = new Date(latestReading.timestamp);
+              if (!latestReadingTime || t > latestReadingTime) latestReadingTime = t;
+            }
+          }
+          if (latestReadingTime) {
+            lastReadingAge = Date.now() - latestReadingTime.getTime();
+            const fiveMin = 5 * 60 * 1000;
+            const thirtyMin = 30 * 60 * 1000;
+            if (lastReadingAge < fiveMin) {
+              connectionStatus = "online";
+            } else if (lastReadingAge < thirtyMin) {
+              connectionStatus = "low_wifi";
+            } else {
+              connectionStatus = "offline";
+            }
+          } else {
+            connectionStatus = "low_wifi";
+          }
+        }
 
         return {
           customer,
           equipment: custEquipment,
           totalSessions: custSessions.length,
           completedSessions,
+          activeSessions: activeSessions.length,
           totalReports: custReports.length,
           lastServiceDate,
           latestReportStatus: latestReport?.overallStatus || null,
           operatingGrade,
           gradeBreakdown,
           assumedConditions,
+          connectionStatus,
+          lastReadingAge,
         };
       }));
 
