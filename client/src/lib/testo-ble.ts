@@ -76,12 +76,15 @@ export function identifyTestoModel(name: string): { model: string; label: string
   if (!name) return null;
   const upper = name.toUpperCase();
   for (const [key, info] of Object.entries(TESTO_MODEL_PATTERNS)) {
-    if (upper.includes(key)) {
+    if (upper.includes(key.toUpperCase())) {
       return { model: key, ...info };
     }
   }
   if (upper.includes("TESTO")) {
     return { model: "smart", ...TESTO_MODEL_PATTERNS.smart };
+  }
+  if (upper.startsWith("NRDIC") || upper.startsWith("NORDIC")) {
+    return { model: "smart", label: "Possible Testo Smart Probe (Nordic BLE)", fields: [] };
   }
   return null;
 }
