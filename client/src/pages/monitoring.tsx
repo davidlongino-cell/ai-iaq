@@ -301,16 +301,54 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
   );
 }
 
+type FilterCategory = "all" | "superheat" | "subcooling" | "temperatureSplit" | "staticPressure" | "efficiency" | "noComm";
+
+function getIssueCounts(data: MonitoringEntry[]) {
+  const counts: Record<FilterCategory, number> = {
+    all: data.length,
+    superheat: 0,
+    subcooling: 0,
+    temperatureSplit: 0,
+    staticPressure: 0,
+    efficiency: 0,
+    noComm: 0,
+  };
+
+  for (const entry of data) {
+    const gb = entry.gradeBreakdown || {};
+    if (gb.superheat && (gb.superheat.status === "fail" || gb.superheat.status === "warning")) counts.superheat++;
+    if (gb.subcooling && (gb.subcooling.status === "fail" || gb.subcooling.status === "warning")) counts.subcooling++;
+    if (gb.temperatureSplit && (gb.temperatureSplit.status === "fail" || gb.temperatureSplit.status === "warning")) counts.temperatureSplit++;
+    if (gb.staticPressure && (gb.staticPressure.status === "fail" || gb.staticPressure.status === "warning")) counts.staticPressure++;
+    if (gb.efficiency && (gb.efficiency.status === "fail" || gb.efficiency.status === "warning")) counts.efficiency++;
+    if (entry.operatingGrade === null || entry.totalReports === 0) counts.noComm++;
+  }
+
+  return counts;
+}
+
+function matchesFilter(entry: MonitoringEntry, filter: FilterCategory): boolean {
+  if (filter === "all") return true;
+  if (filter === "noComm") return entry.operatingGrade === null || entry.totalReports === 0;
+  const gb = entry.gradeBreakdown || {};
+  const data = gb[filter];
+  return !!data && (data.status === "fail" || data.status === "warning");
+}
+
 export default function Monitoring() {
   const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<"grade-asc" | "grade-desc" | "name" | "recent">("grade-asc");
+  const [activeFilter, setActiveFilter] = useState<FilterCategory>("all");
 
   const { data: monitoringData, isLoading } = useQuery<MonitoringEntry[]>({
     queryKey: ["/api/customers/monitoring"],
   });
 
+  const issueCounts = getIssueCounts(monitoringData || []);
+
   const filtered = (monitoringData || []).filter((entry) => {
+    if (!matchesFilter(entry, activeFilter)) return false;
     if (!search) return true;
     const q = search.toLowerCase();
     return (
@@ -344,15 +382,6 @@ export default function Monitoring() {
     }
   });
 
-  const gradedEntries = (monitoringData || []).filter(e => e.operatingGrade !== null);
-  const avgGrade = gradedEntries.length > 0
-    ? Math.round((gradedEntries.reduce((sum, e) => sum + (e.operatingGrade ?? 0), 0) / gradedEntries.length) * 10) / 10
-    : 0;
-  const criticalCount = gradedEntries.filter(e => (e.operatingGrade ?? 0) <= 3).length;
-  const warningCount = gradedEntries.filter(e => (e.operatingGrade ?? 0) > 3 && (e.operatingGrade ?? 0) <= 6).length;
-  const healthyCount = gradedEntries.filter(e => (e.operatingGrade ?? 0) > 6).length;
-  const noDataCount = (monitoringData || []).filter(e => e.operatingGrade === null).length;
-
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -367,31 +396,42 @@ export default function Monitoring() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold" data-testid="text-total-customers">{monitoringData?.length || 0}</div>
-            <div className="text-xs text-muted-foreground">Total Customers</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className={`text-2xl font-bold ${getGradeColor(avgGrade)}`} data-testid="text-avg-grade">{avgGrade || "—"}</div>
-            <div className="text-xs text-muted-foreground">Avg. Grade</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-emerald-500" data-testid="text-healthy-count">{healthyCount}</div>
-            <div className="text-xs text-muted-foreground">Healthy</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-red-500" data-testid="text-critical-count">{criticalCount + warningCount}</div>
-            <div className="text-xs text-muted-foreground">Needs Attention</div>
-          </CardContent>
-        </Card>
+      <div className="flex flex-wrap gap-2" data-testid="filter-badges">
+        {([
+          { key: "all" as FilterCategory, label: "All", count: issueCounts.all, color: "bg-primary/10 border-primary/30 text-primary hover:bg-primary/20" },
+          { key: "superheat" as FilterCategory, label: "Superheat", count: issueCounts.superheat, color: "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20" },
+          { key: "subcooling" as FilterCategory, label: "Subcooling", count: issueCounts.subcooling, color: "bg-cyan-500/10 border-cyan-500/30 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/20" },
+          { key: "temperatureSplit" as FilterCategory, label: "Temp Split", count: issueCounts.temperatureSplit, color: "bg-purple-500/10 border-purple-500/30 text-purple-600 dark:text-purple-400 hover:bg-purple-500/20" },
+          { key: "staticPressure" as FilterCategory, label: "Static Pressure", count: issueCounts.staticPressure, color: "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400 hover:bg-green-500/20" },
+          { key: "efficiency" as FilterCategory, label: "Efficiency", count: issueCounts.efficiency, color: "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20" },
+          { key: "noComm" as FilterCategory, label: "No Data", count: issueCounts.noComm, color: "bg-gray-500/10 border-gray-500/30 text-gray-600 dark:text-gray-400 hover:bg-gray-500/20" },
+        ]).map(({ key, label, count, color }) => (
+          <button
+            key={key}
+            onClick={() => setActiveFilter(activeFilter === key ? "all" : key)}
+            className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border transition-all cursor-pointer ${
+              activeFilter === key
+                ? `${color} ring-2 ring-offset-1 ring-current`
+                : key === "all"
+                ? "bg-muted/50 border-muted text-muted-foreground hover:bg-muted"
+                : count > 0
+                ? color
+                : "bg-muted/30 border-muted/50 text-muted-foreground/50"
+            }`}
+            data-testid={`filter-badge-${key}`}
+          >
+            {label}
+            <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full text-[10px] font-bold px-1 ${
+              activeFilter === key
+                ? "bg-foreground/10"
+                : count > 0
+                ? "bg-foreground/5"
+                : "bg-transparent"
+            }`}>
+              {count}
+            </span>
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
