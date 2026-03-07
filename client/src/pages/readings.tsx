@@ -805,18 +805,14 @@ export default function Readings() {
     }
   }, []);
 
-  const stopBleScan = useCallback(async () => {
-    console.log("[BLE UI] Stop button pressed");
+  const stopBleScan = useCallback(() => {
+    console.log("[BLE UI] Stop button pressed, forcing scanning=false");
+    setBleScanning(false);
     if (bleScanTimerRef.current) {
       clearTimeout(bleScanTimerRef.current);
       bleScanTimerRef.current = null;
     }
-    try {
-      await stopScan();
-    } catch (e) {
-      console.warn("[BLE UI] Stop error:", e);
-    }
-    setBleScanning(false);
+    stopScan().catch((e) => console.warn("[BLE UI] Stop error:", e));
   }, []);
 
   const handleBleConnect = useCallback(async (probe: TestoProbe) => {
