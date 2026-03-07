@@ -665,16 +665,24 @@ export default function Gauges() {
     ? latestReading.returnTemp - latestReading.supplyTemp : null;
   const tempSplitStatus = getStatus(tempSplit, 12, 24, 16, 20);
 
-  const lowSatTemp = latestReading?.lowPressure != null && session ? getSatTemp(latestReading.lowPressure, session.refrigerantType) : null;
-  const highSatTemp = latestReading?.highPressure != null && session ? getSatTemp(latestReading.highPressure, session.refrigerantType) : null;
+  const liveReading = latestReading ? {
+    ...latestReading,
+    ...(testoLiveActive ? Object.fromEntries(
+      Object.entries(testoLive).filter(([, v]) => v != null).map(([k, v]) => [k, v])
+    ) : {}),
+  } : (testoLiveActive && Object.keys(testoLive).length > 0 ? testoLive as any : null);
+
+  const lowSatTemp = liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null;
+  const highSatTemp = liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null;
 
   const renderTabContent = () => {
-    if (!latestReading && activeTab !== "info") {
+    if (!latestReading && !testoLiveActive && activeTab !== "info") {
       return (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-8">
             <Thermometer className="w-8 h-8 text-muted-foreground/30 mb-2" />
             <p className="text-sm text-muted-foreground">No readings yet</p>
+            <p className="text-[10px] text-muted-foreground/60 mt-1">Tap "Testo Live Gauges" to stream probe data</p>
           </CardContent>
         </Card>
       );
@@ -870,27 +878,27 @@ export default function Gauges() {
         return (
           <>
             <div className="grid grid-cols-4 gap-1 px-2">
-              <MiniGauge value={latestReading?.suctionLineTemp} min={20} max={80} unit="°F" label="Suction Line" status={getStatus(latestReading?.suctionLineTemp, 20, 70, 35, 65)} />
-              <MiniGauge value={latestReading?.superheat} min={0} max={30} unit="°F" label="Superheat" status={superheatStatus} />
-              <MiniGauge value={latestReading?.subcooling} min={0} max={25} unit="°F" label="Subcooling" status={subcoolingStatus} />
-              <MiniGauge value={latestReading?.liquidLineTemp} min={60} max={120} unit="°F" label="Liquid Line" status={getStatus(latestReading?.liquidLineTemp, 60, 110, 70, 100)} />
+              <MiniGauge value={liveReading?.suctionLineTemp} min={20} max={80} unit="°F" label="Suction Line" status={getStatus(liveReading?.suctionLineTemp, 20, 70, 35, 65)} />
+              <MiniGauge value={liveReading?.superheat} min={0} max={30} unit="°F" label="Superheat" status={superheatStatus} />
+              <MiniGauge value={liveReading?.subcooling} min={0} max={25} unit="°F" label="Subcooling" status={subcoolingStatus} />
+              <MiniGauge value={liveReading?.liquidLineTemp} min={60} max={120} unit="°F" label="Liquid Line" status={getStatus(liveReading?.liquidLineTemp, 60, 110, 70, 100)} />
             </div>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Outdoor Measurements</p>
-                <DataRow label="Low Pressure" value={latestReading?.lowPressure?.toFixed(0)} unit="PSIG" />
+                <DataRow label="Low Pressure" value={liveReading?.lowPressure?.toFixed(0)} unit="PSIG" />
                 <DataRow label="Low Sat Temp" value={lowSatTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Suction Line Temp" value={latestReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Superheat" value={latestReading?.superheat?.toFixed(1)} unit="°F" highlight />
+                <DataRow label="Suction Line Temp" value={liveReading?.suctionLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Superheat" value={liveReading?.superheat?.toFixed(1)} unit="°F" highlight />
                 <div className="border-t my-2" />
-                <DataRow label="High Pressure" value={latestReading?.highPressure?.toFixed(0)} unit="PSIG" />
+                <DataRow label="High Pressure" value={liveReading?.highPressure?.toFixed(0)} unit="PSIG" />
                 <DataRow label="High Sat Temp" value={highSatTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Liquid Line Temp" value={latestReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Subcooling" value={latestReading?.subcooling?.toFixed(1)} unit="°F" highlight />
+                <DataRow label="Liquid Line Temp" value={liveReading?.liquidLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Subcooling" value={liveReading?.subcooling?.toFixed(1)} unit="°F" highlight />
                 <div className="border-t my-2" />
-                <DataRow label="Discharge Line Temp" value={latestReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
-                <DataRow label="Compression Ratio" value={latestReading?.compressionRatio?.toFixed(2)} unit=":1" />
-                <DataRow label="Outdoor Air Temp" value={latestReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Discharge Line Temp" value={liveReading?.dischargeLineTemp?.toFixed(1)} unit="°F" />
+                <DataRow label="Compression Ratio" value={liveReading?.compressionRatio?.toFixed(2)} unit=":1" />
+                <DataRow label="Outdoor Air Temp" value={liveReading?.outdoorAirTemp?.toFixed(1)} unit="°F" />
               </CardContent>
             </Card>
           </>
@@ -1365,13 +1373,13 @@ export default function Gauges() {
 
             <div className="flex justify-center gap-2">
               <AnalogGauge
-                value={testoLive.lowPressure ?? latestReading?.lowPressure}
-                satTemp={testoLive.lowPressure != null && session ? getSatTemp(testoLive.lowPressure, session.refrigerantType) : lowSatTemp}
+                value={liveReading?.lowPressure}
+                satTemp={lowSatTemp}
                 min={0} max={300} unit="PSIG" label="Low Side" color="blue" size={165}
               />
               <AnalogGauge
-                value={testoLive.highPressure ?? latestReading?.highPressure}
-                satTemp={testoLive.highPressure != null && session ? getSatTemp(testoLive.highPressure, session.refrigerantType) : highSatTemp}
+                value={liveReading?.highPressure}
+                satTemp={highSatTemp}
                 min={0} max={600} unit="PSIG" label="High Side" color="red" size={165}
               />
             </div>
