@@ -47,7 +47,11 @@ import {
   readCharacteristic,
   identifyTestoModel,
   isCapacitorNative,
+  fetchTestoLiveData,
+  parseTestoLiveReadings,
+  mapTestoReadingsToFields,
   type TestoProbe,
+  type TestoLiveData,
 } from "@/lib/testo-ble";
 
 export default function Readings() {
@@ -80,6 +84,10 @@ export default function Readings() {
   const [bleConnecting, setBleConnecting] = useState<string | null>(null);
   const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
   const [bleError, setBleError] = useState("");
+  const [testoLivePolling, setTestoLivePolling] = useState(false);
+  const [testoLiveProbes, setTestoLiveProbes] = useState<Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>>([]);
+  const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
+  const testoLiveRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -781,6 +789,56 @@ export default function Readings() {
 
   const bleScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const startTestoLivePolling = useCallback(async () => {
+    setTestoLiveStatus("checking");
+    const data = await fetchTestoLiveData();
+    if (!data) {
+      setTestoLiveStatus("unavailable");
+      return;
+    }
+    const parsed = parseTestoLiveReadings(data);
+    setTestoLiveProbes(parsed.probes);
+    setTestoLiveStatus("connected");
+    setTestoLivePolling(true);
+
+    if (testoLiveRef.current) clearInterval(testoLiveRef.current);
+    testoLiveRef.current = setInterval(async () => {
+      const freshData = await fetchTestoLiveData();
+      if (freshData) {
+        const freshParsed = parseTestoLiveReadings(freshData);
+        setTestoLiveProbes(freshParsed.probes);
+        setTestoLiveStatus("connected");
+      } else {
+        setTestoLiveStatus("unavailable");
+        setTestoLivePolling(false);
+        if (testoLiveRef.current) {
+          clearInterval(testoLiveRef.current);
+          testoLiveRef.current = null;
+        }
+      }
+    }, 2000);
+  }, []);
+
+  const stopTestoLivePolling = useCallback(() => {
+    setTestoLivePolling(false);
+    setTestoLiveStatus("idle");
+    if (testoLiveRef.current) {
+      clearInterval(testoLiveRef.current);
+      testoLiveRef.current = null;
+    }
+  }, []);
+
+  const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string) => {
+    const mapped = mapTestoReadingsToFields(probeReadings, model);
+    if (applyImportToFormRef.current) {
+      const count = applyImportToFormRef.current(mapped);
+      toast({
+        title: "Live Readings Applied",
+        description: `${count} fields updated from Testo Smart probe.`,
+      });
+    }
+  }, [toast]);
+
   const startBleScan = useCallback(async () => {
     setBleScanning(true);
     setBleDevices([]);
@@ -1221,15 +1279,92 @@ export default function Readings() {
               </TabsContent>
 
               <TabsContent value="ble" className="space-y-3 mt-3">
-                <p className="text-xs text-muted-foreground">
-                  Connect directly to Testo Smart Probes via Bluetooth Low Energy. Scan for nearby probes and connect.
+                <div className="rounded-md border border-blue-500/30 bg-blue-50/50 dark:bg-blue-950/20 p-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-blue-600" />
+                      <p className="text-xs font-semibold">Testo Smart App Live Bridge</p>
+                    </div>
+                    {testoLiveStatus === "connected" && (
+                      <span className="flex items-center gap-1 text-[10px] text-green-600 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                        Live
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    Connect your probes in the <strong>Testo Smart</strong> app first, then tap below to pull live readings directly into your form. The Testo app handles the BLE connection — we grab the data via its local API.
+                  </p>
+                  <Button
+                    type="button"
+                    variant={testoLivePolling ? "destructive" : "default"}
+                    className="w-full"
+                    onClick={testoLivePolling ? stopTestoLivePolling : startTestoLivePolling}
+                    disabled={testoLiveStatus === "checking"}
+                    data-testid="button-testo-live"
+                  >
+                    {testoLiveStatus === "checking" ? (
+                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Connecting to Testo Smart...</>
+                    ) : testoLivePolling ? (
+                      <><RefreshCw className="w-4 h-4 mr-2 animate-spin" /> Streaming Live — Tap to Stop</>
+                    ) : (
+                      <><Wifi className="w-4 h-4 mr-2" /> Get Live Readings from Testo Smart</>
+                    )}
+                  </Button>
+
+                  {testoLiveStatus === "unavailable" && (
+                    <Alert variant="destructive">
+                      <WifiOff className="h-4 w-4" />
+                      <AlertDescription className="text-xs">
+                        Could not reach the Testo Smart app. Make sure you have the <strong>testo Smart</strong> app (not the old "Smart Probes" app) running with probes connected.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {testoLiveProbes.length > 0 && (
+                    <div className="space-y-2">
+                      {testoLiveProbes.map((probe) => (
+                        <div key={probe.serial} className="rounded-md border bg-white dark:bg-black/20 p-3 space-y-2" data-testid={`testo-live-probe-${probe.serial}`}>
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-semibold">{probe.label}</p>
+                              <p className="text-[10px] text-muted-foreground">SN: {probe.serial}</p>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => applyTestoLiveReadings(probe.readings, probe.model)}
+                              data-testid={`button-apply-testo-live-${probe.serial}`}
+                            >
+                              <ArrowLeftRight className="w-3 h-3 mr-1" /> Apply
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {Object.entries(probe.readings)
+                              .filter(([k]) => k.endsWith("_display"))
+                              .map(([k, v]) => (
+                                <div key={k} className="text-[10px] bg-muted/30 rounded px-2 py-1">
+                                  <span className="text-muted-foreground">{k.replace("_display", "")}:</span>{" "}
+                                  <span className="font-mono font-medium">{String(v)}</span>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <p className="text-xs text-muted-foreground mt-2">
+                  Or scan for probes directly via Bluetooth Low Energy (experimental):
                 </p>
 
                 {!isCapacitorNative() && (
                   <Alert>
                     <BluetoothOff className="h-4 w-4" />
                     <AlertDescription className="text-xs">
-                      Direct Bluetooth requires the native iOS app. Use the <strong>Testo</strong> tab for App-to-App integration when running in a browser.
+                      Direct Bluetooth requires the native iOS app. Use the <strong>Testo Smart Live Bridge</strong> above or the <strong>Testo</strong> tab for App-to-App integration.
                     </AlertDescription>
                   </Alert>
                 )}

@@ -357,3 +357,143 @@ export function isCapacitorNative(): boolean {
 export function getConnectedDevices(): Map<string, TestoProbe> {
   return connectedDevices;
 }
+
+export interface TestoLiveData {
+  [serialOrKey: string]: {
+    DeviceId?: string;
+    Serial?: string;
+    Pressure?: string;
+    Temperature?: string;
+    Humidity?: string;
+    AirTemperature?: string;
+    DewPointTemperature?: string;
+    WetBulbTemperature?: string;
+    AbsHumidity?: string;
+    Velocity?: string;
+    [key: string]: string | undefined;
+  } | string;
+}
+
+const TESTO_SMART_API = "http://localhost:54000";
+
+export async function fetchTestoLiveData(): Promise<TestoLiveData | null> {
+  try {
+    const response = await fetch(`${TESTO_SMART_API}/api/data/live`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    console.log("[Testo API] Live data:", JSON.stringify(data));
+    return data as TestoLiveData;
+  } catch (err: any) {
+    console.log("[Testo API] Not available:", err?.message?.substring(0, 60) || "connection failed");
+    return null;
+  }
+}
+
+export function parseTestoLiveReadings(data: TestoLiveData): {
+  probes: Array<{
+    serial: string;
+    model: string;
+    label: string;
+    readings: Record<string, number | string>;
+    fields: string[];
+  }>;
+} {
+  const probes: Array<{
+    serial: string;
+    model: string;
+    label: string;
+    readings: Record<string, number | string>;
+    fields: string[];
+  }> = [];
+
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value === "string" || key === "AppVersion") continue;
+    const entry = value as Record<string, string | undefined>;
+    const deviceId = entry.DeviceId || "";
+    const serial = entry.Serial || key;
+
+    const testoInfo = identifyTestoModel(deviceId) || identifyTestoModel(serial);
+    const model = testoInfo?.model || "unknown";
+    const label = testoInfo?.label || deviceId || "Testo Probe";
+    const fields = testoInfo?.fields || [];
+
+    const readings: Record<string, number | string> = {};
+    for (const [rKey, rVal] of Object.entries(entry)) {
+      if (!rVal || rKey === "DeviceId" || rKey === "Serial") continue;
+      const numMatch = rVal.match(/^([-\d.,]+)/);
+      if (numMatch) {
+        const numStr = numMatch[1].replace(",", ".");
+        const num = parseFloat(numStr);
+        if (!isNaN(num)) {
+          readings[rKey] = num;
+          readings[`${rKey}_unit`] = rVal.replace(numMatch[1], "").trim();
+          readings[`${rKey}_display`] = rVal;
+        }
+      } else {
+        readings[rKey] = rVal;
+      }
+    }
+
+    probes.push({ serial, model, label, readings, fields });
+  }
+
+  return { probes };
+}
+
+export function mapTestoReadingsToFields(
+  readings: Record<string, number | string>,
+  model: string,
+): Record<string, number> {
+  const mapped: Record<string, number> = {};
+
+  const pressure = readings.Pressure;
+  if (typeof pressure === "number") {
+    const unit = String(readings.Pressure_unit || "").toLowerCase();
+    let psi = pressure;
+    if (unit.includes("bar")) psi = convertBarToPsig(pressure);
+    else if (unit.includes("kpa")) psi = pressure * 0.145038;
+    else if (unit.includes("mpa")) psi = pressure * 145.038;
+
+    if (model === "549" || model === "550" || model === "557" || model === "552" || model === "570") {
+      if (!mapped.lowPressure) mapped.lowPressure = Math.round(psi * 10) / 10;
+    }
+  }
+
+  const temp = readings.Temperature;
+  if (typeof temp === "number") {
+    const unit = String(readings.Temperature_unit || "").toLowerCase();
+    let fahrenheit = temp;
+    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(temp);
+    mapped.suctionLineTemp = Math.round(fahrenheit * 10) / 10;
+  }
+
+  const airTemp = readings.AirTemperature;
+  if (typeof airTemp === "number") {
+    const unit = String(readings.AirTemperature_unit || "").toLowerCase();
+    let fahrenheit = airTemp;
+    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(airTemp);
+    mapped.outdoorAirTemp = Math.round(fahrenheit * 10) / 10;
+  }
+
+  const humidity = readings.Humidity;
+  if (typeof humidity === "number") {
+    mapped.weatherHumidity = Math.round(humidity * 10) / 10;
+  }
+
+  const dewPoint = readings.DewPointTemperature;
+  if (typeof dewPoint === "number") {
+    const unit = String(readings.DewPointTemperature_unit || "").toLowerCase();
+    let fahrenheit = dewPoint;
+    if (unit.includes("c") || unit.includes("°c")) fahrenheit = convertCtoF(dewPoint);
+    mapped.dewPoint = Math.round(fahrenheit * 10) / 10;
+  }
+
+  const velocity = readings.Velocity;
+  if (typeof velocity === "number") {
+    mapped.airflowCFM = Math.round(velocity * 10) / 10;
+  }
+
+  return mapped;
+}
