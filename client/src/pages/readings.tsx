@@ -44,6 +44,7 @@ import {
   connectToProbe,
   disconnectProbe,
   discoverServices,
+  readCharacteristic,
   identifyTestoModel,
   isCapacitorNative,
   type TestoProbe,
@@ -833,13 +834,33 @@ export default function Readings() {
       if (success) {
         const connectedProbe = { ...probe, connected: true };
         setBleConnected((prev) => [...prev.filter((p) => p.deviceId !== probe.deviceId), connectedProbe]);
-        console.log("[BLE UI] Connected! Discovering services...");
+        console.log("[BLE UI] Connected! Quick service discovery...");
         const services = await discoverServices(probe.deviceId);
         console.log("[BLE UI] Found", services.length, "services:", JSON.stringify(services));
-        connectedProbe.readings = { services: services.length };
+
+        // Try to quickly read any readable characteristics before probe times out
+        const readData: Record<string, string> = {};
+        for (const svc of services) {
+          for (const charUuid of svc.characteristics) {
+            try {
+              const data = await readCharacteristic(probe.deviceId, svc.service, charUuid);
+              if (data && data.byteLength > 0) {
+                const bytes = new Uint8Array(data.buffer);
+                const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
+                console.log(`[BLE READ] ${svc.service}/${charUuid}: [${hex}] (${data.byteLength} bytes)`);
+                readData[`${svc.service.substring(0,8)}/${charUuid.substring(0,8)}`] = hex;
+              }
+            } catch (e: any) {
+              console.log(`[BLE READ] Cannot read ${charUuid.substring(0,8)}: ${e?.message?.substring(0,50) || 'failed'}`);
+            }
+          }
+        }
+
+        const dataPoints = Object.keys(readData).length;
+        connectedProbe.readings = { services: services.length, dataPoints };
         toast({
           title: "Probe Connected!",
-          description: `Connected to ${probe.name}. Found ${services.length} BLE services.`,
+          description: `Connected to ${probe.name}. Read ${dataPoints} data points from ${services.length} services.`,
         });
       } else {
         setBleError(`Could not connect to ${probe.name}. Make sure the probe is powered on, nearby, and not connected to another app (like Testo Smart).`);
