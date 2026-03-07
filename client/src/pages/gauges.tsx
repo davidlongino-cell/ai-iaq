@@ -777,15 +777,15 @@ export default function Gauges() {
     ) : {}),
   } : (testoLiveActive && Object.keys(testoLive).length > 0 ? testoLive as any : null);
 
-  const lowSatTemp = liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null;
-  const highSatTemp = liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null;
+  const lowSatTemp = (liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null) ?? liveReading?.evaporatingTemp ?? null;
+  const highSatTemp = (liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null) ?? liveReading?.condensingTemp ?? null;
 
-  if (liveReading && session) {
-    if (liveReading.lowPressure != null && liveReading.suctionLineTemp != null) {
+  if (liveReading) {
+    if (liveReading.superheat == null && liveReading.lowPressure != null && liveReading.suctionLineTemp != null && session) {
       const sh = calculateSuperheat(liveReading.lowPressure, liveReading.suctionLineTemp, session.refrigerantType);
       if (sh != null) liveReading.superheat = sh;
     }
-    if (liveReading.highPressure != null && liveReading.liquidLineTemp != null) {
+    if (liveReading.subcooling == null && liveReading.highPressure != null && liveReading.liquidLineTemp != null && session) {
       const sc = calculateSubcooling(liveReading.highPressure, liveReading.liquidLineTemp, session.refrigerantType);
       if (sc != null) liveReading.subcooling = sc;
     }

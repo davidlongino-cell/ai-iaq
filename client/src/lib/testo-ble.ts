@@ -655,6 +655,21 @@ export function mapTestoReadingsToFields(
       if (unit.includes("°c") || unit.includes("k")) val = val * 9 / 5;
       mapped.subcooling = Math.round(val * 10) / 10;
     }
+
+    const evapTemp = findReading(readings, "evaporating");
+    if (evapTemp) {
+      const unit = getUnit(readings, evapTemp.unitKey);
+      let fahrenheit = evapTemp.value;
+      if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(evapTemp.value);
+      mapped.evaporatingTemp = Math.round(fahrenheit * 10) / 10;
+    }
+    const condTemp = findReading(readings, "condensating", "condensing");
+    if (condTemp) {
+      const unit = getUnit(readings, condTemp.unitKey);
+      let fahrenheit = condTemp.value;
+      if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(condTemp.value);
+      mapped.condensingTemp = Math.round(fahrenheit * 10) / 10;
+    }
   }
 
   return mapped;
