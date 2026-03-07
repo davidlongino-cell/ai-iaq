@@ -40,7 +40,7 @@ import {
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
-import { getSatTemp, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus, getPotentialCauses } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculateSuperheat, calculateSubcooling, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, generateStructuredRecommendations, getOverallStatus, getPotentialCauses } from "@/lib/hvac-diagnostics";
 import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
 import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
@@ -677,12 +677,6 @@ export default function Gauges() {
     return "pass";
   };
 
-  const superheatStatus = getStatus(latestReading?.superheat, 3, 25, 5, 15);
-  const subcoolingStatus = getStatus(latestReading?.subcooling, 2, 20, 5, 14);
-  const tempSplit = latestReading?.returnTemp != null && latestReading?.supplyTemp != null
-    ? latestReading.returnTemp - latestReading.supplyTemp : null;
-  const tempSplitStatus = getStatus(tempSplit, 12, 24, 16, 20);
-
   const liveReading = latestReading ? {
     ...latestReading,
     ...(testoLiveActive ? Object.fromEntries(
@@ -692,6 +686,23 @@ export default function Gauges() {
 
   const lowSatTemp = liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null;
   const highSatTemp = liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null;
+
+  if (liveReading && session) {
+    if (liveReading.lowPressure != null && liveReading.suctionLineTemp != null) {
+      const sh = calculateSuperheat(liveReading.lowPressure, liveReading.suctionLineTemp, session.refrigerantType);
+      if (sh != null) liveReading.superheat = sh;
+    }
+    if (liveReading.highPressure != null && liveReading.liquidLineTemp != null) {
+      const sc = calculateSubcooling(liveReading.highPressure, liveReading.liquidLineTemp, session.refrigerantType);
+      if (sc != null) liveReading.subcooling = sc;
+    }
+  }
+
+  const superheatStatus = getStatus(liveReading?.superheat, 3, 25, 5, 15);
+  const subcoolingStatus = getStatus(liveReading?.subcooling, 2, 20, 5, 14);
+  const tempSplit = liveReading?.returnTemp != null && liveReading?.supplyTemp != null
+    ? liveReading.returnTemp - liveReading.supplyTemp : null;
+  const tempSplitStatus = getStatus(tempSplit, 12, 24, 16, 20);
 
   const renderTabContent = () => {
     if (!latestReading && !testoLiveActive && activeTab !== "info") {
