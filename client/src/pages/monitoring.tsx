@@ -301,27 +301,25 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
   );
 }
 
-type FilterCategory = "all" | "superheat" | "subcooling" | "temperatureSplit" | "staticPressure" | "efficiency" | "noComm";
+type FilterCategory = "all" | "good" | "fair" | "warning" | "critical" | "noData";
 
-function getIssueCounts(data: MonitoringEntry[]) {
+function getGradeCounts(data: MonitoringEntry[]) {
   const counts: Record<FilterCategory, number> = {
     all: data.length,
-    superheat: 0,
-    subcooling: 0,
-    temperatureSplit: 0,
-    staticPressure: 0,
-    efficiency: 0,
-    noComm: 0,
+    good: 0,
+    fair: 0,
+    warning: 0,
+    critical: 0,
+    noData: 0,
   };
 
   for (const entry of data) {
-    const gb = entry.gradeBreakdown || {};
-    if (gb.superheat && (gb.superheat.status === "fail" || gb.superheat.status === "warning")) counts.superheat++;
-    if (gb.subcooling && (gb.subcooling.status === "fail" || gb.subcooling.status === "warning")) counts.subcooling++;
-    if (gb.temperatureSplit && (gb.temperatureSplit.status === "fail" || gb.temperatureSplit.status === "warning")) counts.temperatureSplit++;
-    if (gb.staticPressure && (gb.staticPressure.status === "fail" || gb.staticPressure.status === "warning")) counts.staticPressure++;
-    if (gb.efficiency && (gb.efficiency.status === "fail" || gb.efficiency.status === "warning")) counts.efficiency++;
-    if (entry.operatingGrade === null || entry.totalReports === 0) counts.noComm++;
+    const g = entry.operatingGrade;
+    if (g === null) { counts.noData++; continue; }
+    if (g >= 7) counts.good++;
+    else if (g >= 5) counts.fair++;
+    else if (g >= 3) counts.warning++;
+    else counts.critical++;
   }
 
   return counts;
@@ -329,10 +327,14 @@ function getIssueCounts(data: MonitoringEntry[]) {
 
 function matchesFilter(entry: MonitoringEntry, filter: FilterCategory): boolean {
   if (filter === "all") return true;
-  if (filter === "noComm") return entry.operatingGrade === null || entry.totalReports === 0;
-  const gb = entry.gradeBreakdown || {};
-  const data = gb[filter];
-  return !!data && (data.status === "fail" || data.status === "warning");
+  const g = entry.operatingGrade;
+  if (filter === "noData") return g === null;
+  if (g === null) return false;
+  if (filter === "good") return g >= 7;
+  if (filter === "fair") return g >= 5 && g < 7;
+  if (filter === "warning") return g >= 3 && g < 5;
+  if (filter === "critical") return g < 3;
+  return true;
 }
 
 export default function Monitoring() {
@@ -345,7 +347,7 @@ export default function Monitoring() {
     queryKey: ["/api/customers/monitoring"],
   });
 
-  const issueCounts = getIssueCounts(monitoringData || []);
+  const gradeCounts = getGradeCounts(monitoringData || []);
 
   const filtered = (monitoringData || []).filter((entry) => {
     if (!matchesFilter(entry, activeFilter)) return false;
@@ -398,13 +400,12 @@ export default function Monitoring() {
 
       <div className="flex flex-wrap gap-2" data-testid="filter-badges">
         {([
-          { key: "all" as FilterCategory, label: "All", count: issueCounts.all, color: "bg-primary/10 border-primary/30 text-primary hover:bg-primary/20" },
-          { key: "superheat" as FilterCategory, label: "Superheat", count: issueCounts.superheat, color: "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20" },
-          { key: "subcooling" as FilterCategory, label: "Subcooling", count: issueCounts.subcooling, color: "bg-cyan-500/10 border-cyan-500/30 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/20" },
-          { key: "temperatureSplit" as FilterCategory, label: "Temp Split", count: issueCounts.temperatureSplit, color: "bg-purple-500/10 border-purple-500/30 text-purple-600 dark:text-purple-400 hover:bg-purple-500/20" },
-          { key: "staticPressure" as FilterCategory, label: "Static Pressure", count: issueCounts.staticPressure, color: "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400 hover:bg-green-500/20" },
-          { key: "efficiency" as FilterCategory, label: "Efficiency", count: issueCounts.efficiency, color: "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20" },
-          { key: "noComm" as FilterCategory, label: "No Data", count: issueCounts.noComm, color: "bg-gray-500/10 border-gray-500/30 text-gray-600 dark:text-gray-400 hover:bg-gray-500/20" },
+          { key: "all" as FilterCategory, label: "All", count: gradeCounts.all, color: "bg-primary/10 border-primary/30 text-primary hover:bg-primary/20" },
+          { key: "good" as FilterCategory, label: "Good", count: gradeCounts.good, color: "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20" },
+          { key: "fair" as FilterCategory, label: "Fair", count: gradeCounts.fair, color: "bg-yellow-500/10 border-yellow-500/30 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-500/20" },
+          { key: "warning" as FilterCategory, label: "Warning", count: gradeCounts.warning, color: "bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/20" },
+          { key: "critical" as FilterCategory, label: "Critical", count: gradeCounts.critical, color: "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/20" },
+          { key: "noData" as FilterCategory, label: "No Data", count: gradeCounts.noData, color: "bg-gray-500/10 border-gray-500/30 text-gray-600 dark:text-gray-400 hover:bg-gray-500/20" },
         ]).map(({ key, label, count, color }) => (
           <button
             key={key}
