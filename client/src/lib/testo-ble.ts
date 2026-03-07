@@ -155,7 +155,10 @@ export async function stopScan(): Promise<void> {
   try {
     const BleClient = await getBleClient();
     await BleClient.stopLEScan();
-  } catch {}
+    console.log("[BLE] Scan stopped manually");
+  } catch (err) {
+    console.warn("[BLE] Stop scan error (non-critical):", err);
+  }
 }
 
 export async function connectToProbe(deviceId: string): Promise<boolean> {
