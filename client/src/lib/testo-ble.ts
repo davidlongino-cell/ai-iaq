@@ -104,16 +104,22 @@ export async function scanForDevices(
   onDeviceFound: (probe: TestoProbe) => void,
   durationMs: number = 15000,
 ): Promise<void> {
+  console.log("[BLE] scanForDevices called, duration:", durationMs);
+
+  console.log("[BLE] Step 1: Initializing BLE...");
   const result = await initBle();
+  console.log("[BLE] Step 1 complete, success:", result.success, result.error || "");
   if (!result.success) throw new Error(result.error || "Bluetooth initialization failed");
 
+  console.log("[BLE] Step 2: Checking if Bluetooth is enabled...");
   const enabled = await checkBluetoothEnabled();
+  console.log("[BLE] Step 2 complete, enabled:", enabled);
   if (!enabled) throw new Error("Bluetooth is turned off. Please enable Bluetooth in Settings.");
 
   const BleClient = await getBleClient();
   const seen = new Set<string>();
 
-  console.log("[BLE] Starting scan, duration:", durationMs, "ms");
+  console.log("[BLE] Step 3: Starting requestLEScan...");
 
   await BleClient.requestLEScan(
     { allowDuplicates: false },
@@ -142,6 +148,8 @@ export async function scanForDevices(
       onDeviceFound(probe);
     },
   );
+
+  console.log("[BLE] Step 3 complete: requestLEScan started successfully");
 
   setTimeout(async () => {
     try {

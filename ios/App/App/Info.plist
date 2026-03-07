@@ -144,5 +144,9 @@
         <string>HVAC Pro uses the camera to share a live video feed with your service manager during diagnostics.</string>
         <key>NSMicrophoneUsageDescription</key>
         <string>HVAC Pro may use the microphone for live communication during diagnostics.</string>
+        <key>NSBluetoothAlwaysUsageDescription</key>
+        <string>HVAC Pro uses Bluetooth to connect to Testo Smart Probes for live HVAC measurements and diagnostics.</string>
+        <key>NSBluetoothPeripheralUsageDescription</key>
+        <string>HVAC Pro uses Bluetooth to connect to Testo Smart Probes for live HVAC measurements and diagnostics.</string>
 </dict>
 </plist>
