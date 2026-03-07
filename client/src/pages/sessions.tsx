@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Link } from "wouter";
-import { Plus, ClipboardList, ArrowRight, Calendar } from "lucide-react";
+import { Plus, ClipboardList, ArrowRight, Calendar, Zap, Gauge } from "lucide-react";
 import { useState } from "react";
 import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
 import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
@@ -50,10 +50,13 @@ export default function Sessions() {
     queryKey: ["/api/customers"],
   });
 
+  const [sessionMode, setSessionMode] = useState<"full" | "quick_check">("full");
+
   const form = useForm<InsertTestSession>({
     resolver: zodResolver(insertTestSessionSchema),
     defaultValues: {
       name: "",
+      sessionMode: "full",
       systemType: "",
       refrigerantType: "",
       nominalTonnage: undefined,
@@ -114,6 +117,32 @@ export default function Sessions() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+                  <div className="grid grid-cols-2 gap-2" data-testid="session-mode-toggle">
+                    <button
+                      type="button"
+                      className={`flex items-center justify-center gap-2 rounded-lg border-2 p-3 text-sm font-medium transition-colors ${sessionMode === "full" ? "border-primary bg-primary/10 text-primary" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                      onClick={() => { setSessionMode("full"); form.setValue("sessionMode", "full"); }}
+                      data-testid="button-mode-full"
+                    >
+                      <Gauge className="w-5 h-5" />
+                      <div className="text-left">
+                        <div>Full Diagnostic</div>
+                        <div className="text-[10px] font-normal opacity-70">Gauges + temps + electrical</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className={`flex items-center justify-center gap-2 rounded-lg border-2 p-3 text-sm font-medium transition-colors ${sessionMode === "quick_check" ? "border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                      onClick={() => { setSessionMode("quick_check"); form.setValue("sessionMode", "quick_check"); form.setValue("refrigerantType", "R-410A"); }}
+                      data-testid="button-mode-quick"
+                    >
+                      <Zap className="w-5 h-5" />
+                      <div className="text-left">
+                        <div>Quick Check</div>
+                        <div className="text-[10px] font-normal opacity-70">Temps only — no gauges</div>
+                      </div>
+                    </button>
+                  </div>
                   <FormField
                     control={form.control}
                     name="name"
@@ -121,7 +150,7 @@ export default function Sessions() {
                       <FormItem>
                         <FormLabel>Session Name</FormLabel>
                         <FormControl>
-                          <Input placeholder="e.g., Carrier AC Unit - Smith Residence" {...field} data-testid="input-session-name" />
+                          <Input placeholder={sessionMode === "quick_check" ? "e.g., Quick Check - Smith Residence" : "e.g., Carrier AC Unit - Smith Residence"} {...field} data-testid="input-session-name" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -152,30 +181,6 @@ export default function Sessions() {
                     />
                     <FormField
                       control={form.control}
-                      name="refrigerantType"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Refrigerant</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value}>
-                            <FormControl>
-                              <SelectTrigger data-testid="select-refrigerant">
-                                <SelectValue placeholder="Select refrigerant" />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              {REFRIGERANT_TYPES.map((type) => (
-                                <SelectItem key={type} value={type}>{type}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
                       name="nominalTonnage"
                       render={({ field }) => (
                         <FormItem>
@@ -196,21 +201,24 @@ export default function Sessions() {
                         </FormItem>
                       )}
                     />
+                  </div>
+                  {sessionMode === "full" && (
+                  <div className="grid grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
-                      name="nominalAirflow"
+                      name="refrigerantType"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Airflow / Ton (CFM)</FormLabel>
-                          <Select onValueChange={(v) => field.onChange(parseFloat(v))} value={field.value ? String(field.value) : ""}>
+                          <FormLabel>Refrigerant</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
                             <FormControl>
-                              <SelectTrigger data-testid="select-airflow">
-                                <SelectValue placeholder="400 CFM/ton" />
+                              <SelectTrigger data-testid="select-refrigerant">
+                                <SelectValue placeholder="Select refrigerant" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {AIRFLOW_PER_TON.map((a) => (
-                                <SelectItem key={a} value={String(a)}>{a} CFM/ton</SelectItem>
+                              {REFRIGERANT_TYPES.map((type) => (
+                                <SelectItem key={type} value={type}>{type}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
@@ -218,8 +226,6 @@ export default function Sessions() {
                         </FormItem>
                       )}
                     />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
                       name="meteringDevice"
@@ -235,6 +241,32 @@ export default function Sessions() {
                             <SelectContent>
                               {METERING_DEVICES.map((d) => (
                                 <SelectItem key={d} value={d}>{d}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  )}
+                  {sessionMode === "full" && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField
+                      control={form.control}
+                      name="nominalAirflow"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Airflow / Ton (CFM)</FormLabel>
+                          <Select onValueChange={(v) => field.onChange(parseFloat(v))} value={field.value ? String(field.value) : ""}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-airflow">
+                                <SelectValue placeholder="400 CFM/ton" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {AIRFLOW_PER_TON.map((a) => (
+                                <SelectItem key={a} value={String(a)}>{a} CFM/ton</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>

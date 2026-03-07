@@ -79,6 +79,17 @@ export default function Readings() {
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
   const [readingMode, setReadingMode] = useState<"full" | "quick_check">("full");
+  const sessionModeAutoRef = useRef(false);
+  useEffect(() => {
+    if (sessionModeAutoRef.current) return;
+    const sessionId = preselectedSession || form.getValues("sessionId");
+    if (!sessionId || !sessions) return;
+    const s = sessions.find(s => s.id === sessionId);
+    if (s?.sessionMode === "quick_check") {
+      setReadingMode("quick_check");
+      sessionModeAutoRef.current = true;
+    }
+  }, [sessions, preselectedSession]);
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [bleScanning, setBleScanning] = useState(false);
   const [bleDevices, setBleDevices] = useState<TestoProbe[]>([]);

@@ -1212,8 +1212,9 @@ export default function Gauges() {
             session.nominalAirflow ?? 400,
             session.meteringDevice
           )) : [];
-        const overallStatus = getOverallStatus(checks);
-        const structured = isQuickCheck ? generateQuickCheckRecommendations(checks) : generateStructuredRecommendations(checks);
+        const hasNoData = !latestReading || checks.length === 0;
+        const overallStatus = hasNoData ? "fail" : getOverallStatus(checks);
+        const structured = hasNoData ? [] : (isQuickCheck ? generateQuickCheckRecommendations(checks) : generateStructuredRecommendations(checks));
         const failChecks = checks.filter(c => c.status === "fail");
         const warnChecks = checks.filter(c => c.status === "warning");
         const passChecks = checks.filter(c => c.status === "pass");
@@ -1255,11 +1256,19 @@ export default function Gauges() {
                   </span>
                 </div>
 
-                {!latestReading && (
-                  <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-readings">No readings available for diagnosis</p>
+                {hasNoData && (
+                  <div className="rounded-lg border border-red-300 dark:border-red-800/50 bg-red-50 dark:bg-red-900/15 p-4 text-center" data-testid="text-no-readings">
+                    <XCircle className="w-8 h-8 text-red-500 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-red-700 dark:text-red-400">Insufficient Data</p>
+                    <p className="text-xs text-red-600/80 dark:text-red-400/70 mt-1">
+                      {!latestReading
+                        ? "No measurements have been recorded. Take a reading to run system diagnostics."
+                        : "Not enough measurement data to properly interrogate the system. Record additional readings with temperature and pressure data."}
+                    </p>
+                  </div>
                 )}
 
-                {checks.length > 0 && (
+                {!hasNoData && checks.length > 0 && (
                   <div className="space-y-2">
                     {[...failChecks, ...warnChecks].map((c, i) => {
                       const causes = isQuickCheck ? getQuickCheckPotentialCauses(c, checks) : getPotentialCauses(c, checks);

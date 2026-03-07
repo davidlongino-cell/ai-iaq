@@ -59,8 +59,9 @@ export type Equipment = typeof equipment.$inferSelect;
 export const testSessions = pgTable("test_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
+  sessionMode: text("session_mode").notNull().default("full"),
   systemType: text("system_type").notNull(),
-  refrigerantType: text("refrigerant_type").notNull(),
+  refrigerantType: text("refrigerant_type").notNull().default("R-410A"),
   nominalTonnage: real("nominal_tonnage"),
   nominalAirflow: real("nominal_airflow"),
   seerRating: text("seer_rating"),
