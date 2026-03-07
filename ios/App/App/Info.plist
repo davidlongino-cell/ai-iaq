@@ -140,6 +140,11 @@
         <true/>
         <key>LSSupportsOpeningDocumentsInPlace</key>
         <true/>
+        <key>NSAppTransportSecurity</key>
+        <dict>
+                <key>NSAllowsLocalNetworking</key>
+                <true/>
+        </dict>
         <key>NSCameraUsageDescription</key>
         <string>HVAC Pro uses the camera to share a live video feed with your service manager during diagnostics.</string>
         <key>NSMicrophoneUsageDescription</key>

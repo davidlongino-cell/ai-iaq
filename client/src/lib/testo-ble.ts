@@ -375,8 +375,42 @@ export interface TestoLiveData {
 }
 
 const TESTO_SMART_API = "http://localhost:54000";
+const TESTO_SMART_API_ALT = "http://127.0.0.1:54000";
+
+async function nativeHttpGet(url: string): Promise<any | null> {
+  try {
+    const { CapacitorHttp } = await import("@capacitor/core");
+    const response = await CapacitorHttp.get({
+      url,
+      connectTimeout: 3000,
+      readTimeout: 3000,
+      headers: { "Accept": "application/json" },
+    });
+    if (response.status >= 200 && response.status < 300) {
+      return typeof response.data === "string" ? JSON.parse(response.data) : response.data;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export async function fetchTestoLiveData(): Promise<TestoLiveData | null> {
+  if (isCapacitorNative()) {
+    console.log("[Testo API] Trying native HTTP to localhost:54000...");
+    let data = await nativeHttpGet(`${TESTO_SMART_API}/api/data/live`);
+    if (!data) {
+      console.log("[Testo API] Trying 127.0.0.1:54000...");
+      data = await nativeHttpGet(`${TESTO_SMART_API_ALT}/api/data/live`);
+    }
+    if (data) {
+      console.log("[Testo API] Live data:", JSON.stringify(data));
+      return data as TestoLiveData;
+    }
+    console.log("[Testo API] Native HTTP failed - Testo Smart app may not be running or API not available on iOS");
+    return null;
+  }
+
   try {
     const response = await fetch(`${TESTO_SMART_API}/api/data/live`, {
       signal: AbortSignal.timeout(3000),
