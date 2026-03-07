@@ -219,7 +219,7 @@ export default function CustomerDetail() {
         });
       }
       const res = await apiRequest("POST", "/api/shelly/devices", {
-        name: gatewayName || `Shelly @ ${gatewayIp}`,
+        name: gatewayName || "Comfort Monitor",
         deviceIp: gatewayIp,
         customerId: params.id,
         authUser: gatewayAuth.user || undefined,
@@ -484,16 +484,16 @@ export default function CustomerDetail() {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-sm flex items-center gap-2"><Radio className="w-4 h-4" /> Gateways ({shellyDevicesList?.length || 0})</CardTitle>
+            <CardTitle className="text-sm flex items-center gap-2"><Radio className="w-4 h-4" /> Comfort Monitors ({shellyDevicesList?.length || 0})</CardTitle>
             <Dialog open={addGatewayOpen} onOpenChange={setAddGatewayOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="button-add-gateway">
-                  <Plus className="w-3 h-3 mr-1" /> Add Gateway
+                  <Plus className="w-3 h-3 mr-1" /> Add Monitor
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Add Shelly Gateway</DialogTitle>
+                  <DialogTitle>Add Comfort Monitor</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-3">
                   <div>
@@ -518,9 +518,9 @@ export default function CustomerDetail() {
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs font-medium">Name (optional)</label>
+                    <label className="text-xs font-medium">Install Location</label>
                     <Input
-                      placeholder="Condenser Monitor"
+                      placeholder="Attic, Garage, Hallway, Basement, Crawl Space..."
                       value={gatewayName}
                       onChange={(e) => setGatewayName(e.target.value)}
                       className="mt-1"
