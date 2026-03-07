@@ -80,16 +80,6 @@ export default function Readings() {
   const [savingImage, setSavingImage] = useState(false);
   const [readingMode, setReadingMode] = useState<"full" | "quick_check">("full");
   const sessionModeAutoRef = useRef(false);
-  useEffect(() => {
-    if (sessionModeAutoRef.current) return;
-    const sessionId = preselectedSession || form.getValues("sessionId");
-    if (!sessionId || !sessions) return;
-    const s = sessions.find(s => s.id === sessionId);
-    if (s?.sessionMode === "quick_check") {
-      setReadingMode("quick_check");
-      sessionModeAutoRef.current = true;
-    }
-  }, [sessions, preselectedSession]);
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [bleScanning, setBleScanning] = useState(false);
   const [bleDevices, setBleDevices] = useState<TestoProbe[]>([]);
@@ -104,6 +94,17 @@ export default function Readings() {
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
   });
+
+  useEffect(() => {
+    if (sessionModeAutoRef.current) return;
+    const sessionId = preselectedSession || form.getValues("sessionId");
+    if (!sessionId || !sessions) return;
+    const s = sessions.find(ss => ss.id === sessionId);
+    if (s?.sessionMode === "quick_check") {
+      setReadingMode("quick_check");
+      sessionModeAutoRef.current = true;
+    }
+  }, [sessions, preselectedSession]);
 
   const activeSessions = sessions?.filter((s) => s.status === "active") || [];
   const allSessions = sessions || [];
