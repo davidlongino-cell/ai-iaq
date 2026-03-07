@@ -11,6 +11,7 @@ const TESTO_MODEL_PATTERNS: Record<string, { label: string; fields: string[] }> 
   "549": { label: "549i - Refrigerant Manifold", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp"] },
   "550": { label: "550i/s - Smart Manifold", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp", "superheat", "subcooling"] },
   "557": { label: "557 - Digital Manifold", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp", "superheat", "subcooling"] },
+  "558": { label: "558 - Digital Manifold with Bluetooth", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp", "superheat", "subcooling"] },
   "552": { label: "552 - Digital Manifold", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp", "superheat", "subcooling"] },
   "570": { label: "570 - Digital Manifold Set", fields: ["lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp", "superheat", "subcooling"] },
   "115": { label: "115i - Clamp Thermometer", fields: ["suctionLineTemp", "liquidLineTemp", "dischargeLineTemp"] },
@@ -488,6 +489,21 @@ function findReading(readings: Record<string, number | string>, ...patterns: str
   return null;
 }
 
+function findAllReadings(readings: Record<string, number | string>, ...patterns: string[]): { value: number; unitKey: string; key: string }[] {
+  const results: { value: number; unitKey: string; key: string }[] = [];
+  const seen = new Set<string>();
+  for (const pattern of patterns) {
+    const lowerPattern = pattern.toLowerCase();
+    for (const [key, val] of Object.entries(readings)) {
+      if (typeof val === "number" && key.toLowerCase().includes(lowerPattern) && !key.endsWith("_unit") && !key.endsWith("_display") && !seen.has(key)) {
+        results.push({ value: val, unitKey: `${key}_unit`, key });
+        seen.add(key);
+      }
+    }
+  }
+  return results;
+}
+
 function getUnit(readings: Record<string, number | string>, unitKey: string): string {
   return String(readings[unitKey] || "").toLowerCase();
 }
@@ -513,8 +529,33 @@ export function mapTestoReadingsToFields(
 ): Record<string, number> {
   const mapped: Record<string, number> = {};
 
-  const pressure = findReading(readings, "pressure");
-  if (pressure) {
+  const allPressures = findAllReadings(readings, "pressure");
+  const isManifold = ["549", "550", "557", "558", "552", "570"].some(m => model.includes(m));
+
+  if (allPressures.length >= 2 && isManifold) {
+    const pressures = allPressures.map(p => {
+      const unit = getUnit(readings, p.unitKey);
+      let psi = p.value;
+      if (unit.includes("bar")) psi = convertBarToPsig(p.value);
+      else if (unit.includes("kpa")) psi = p.value * 0.145038;
+      else if (unit.includes("mpa")) psi = p.value * 145.038;
+      return { psi: Math.round(psi * 10) / 10, key: p.key };
+    });
+    const sorted = pressures.sort((a, b) => a.psi - b.psi);
+    const lowKey = sorted[0].key.toLowerCase();
+    const highKey = sorted[1].key.toLowerCase();
+    if (lowKey.includes("high") || lowKey.includes("hp") || lowKey.includes("discharge")) {
+      mapped.highPressure = sorted[0].psi;
+      mapped.lowPressure = sorted[1].psi;
+    } else if (highKey.includes("low") || highKey.includes("lp") || highKey.includes("suction")) {
+      mapped.lowPressure = sorted[1].psi;
+      mapped.highPressure = sorted[0].psi;
+    } else {
+      mapped.lowPressure = sorted[0].psi;
+      mapped.highPressure = sorted[1].psi;
+    }
+  } else if (allPressures.length === 1) {
+    const pressure = allPressures[0];
     const unit = getUnit(readings, pressure.unitKey);
     let psi = pressure.value;
     if (unit.includes("bar")) psi = convertBarToPsig(pressure.value);
@@ -529,8 +570,28 @@ export function mapTestoReadingsToFields(
     }
   }
 
-  const tempReading = findReading(readings, "temperature", "temp", "linetemperature");
-  if (tempReading) {
+  const allTemps = findAllReadings(readings, "temperature", "temp", "linetemperature");
+
+  if (allTemps.length >= 2 && isManifold) {
+    for (const tempR of allTemps) {
+      const unit = getUnit(readings, tempR.unitKey);
+      let fahrenheit = tempR.value;
+      if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(tempR.value);
+      fahrenheit = Math.round(fahrenheit * 10) / 10;
+
+      const lk = tempR.key.toLowerCase();
+      if (lk.includes("suction") || lk.includes("low") || lk.includes("lp")) {
+        mapped.suctionLineTemp = fahrenheit;
+      } else if (lk.includes("liquid") || lk.includes("high") || lk.includes("hp") || lk.includes("discharge")) {
+        mapped.liquidLineTemp = fahrenheit;
+      } else if (!mapped.suctionLineTemp) {
+        mapped.suctionLineTemp = fahrenheit;
+      } else if (!mapped.liquidLineTemp) {
+        mapped.liquidLineTemp = fahrenheit;
+      }
+    }
+  } else if (allTemps.length >= 1) {
+    const tempReading = allTemps[0];
     const unit = getUnit(readings, tempReading.unitKey);
     let fahrenheit = tempReading.value;
     if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(tempReading.value);
@@ -539,8 +600,7 @@ export function mapTestoReadingsToFields(
     if (assignment && assignment !== "auto" && !assignment.includes("Pressure")) {
       mapped[assignment] = fahrenheit;
     } else {
-      const lk = Object.keys(readings).find(k => typeof readings[k] === "number" && (k.toLowerCase().includes("temp") || k.toLowerCase().includes("temperature")))?.toLowerCase() || "";
-
+      const lk = tempReading.key.toLowerCase();
       if (lk.includes("suction")) mapped.suctionLineTemp = fahrenheit;
       else if (lk.includes("liquid")) mapped.liquidLineTemp = fahrenheit;
       else if (lk.includes("discharge")) mapped.dischargeLineTemp = fahrenheit;
@@ -567,6 +627,23 @@ export function mapTestoReadingsToFields(
   const velocity = findReading(readings, "velocity", "airspeed", "windspeed");
   if (velocity) {
     mapped.airflowCFM = Math.round(velocity.value * 10) / 10;
+  }
+
+  if (isManifold) {
+    const sh = findReading(readings, "superheat");
+    if (sh) {
+      const unit = getUnit(readings, sh.unitKey);
+      let val = sh.value;
+      if (unit.includes("°c") || unit.includes("k")) val = val * 9 / 5;
+      mapped.superheat = Math.round(val * 10) / 10;
+    }
+    const sc = findReading(readings, "subcooling");
+    if (sc) {
+      const unit = getUnit(readings, sc.unitKey);
+      let val = sc.value;
+      if (unit.includes("°c") || unit.includes("k")) val = val * 9 / 5;
+      mapped.subcooling = Math.round(val * 10) / 10;
+    }
   }
 
   return mapped;
