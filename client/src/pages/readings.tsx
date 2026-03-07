@@ -778,11 +778,14 @@ export default function Readings() {
     setScanning(false);
   }, [applyLiveData, toast, tryLocalhost]);
 
+  const bleScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const startBleScan = useCallback(async () => {
     setBleScanning(true);
     setBleDevices([]);
     setBleError("");
     try {
+      console.log("[BLE UI] Starting scan...");
       await scanForDevices((probe) => {
         console.log("[BLE UI] Device found:", probe.name, probe.model, probe.rssi);
         setBleDevices((prev) => {
@@ -790,7 +793,10 @@ export default function Readings() {
           return [...prev, probe];
         });
       }, 15000);
-      setTimeout(() => setBleScanning(false), 15000);
+      bleScanTimerRef.current = setTimeout(() => {
+        console.log("[BLE UI] Scan timer expired, stopping");
+        setBleScanning(false);
+      }, 15500);
     } catch (err: any) {
       const errorMsg = err.message || "Bluetooth scan failed";
       console.error("[BLE UI] Scan error:", errorMsg);
@@ -800,7 +806,16 @@ export default function Readings() {
   }, []);
 
   const stopBleScan = useCallback(async () => {
-    await stopScan();
+    console.log("[BLE UI] Stop button pressed");
+    if (bleScanTimerRef.current) {
+      clearTimeout(bleScanTimerRef.current);
+      bleScanTimerRef.current = null;
+    }
+    try {
+      await stopScan();
+    } catch (e) {
+      console.warn("[BLE UI] Stop error:", e);
+    }
     setBleScanning(false);
   }, []);
 
