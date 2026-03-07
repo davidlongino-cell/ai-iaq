@@ -784,12 +784,13 @@ export default function Readings() {
     setBleError("");
     try {
       await scanForDevices((probe) => {
+        console.log("[BLE UI] Device found:", probe.name, probe.model, probe.rssi);
         setBleDevices((prev) => {
           if (prev.find((p) => p.deviceId === probe.deviceId)) return prev;
           return [...prev, probe];
         });
-      }, 10000);
-      setTimeout(() => setBleScanning(false), 10000);
+      }, 15000);
+      setTimeout(() => setBleScanning(false), 15000);
     } catch (err: any) {
       const errorMsg = err.message || "Bluetooth scan failed";
       console.error("[BLE UI] Scan error:", errorMsg);
