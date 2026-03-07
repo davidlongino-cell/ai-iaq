@@ -297,6 +297,7 @@ export default function Sessions() {
                       )}
                     />
                   </div>
+                  )}
                   {customers && customers.length > 0 && (
                     <div>
                       <label className="text-sm font-medium">Link to Existing Customer</label>
