@@ -327,12 +327,18 @@ export default function LiveView() {
         setCameraAvailable(msg.available);
         if (msg.available) {
           setVideoState("waiting");
+          setNeedsPlayTap(false);
         } else {
           peerConnectionRef.current?.close();
           peerConnectionRef.current = null;
           broadcasterIdRef.current = null;
-          if (videoRef.current) videoRef.current.srcObject = null;
+          if (videoRef.current) {
+            videoRef.current.srcObject = null;
+            videoRef.current.onplaying = null;
+            videoRef.current.ontimeupdate = null;
+          }
           setVideoState("waiting");
+          setNeedsPlayTap(false);
         }
       } else if (msg.type === "testo_live_update" && msg.data) {
         setTestoLiveData(msg.data);
