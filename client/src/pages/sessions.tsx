@@ -50,7 +50,7 @@ type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
 
 export default function Sessions() {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [typeFilter, setTypeFilter] = useState<"all" | "full" | "quick">("all");
+  const [sessionPreset, setSessionPreset] = useState<"full" | "quick">("full");
   const { toast } = useToast();
 
   const { data: sessions, isLoading } = useQuery<TestSession[]>({
@@ -69,11 +69,19 @@ export default function Sessions() {
 
   const toggleTestType = (type: TestType) => {
     setSelectedTestTypes(prev => {
+      let next: TestType[];
       if (prev.includes(type)) {
         if (prev.length === 1) return prev;
-        return prev.filter(t => t !== type);
+        next = prev.filter(t => t !== type);
+      } else {
+        next = [...prev, type];
       }
-      return [...prev, type];
+      if (next.length === 1 && next[0] === "temperature") {
+        setSessionPreset("quick");
+      } else {
+        setSessionPreset("full");
+      }
+      return next;
     });
   };
 
@@ -110,6 +118,7 @@ export default function Sessions() {
       setDialogOpen(false);
       form.reset();
       setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
+      setSessionPreset("full");
       toast({ title: "Session Created", description: "New test session has been created." });
     },
     onError: (error) => {
@@ -151,13 +160,40 @@ export default function Sessions() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+                  <div className="grid grid-cols-2 gap-2" data-testid="session-preset-selector">
+                    <button
+                      type="button"
+                      className={`flex flex-col items-center gap-1 rounded-lg border-2 px-3 py-3 text-sm font-medium transition-colors cursor-pointer ${sessionPreset === "full" ? "border-primary bg-primary/10 text-primary" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                      onClick={() => {
+                        setSessionPreset("full");
+                        setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
+                      }}
+                      data-testid="button-preset-full"
+                    >
+                      <ClipboardList className="w-5 h-5" />
+                      Full Test
+                    </button>
+                    <button
+                      type="button"
+                      className={`flex flex-col items-center gap-1 rounded-lg border-2 px-3 py-3 text-sm font-medium transition-colors cursor-pointer ${sessionPreset === "quick" ? "border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                      onClick={() => {
+                        setSessionPreset("quick");
+                        setSelectedTestTypes(["temperature"]);
+                      }}
+                      data-testid="button-preset-quick"
+                    >
+                      <Thermometer className="w-5 h-5" />
+                      Quick Check
+                    </button>
+                  </div>
+
                   <div data-testid="test-type-selection">
                     <div className="flex items-center justify-between mb-2">
                       <label className="text-sm font-medium">Test Types</label>
                       <button
                         type="button"
                         className="text-xs text-primary hover:underline"
-                        onClick={selectAllTypes}
+                        onClick={() => { selectAllTypes(); setSessionPreset("full"); }}
                         data-testid="button-select-all-types"
                       >
                         Select All
@@ -444,38 +480,15 @@ export default function Sessions() {
           </Dialog>
         </div>
 
-        <div className="flex gap-1" data-testid="session-type-filter">
-          {(["all", "full", "quick"] as const).map(f => (
-            <Button
-              key={f}
-              type="button"
-              variant={typeFilter === f ? "default" : "outline"}
-              size="sm"
-              onClick={() => setTypeFilter(f)}
-              data-testid={`button-filter-${f}`}
-            >
-              {f === "all" ? "All" : f === "full" ? "Full Test" : "Quick Check"}
-            </Button>
-          ))}
-        </div>
-
         {isLoading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-24 w-full" />
             ))}
           </div>
-        ) : sessions && sessions.filter(s => {
-          if (typeFilter === "all") return true;
-          const isQuick = s.testTypes?.length === 1 && s.testTypes[0] === "temperature";
-          return typeFilter === "quick" ? isQuick : !isQuick;
-        }).length > 0 ? (
+        ) : sessions && sessions.length > 0 ? (
           <div className="space-y-3">
-            {sessions.filter(s => {
-              if (typeFilter === "all") return true;
-              const isQuick = s.testTypes?.length === 1 && s.testTypes[0] === "temperature";
-              return typeFilter === "quick" ? isQuick : !isQuick;
-            }).map((session) => (
+            {sessions.map((session) => (
               <Link key={session.id} href={`/sessions/${session.id}`}>
                 <Card className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`}>
                   <CardContent className="p-4">
@@ -534,9 +547,7 @@ export default function Sessions() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16">
               <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
-              <p className="text-lg font-medium text-muted-foreground">
-                {typeFilter === "full" ? "No full test sessions" : typeFilter === "quick" ? "No quick check sessions" : "No sessions"}
-              </p>
+              <p className="text-lg font-medium text-muted-foreground">No sessions</p>
               <p className="text-sm text-muted-foreground/70 mt-1">
                 Create a new session to start diagnostics.
               </p>
