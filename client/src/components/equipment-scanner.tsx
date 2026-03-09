@@ -39,16 +39,22 @@ export function EquipmentScanner({ sessionId, unitType, onClose }: EquipmentScan
 
   const startCamera = useCallback(async () => {
     try {
+      setCameraActive(true);
+      await new Promise(resolve => setTimeout(resolve, 100));
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }
       });
       streamRef.current = stream;
       if (videoRef.current) {
+        videoRef.current.setAttribute("playsinline", "true");
+        videoRef.current.setAttribute("webkit-playsinline", "true");
         videoRef.current.srcObject = stream;
-        videoRef.current.play();
+        videoRef.current.onloadedmetadata = () => {
+          videoRef.current?.play().catch(() => {});
+        };
       }
-      setCameraActive(true);
     } catch (err) {
+      setCameraActive(false);
       toast({ title: "Camera Error", description: "Could not access camera. Try uploading a photo instead.", variant: "destructive" });
     }
   }, [toast]);
@@ -170,7 +176,7 @@ export function EquipmentScanner({ sessionId, unitType, onClose }: EquipmentScan
 
         {cameraActive && (
           <div className="relative h-full bg-black flex items-center justify-center">
-            <video ref={videoRef} className="max-h-full max-w-full" playsInline autoPlay muted />
+            <video ref={videoRef} className="max-h-full max-w-full object-cover w-full h-full" playsInline autoPlay muted webkit-playsinline="true" />
             <div className="absolute inset-x-0 bottom-0 p-4 flex justify-center">
               <Button
                 size="lg"
