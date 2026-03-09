@@ -50,6 +50,7 @@ type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
 
 export default function Sessions() {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"active" | "completed" | "all">("all");
   const { toast } = useToast();
 
   const { data: sessions, isLoading } = useQuery<TestSession[]>({
@@ -443,15 +444,30 @@ export default function Sessions() {
           </Dialog>
         </div>
 
+        <div className="flex gap-1" data-testid="session-status-filter">
+          {(["all", "active", "completed"] as const).map(f => (
+            <Button
+              key={f}
+              type="button"
+              variant={statusFilter === f ? "default" : "outline"}
+              size="sm"
+              onClick={() => setStatusFilter(f)}
+              data-testid={`button-filter-${f}`}
+            >
+              {f === "all" ? "All" : f === "active" ? "Active" : "Completed"}
+            </Button>
+          ))}
+        </div>
+
         {isLoading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-24 w-full" />
             ))}
           </div>
-        ) : sessions && sessions.filter(s => s.status === "active").length > 0 ? (
+        ) : sessions && sessions.filter(s => statusFilter === "all" || s.status === statusFilter).length > 0 ? (
           <div className="space-y-3">
-            {sessions.filter(s => s.status === "active").map((session) => (
+            {sessions.filter(s => statusFilter === "all" || s.status === statusFilter).map((session) => (
               <Link key={session.id} href={`/sessions/${session.id}`}>
                 <Card className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`}>
                   <CardContent className="p-4">
@@ -510,9 +526,11 @@ export default function Sessions() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16">
               <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
-              <p className="text-lg font-medium text-muted-foreground">No active sessions</p>
+              <p className="text-lg font-medium text-muted-foreground">
+                {statusFilter === "active" ? "No active sessions" : statusFilter === "completed" ? "No completed sessions" : "No sessions"}
+              </p>
               <p className="text-sm text-muted-foreground/70 mt-1">
-                Create a new session to start diagnostics. Completed sessions are under Customers.
+                {statusFilter === "active" ? "Create a new session to start diagnostics." : "Create a new session to start diagnostics."}
               </p>
               <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
                 <Plus className="w-4 h-4 mr-2" />
