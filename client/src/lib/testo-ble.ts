@@ -21,12 +21,12 @@ const TESTO_MODEL_PATTERNS: Record<string, { label: string; fields: string[] }> 
   "635": { label: "635 - Thermo-Hygrometer", fields: ["outdoorAirTemp", "weatherHumidity", "dewPoint"] },
   "510": { label: "510i - Differential Pressure", fields: ["totalExternalStaticPressure"] },
   "512": { label: "512 - Differential Pressure", fields: ["totalExternalStaticPressure"] },
-  "405": { label: "405i - Hot Wire Anemometer", fields: ["returnTemp"] },
-  "410": { label: "410i - Vane Anemometer", fields: ["returnTemp"] },
-  "416": { label: "416 - Vane Anemometer", fields: ["returnTemp"] },
-  "417": { label: "417 - Vane Anemometer", fields: ["returnTemp"] },
-  "420": { label: "420 - IAQ Anemometer", fields: ["returnTemp", "weatherHumidity"] },
-  "440": { label: "440 - Air Velocity/IAQ", fields: ["returnTemp", "weatherHumidity", "totalExternalStaticPressure"] },
+  "405": { label: "405i - Hot Wire Anemometer", fields: ["returnTemp", "airVelocityFpm"] },
+  "410": { label: "410i - Vane Anemometer", fields: ["returnTemp", "airVelocityFpm"] },
+  "416": { label: "416 - Vane Anemometer", fields: ["returnTemp", "airVelocityFpm"] },
+  "417": { label: "417 - Vane Anemometer", fields: ["returnTemp", "airVelocityFpm"] },
+  "420": { label: "420 - IAQ Anemometer", fields: ["returnTemp", "airVelocityFpm", "weatherHumidity"] },
+  "440": { label: "440 - Air Velocity/IAQ", fields: ["returnTemp", "airVelocityFpm", "weatherHumidity", "totalExternalStaticPressure"] },
   "770": { label: "770-3 - Clamp Meter", fields: ["condenserAmperage"] },
   "760": { label: "760-3 - Digital Multimeter", fields: ["condenserVoltage"] },
   "755": { label: "755 - Digital Multimeter", fields: ["condenserVoltage", "condenserAmperage"] },
@@ -637,7 +637,7 @@ export function mapTestoReadingsToFields(
 
   const velocity = findReading(readings, "velocity", "airspeed", "windspeed");
   if (velocity) {
-    mapped.airflowCFM = Math.round(velocity.value * 10) / 10;
+    mapped.airVelocityFpm = Math.round(velocity.value * 10) / 10;
   }
 
   if (isManifold) {

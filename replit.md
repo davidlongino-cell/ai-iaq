@@ -17,7 +17,8 @@ The application follows a client-server architecture.
     - **Cross-parameter Correlation**: An engine analyzes multiple readings for root-cause diagnosis, providing structured and prioritized recommendations with detailed action steps.
     - **Testo Integration**: Supports multiple data import methods including official App-to-App protocol, file/paste import (TJF, JSON, CSV), and direct Bluetooth Low Energy (BLE) communication via Capacitor for native apps.
     - **Live Viewing**: Utilizes WebSockets for real-time streaming of session data and live camera feeds from the technician's device to remote viewers.
-    - **Shelly IoT Integration**: Connects with Shelly Plus 1PM and Add-On devices to gather power metering and sensor data, mapping them to HVAC measurement points.
+    - **Shelly IoT Integration**: Connects with Shelly Plus 1PM and Add-On devices to gather power metering and sensor data, mapping them to HVAC measurement points. Comfort Monitor management on customer detail pages with scan/test/add/poll/delete workflow.
+    - **Airflow Balancing**: Per-register duct measurement with FPM input (from Testo 410 anemometer), duct size (round diameter or rectangular W×H), server-side CFM calculation, running total CFM, and per-customer storage. Accessible as an "Airflow" tab in session detail.
     - **Equipment Nameplate Scanning**: Leverages Gemini 2.5 Flash vision AI via Replit AI Integrations to extract equipment data from nameplate photos, auto-populating session fields like refrigerant type, tonnage, and SEER rating.
     - **Customer Management**: Automates customer and equipment record creation upon session completion, provides warranty lookups, and tracks service history.
     - **Security**: Employs `trust proxy`, standard security headers, WebSocket authorization, and server-side access for all API keys.

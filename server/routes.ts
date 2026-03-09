@@ -2052,6 +2052,55 @@ Example response:
     res.status(204).send();
   });
 
+  app.get("/api/sessions/:id/airflow-readings", async (req, res) => {
+    const readings = await storage.getAirflowReadings(req.params.id);
+    res.json(readings);
+  });
+
+  app.post("/api/sessions/:id/airflow-readings", async (req, res) => {
+    const session = await storage.getSession(req.params.id);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+
+    const { location, ductShape, ductWidth, ductHeight, fpm, tempF, notes, customerId } = req.body;
+    if (!location || !fpm || !ductWidth) {
+      return res.status(400).json({ message: "Missing required fields: location, fpm, ductWidth" });
+    }
+    if (ductShape === "rectangular" && !ductHeight) {
+      return res.status(400).json({ message: "Height is required for rectangular ducts" });
+    }
+    if (parseFloat(fpm) <= 0 || parseFloat(ductWidth) <= 0) {
+      return res.status(400).json({ message: "FPM and duct dimensions must be positive" });
+    }
+
+    let cfm: number;
+    if (ductShape === "rectangular") {
+      cfm = fpm * (ductWidth * ductHeight) / 144;
+    } else {
+      const radiusFt = (ductWidth / 2) / 12;
+      cfm = fpm * Math.PI * radiusFt * radiusFt;
+    }
+    cfm = Math.round(cfm * 10) / 10;
+
+    const reading = await storage.createAirflowReading({
+      sessionId: req.params.id,
+      customerId: customerId || session.customerId || null,
+      location,
+      ductShape: ductShape || "round",
+      ductWidth: parseFloat(ductWidth),
+      ductHeight: ductHeight ? parseFloat(ductHeight) : null,
+      fpm: parseFloat(fpm),
+      cfm,
+      tempF: tempF ? parseFloat(tempF) : null,
+      notes: notes || null,
+    });
+    res.status(201).json(reading);
+  });
+
+  app.delete("/api/airflow-readings/:id", async (req, res) => {
+    await storage.deleteAirflowReading(req.params.id);
+    res.status(204).send();
+  });
+
   app.get("/api/testo/callback", (req, res) => {
     const json = req.query.json as string;
     if (!json) {

@@ -2,6 +2,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/status-badge";
 import { GaugeDisplay } from "@/components/gauge-display";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +11,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getPotentialCauses } from "@/lib/hvac-diagnostics";
 import type { PotentialCause } from "@/lib/hvac-diagnostics";
+import { useState } from "react";
 import {
   ArrowLeft,
   Plus,
@@ -22,8 +25,11 @@ import {
   TrendingUp,
   Camera,
   Trash2,
+  Loader2,
+  MapPin,
+  RulerIcon,
 } from "lucide-react";
-import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
+import type { TestSession, Reading, DiagnosticResult, AirflowReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { calculatePerformance } from "@/lib/hvac-diagnostics";
@@ -48,6 +54,64 @@ export default function SessionDetail() {
   const { data: sessionImages } = useQuery<{ id: string; fileName: string; fileType: string; source: string; label: string | null; createdAt: string }[]>({
     queryKey: ["/api/sessions", id, "images"],
   });
+
+  const { data: airflowData } = useQuery<AirflowReading[]>({
+    queryKey: ["/api/sessions", id, "airflow-readings"],
+  });
+
+  const [afLocation, setAfLocation] = useState("");
+  const [afShape, setAfShape] = useState<"round" | "rectangular">("round");
+  const [afWidth, setAfWidth] = useState("");
+  const [afHeight, setAfHeight] = useState("");
+  const [afFpm, setAfFpm] = useState("");
+  const [afTemp, setAfTemp] = useState("");
+
+  const addAirflowMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/sessions/${id}/airflow-readings`, {
+        location: afLocation,
+        ductShape: afShape,
+        ductWidth: parseFloat(afWidth),
+        ductHeight: afShape === "rectangular" ? parseFloat(afHeight) : null,
+        fpm: parseFloat(afFpm),
+        tempF: afTemp ? parseFloat(afTemp) : null,
+        customerId: session?.customerId || null,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", id, "airflow-readings"] });
+      toast({ title: "Duct Reading Added" });
+      setAfLocation("");
+      setAfFpm("");
+      setAfTemp("");
+    },
+  });
+
+  const deleteAirflowMutation = useMutation({
+    mutationFn: async (readingId: string) => {
+      await apiRequest("DELETE", `/api/airflow-readings/${readingId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", id, "airflow-readings"] });
+      toast({ title: "Duct Reading Removed" });
+    },
+  });
+
+  const totalCfm = airflowData?.reduce((sum, r) => sum + r.cfm, 0) ?? 0;
+
+  function calcPreviewCfm(): number | null {
+    const w = parseFloat(afWidth);
+    const fpm = parseFloat(afFpm);
+    if (!w || !fpm) return null;
+    if (afShape === "rectangular") {
+      const h = parseFloat(afHeight);
+      if (!h) return null;
+      return Math.round(fpm * (w * h) / 144 * 10) / 10;
+    }
+    const r = (w / 2) / 12;
+    return Math.round(fpm * Math.PI * r * r * 10) / 10;
+  }
 
   const completeMutation = useMutation({
     mutationFn: async () => {
@@ -194,6 +258,10 @@ export default function SessionDetail() {
             <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
             <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
             <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
+            <TabsTrigger value="airflow" data-testid="tab-airflow">
+              <Wind className="w-3 h-3 mr-1" />
+              Airflow ({airflowData?.length || 0})
+            </TabsTrigger>
             {sessionImages && sessionImages.length > 0 && (
               <TabsTrigger value="images" data-testid="tab-images">
                 <Camera className="w-3 h-3 mr-1" />
@@ -671,6 +739,180 @@ export default function SessionDetail() {
                   <TrendingUp className="w-10 h-10 text-muted-foreground/30 mb-3" />
                   <p className="text-muted-foreground">No performance data available</p>
                   <p className="text-sm text-muted-foreground/70 mt-1">Add readings to calculate performance</p>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          <TabsContent value="airflow" className="mt-4 space-y-4">
+            {totalCfm > 0 && (
+              <Card className="border-primary/20 bg-primary/5">
+                <CardContent className="py-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Wind className="w-5 h-5 text-primary" />
+                      <span className="font-semibold text-lg" data-testid="text-total-cfm">Total CFM: {Math.round(totalCfm)}</span>
+                    </div>
+                    <Badge variant="outline" data-testid="text-duct-count">{airflowData?.length || 0} register{(airflowData?.length || 0) !== 1 ? "s" : ""}</Badge>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Plus className="w-4 h-4" /> Add Register / Duct Reading
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div>
+                  <label className="text-xs font-medium">Location</label>
+                  <Input
+                    placeholder="Master Bedroom, Kitchen, Hallway..."
+                    value={afLocation}
+                    onChange={(e) => setAfLocation(e.target.value)}
+                    className="mt-1"
+                    data-testid="input-airflow-location"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Duct Shape</label>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant={afShape === "round" ? "default" : "outline"}
+                      onClick={() => setAfShape("round")}
+                      data-testid="button-shape-round"
+                    >
+                      Round
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={afShape === "rectangular" ? "default" : "outline"}
+                      onClick={() => setAfShape("rectangular")}
+                      data-testid="button-shape-rectangular"
+                    >
+                      Rectangular
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-medium">{afShape === "round" ? "Diameter (inches)" : "Width (inches)"}</label>
+                    <Input
+                      type="number"
+                      placeholder={afShape === "round" ? "6" : "12"}
+                      value={afWidth}
+                      onChange={(e) => setAfWidth(e.target.value)}
+                      className="mt-1"
+                      data-testid="input-airflow-width"
+                    />
+                  </div>
+                  {afShape === "rectangular" && (
+                    <div>
+                      <label className="text-xs font-medium">Height (inches)</label>
+                      <Input
+                        type="number"
+                        placeholder="8"
+                        value={afHeight}
+                        onChange={(e) => setAfHeight(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-airflow-height"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="text-xs font-medium">Air Velocity (FPM)</label>
+                    <Input
+                      type="number"
+                      placeholder="500"
+                      value={afFpm}
+                      onChange={(e) => setAfFpm(e.target.value)}
+                      className="mt-1"
+                      data-testid="input-airflow-fpm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium">Temp °F (from Testo)</label>
+                    <Input
+                      type="number"
+                      placeholder="55"
+                      value={afTemp}
+                      onChange={(e) => setAfTemp(e.target.value)}
+                      className="mt-1"
+                      data-testid="input-airflow-temp"
+                    />
+                  </div>
+                </div>
+
+                {calcPreviewCfm() !== null && (
+                  <div className="text-sm font-medium text-primary bg-primary/5 rounded-lg p-2 text-center" data-testid="text-cfm-preview">
+                    Calculated CFM: {calcPreviewCfm()} CFM
+                  </div>
+                )}
+
+                <Button
+                  className="w-full"
+                  onClick={() => addAirflowMutation.mutate()}
+                  disabled={!afLocation || !afFpm || !afWidth || addAirflowMutation.isPending}
+                  data-testid="button-add-airflow"
+                >
+                  {addAirflowMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+                  Add Reading
+                </Button>
+              </CardContent>
+            </Card>
+
+            {airflowData && airflowData.length > 0 ? (
+              <div className="space-y-2">
+                {airflowData.map((r) => (
+                  <Card key={r.id} data-testid={`card-airflow-${r.id}`}>
+                    <CardContent className="py-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <MapPin className="w-4 h-4 text-primary" />
+                          <span className="font-medium text-sm">{r.location}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg font-bold text-primary" data-testid={`text-cfm-${r.id}`}>{Math.round(r.cfm)} CFM</span>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="text-red-500 hover:text-red-600"
+                            onClick={() => deleteAirflowMutation.mutate(r.id)}
+                            data-testid={`button-delete-airflow-${r.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-3 mt-2 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <RulerIcon className="w-3 h-3" />
+                          {r.ductShape === "round" ? `${r.ductWidth}" round` : `${r.ductWidth}" × ${r.ductHeight}"`}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Wind className="w-3 h-3" /> {r.fpm} FPM
+                        </span>
+                        {r.tempF && (
+                          <span className="flex items-center gap-1">
+                            <Thermometer className="w-3 h-3" /> {r.tempF}°F
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : (
+              <Card>
+                <CardContent className="flex flex-col items-center justify-center py-12">
+                  <Wind className="w-10 h-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No airflow readings yet</p>
+                  <p className="text-sm text-muted-foreground/70 mt-1">Use the form above to measure each register</p>
                 </CardContent>
               </Card>
             )}

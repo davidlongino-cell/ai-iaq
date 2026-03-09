@@ -1,0 +1,103 @@
+{"83759659":{"CondensatingTemperature":"-26.9°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.6psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  CapacitorHttp get 55100988
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100989
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.1°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.4psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.1°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.4psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.1°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.4psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.1°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.4psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100990
+⚡️  TO JS {"status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.1°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.4psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.1°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.4psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100991
+⚡️  To Native ->  CapacitorHttp get 55100992
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.3°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.3psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.3°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.3psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.3°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.3psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.3°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.3psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100993
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.3°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.3psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.3°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.3psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100994
+⚡️  To Native ->  CapacitorHttp get 55100995
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"status":200,"url":"http:\/\/localhost:54000\/api\/data\/live","data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.6°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.1psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.6°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.1psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.6°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.1psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.6°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.1psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100996
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"status":200,"url":"http:\/\/localhost:54000\/api\/data\/live","data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.6°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"20.1psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.6°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"20.1psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  CapacitorHttp get 55100997
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55100998
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  TO JS {"status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  ⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+CapacitorHttp get 55100999
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  ⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+CapacitorHttp get 55101000
+⚡️  To Native ->  CapacitorHttp get 55101001
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55101002
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  CapacitorHttp get 55101003
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55101004
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  TO JS {"status":200,"url":"http:\/\/localhost:54000\/api\/data\/live","data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  TO JS {"status":200,"url":"http:\/\/localhost:54000\/api\/data\/live","data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55101005
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  ⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+CapacitorHttp get 55101006
+⚡️  To Native ->  CapacitorHttp get 55101007
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  ⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+CapacitorHttp get 55101008
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55101009
+⚡️  TO JS {"url":"http:\/\/localhost:54000\/api\/data\/live","status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+⚡️  To Native ->  CapacitorHttp get 55101010
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\"SuperHeating
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}
+⚡️  To Native ->  CapacitorHttp ⚡️  [log] - [Testo API] Trying native HTTP to localhost:54000...
+get 55101011
+nw_path_necp_check_for_updates Failed to copy updated result (22)
+⚡️  TO JS {"status":200,"data":"{\"83759659\":{\"CondensatingTemperature\":\"-27.8°F\",\"DeviceId\":\"T557s\",\"EvaporatingTemperature\":\"-61.0°F\",\"PressureHigh\":\"19.9psi\",\"PressureLow\":\"0.0psi\",\"Serial\":\"83759659\",\"SubCoolingTemperature\":\"xxx°F\",\
+⚡️  [log] - [Testo API] Live data: {"83759659":{"CondensatingTemperature":"-27.8°F","DeviceId":"T557s","EvaporatingTemperature":"-61.0°F","PressureHigh":"19.9psi","PressureLow":"0.0psi","Serial":"83759659","SubCoolingTemperature":"xxx°F","SuperHeatingTemperature":"xxx°F","TemperatureHigh":"-°F","TemperatureLow":"-°F"},"AppVersion":"30.2.16.97471"}

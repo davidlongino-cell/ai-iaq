@@ -321,3 +321,26 @@ export const insertShellyDeviceSchema = createInsertSchema(shellyDevices).omit({
 
 export type InsertShellyDevice = z.infer<typeof insertShellyDeviceSchema>;
 export type ShellyDevice = typeof shellyDevices.$inferSelect;
+
+export const airflowReadings = pgTable("airflow_readings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  customerId: varchar("customer_id"),
+  location: text("location").notNull(),
+  ductShape: text("duct_shape").notNull().default("round"),
+  ductWidth: real("duct_width").notNull(),
+  ductHeight: real("duct_height"),
+  fpm: real("fpm").notNull(),
+  cfm: real("cfm").notNull(),
+  tempF: real("temp_f"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAirflowReadingSchema = createInsertSchema(airflowReadings).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAirflowReading = z.infer<typeof insertAirflowReadingSchema>;
+export type AirflowReading = typeof airflowReadings.$inferSelect;

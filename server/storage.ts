@@ -15,6 +15,8 @@ import {
   type InsertCustomer,
   type Equipment,
   type InsertEquipment,
+  type AirflowReading,
+  type InsertAirflowReading,
   users,
   testSessions,
   readings,
@@ -23,6 +25,7 @@ import {
   sessionImages,
   customers,
   equipment,
+  airflowReadings,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and } from "drizzle-orm";
@@ -65,6 +68,9 @@ export interface IStorage {
   updateEquipment(id: string, data: Partial<InsertEquipment>): Promise<Equipment | undefined>;
   deleteEquipment(id: string): Promise<void>;
   getSessionsByCustomer(customerId: string): Promise<TestSession[]>;
+  getAirflowReadings(sessionId: string): Promise<AirflowReading[]>;
+  createAirflowReading(data: InsertAirflowReading): Promise<AirflowReading>;
+  deleteAirflowReading(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -253,6 +259,19 @@ export class DatabaseStorage implements IStorage {
 
   async getSessionsByCustomer(customerId: string): Promise<TestSession[]> {
     return db.select().from(testSessions).where(eq(testSessions.customerId, customerId)).orderBy(desc(testSessions.createdAt));
+  }
+
+  async getAirflowReadings(sessionId: string): Promise<AirflowReading[]> {
+    return db.select().from(airflowReadings).where(eq(airflowReadings.sessionId, sessionId)).orderBy(airflowReadings.createdAt);
+  }
+
+  async createAirflowReading(data: InsertAirflowReading): Promise<AirflowReading> {
+    const [created] = await db.insert(airflowReadings).values(data).returning();
+    return created;
+  }
+
+  async deleteAirflowReading(id: string): Promise<void> {
+    await db.delete(airflowReadings).where(eq(airflowReadings.id, id));
   }
 }
 
