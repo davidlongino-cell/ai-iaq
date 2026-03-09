@@ -1840,6 +1840,114 @@ export default function Readings() {
                   No gauge hookup needed. Use clamp-on pipe temps and indoor/outdoor air measurements to evaluate system performance. Enthalpy, wet bulb, dew point, and temperature split are calculated automatically.
                 </AlertDescription>
               </Alert>
+
+              <div className="rounded-md border border-green-500/30 bg-green-50/50 dark:bg-green-950/20 p-3 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Bluetooth className="w-4 h-4 text-green-600" />
+                  <p className="text-xs font-semibold">Testo Probe Auto-Fill</p>
+                </div>
+
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant={testoLivePolling ? "destructive" : "default"}
+                    size="sm"
+                    className="flex-1"
+                    onClick={testoLivePolling ? stopTestoLivePolling : startTestoLivePolling}
+                    disabled={testoLiveStatus === "checking"}
+                    data-testid="button-qc-testo-live"
+                  >
+                    {testoLiveStatus === "checking" ? (
+                      <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Connecting...</>
+                    ) : testoLivePolling ? (
+                      <><RefreshCw className="w-3 h-3 mr-1 animate-spin" /> Live — Stop</>
+                    ) : (
+                      <><Wifi className="w-3 h-3 mr-1" /> Testo Smart Live</>
+                    )}
+                  </Button>
+                  {isCapacitorNative() && (
+                    <Button
+                      type="button"
+                      variant={bleScanning ? "destructive" : "outline"}
+                      size="sm"
+                      className="flex-1"
+                      onClick={bleScanning ? stopBleScan : startBleScan}
+                      data-testid="button-qc-ble-scan"
+                    >
+                      {bleScanning ? (
+                        <><BluetoothSearching className="w-3 h-3 mr-1 animate-pulse" /> Scanning...</>
+                      ) : (
+                        <><BluetoothSearching className="w-3 h-3 mr-1" /> BLE Scan</>
+                      )}
+                    </Button>
+                  )}
+                </div>
+
+                {testoLiveStatus === "unavailable" && (
+                  <p className="text-[10px] text-destructive">Could not reach Testo Smart app. Make sure it's running with probes connected.</p>
+                )}
+
+                {testoLiveProbes.length > 0 && (
+                  <div className="space-y-2">
+                    {testoLiveProbes.map((probe) => (
+                      <div key={probe.serial} className="rounded border bg-white dark:bg-black/20 p-2 flex items-center justify-between" data-testid={`qc-live-probe-${probe.serial}`}>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold truncate">{probe.label}</p>
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {Object.entries(probe.readings)
+                              .filter(([k]) => k.endsWith("_display"))
+                              .slice(0, 3)
+                              .map(([k, v]) => (
+                                <span key={k} className="text-[9px] bg-muted/50 rounded px-1 py-0.5 font-mono">{String(v)}</span>
+                              ))}
+                          </div>
+                        </div>
+                        <Button type="button" variant="outline" size="sm" className="h-6 text-[10px] shrink-0 ml-2" onClick={() => applyTestoLiveReadings(probe.readings, probe.model)} data-testid={`button-qc-apply-${probe.serial}`}>
+                          Apply
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {bleDevices.length > 0 && (
+                  <div className="space-y-1">
+                    {bleDevices.map((device) => (
+                      <div key={device.deviceId} className="rounded border bg-white dark:bg-black/20 p-2 flex items-center justify-between" data-testid={`qc-ble-device-${device.deviceId}`}>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold truncate">{device.name || device.model}</p>
+                          <p className="text-[9px] text-muted-foreground">{device.model} • {device.rssi}dBm</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 text-[10px] shrink-0 ml-2"
+                          disabled={bleConnecting === device.deviceId}
+                          onClick={async () => {
+                            setBleConnecting(device.deviceId);
+                            try {
+                              const { connectAndRead } = await import("@/lib/testo-ble");
+                              const readings = await connectAndRead(device.deviceId);
+                              if (readings && Object.keys(readings).length > 0) {
+                                applyTestoLiveReadings(readings, device.model);
+                              }
+                            } catch (err: any) {
+                              toast({ title: "BLE Error", description: err.message, variant: "destructive" });
+                            } finally {
+                              setBleConnecting(null);
+                            }
+                          }}
+                          data-testid={`button-qc-connect-${device.deviceId}`}
+                        >
+                          {bleConnecting === device.deviceId ? <Loader2 className="w-3 h-3 animate-spin" /> : "Read"}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <p className="text-xs font-semibold text-muted-foreground">Indoor Air (at return & supply registers)</p>
               <div className="border rounded-lg p-2 bg-muted/30 space-y-2">
                 <p className="text-[10px] font-semibold text-muted-foreground">BLE Probe Placement (605i / 410i / 405i)</p>
