@@ -105,6 +105,7 @@ export default function Readings() {
   const [dimSupplyW, setDimSupplyW] = useState("");
   const [dimSupplyH, setDimSupplyH] = useState("");
   const dimPromptedRef = useRef(false);
+  const [probeMapping, setProbeMapping] = useState<Record<string, "return" | "supply" | "outdoor">>({});
   const [testoLivePolling, setTestoLivePolling] = useState(false);
   const [testoLiveProbes, setTestoLiveProbes] = useState<Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>>([]);
   const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
@@ -973,7 +974,7 @@ export default function Readings() {
     }
   }, []);
 
-  const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string) => {
+  const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string, targetOverride?: "return" | "supply" | "outdoor") => {
     const mapped = mapTestoReadingsToFields(probeReadings, model);
     const isDiffPressure = model.includes("510") || model.includes("512");
     if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
@@ -1002,11 +1003,12 @@ export default function Readings() {
         setDimDialogOpen(true);
       }
     }
+    const effectiveTarget = targetOverride || hygroTarget;
     if (isHygrometer || isAnemometer) {
       const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp" : mapped.returnTemp != null ? "returnTemp" : null;
       const rhKey = mapped.weatherHumidity != null ? "weatherHumidity" : null;
       const velKey = (mapped as any).airVelocityFpm != null ? "airVelocityFpm" : null;
-      if (hygroTarget === "return" && !returnHygroLocked) {
+      if (effectiveTarget === "return" && !returnHygroLocked) {
         if (tempKey) { mapped.returnTemp = mapped[tempKey]; if (tempKey !== "returnTemp") delete mapped[tempKey]; }
         if (rhKey) { mapped.returnRh = mapped[rhKey]; delete mapped[rhKey]; }
         if (velKey) {
@@ -1016,7 +1018,7 @@ export default function Readings() {
           if (w > 0 && h > 0) mapped.returnCfm = Math.round(mapped.returnVelocityFpm * (w * h) / 144);
         }
         delete mapped.dewPoint;
-      } else if (hygroTarget === "supply" && !supplyHygroLocked) {
+      } else if (effectiveTarget === "supply" && !supplyHygroLocked) {
         if (tempKey) { mapped.supplyTemp = mapped[tempKey]; if (tempKey !== "supplyTemp") delete mapped[tempKey]; }
         if (rhKey) { mapped.supplyRh = mapped[rhKey]; delete mapped[rhKey]; }
         if (velKey) {
@@ -1026,13 +1028,13 @@ export default function Readings() {
           if (w > 0 && h > 0) mapped.supplyCfm = Math.round(mapped.supplyVelocityFpm * (w * h) / 144);
         }
         delete mapped.dewPoint;
-      } else if (hygroTarget === "outdoor") {
+      } else if (effectiveTarget === "outdoor") {
         if (velKey) delete (mapped as any)[velKey];
       }
     }
     if (applyImportToFormRef.current) {
       const count = applyImportToFormRef.current(mapped);
-      const sideNote = isDiffPressure ? ` (${staticTarget} side)` : (isHygrometer || isAnemometer) ? ` (${hygroTarget} side)` : "";
+      const sideNote = isDiffPressure ? ` (${staticTarget} side)` : (isHygrometer || isAnemometer) ? ` (${effectiveTarget} side)` : "";
       toast({
         title: "Live Readings Applied",
         description: `${count} fields updated from Testo Smart probe.${sideNote}`,
@@ -1561,7 +1563,10 @@ export default function Readings() {
 
                   {testoLiveProbes.length > 0 && (
                     <div className="space-y-2">
-                      {testoLiveProbes.map((probe) => (
+                      {testoLiveProbes.map((probe) => {
+                        const needsMapping = ["605","610","635","405","410","416","417","440","420"].some(m => probe.model.includes(m));
+                        const currentMapping = probeMapping[probe.serial] || hygroTarget;
+                        return (
                         <div key={probe.serial} className="rounded-md border bg-white dark:bg-black/20 p-3 space-y-2" data-testid={`testo-live-probe-${probe.serial}`}>
                           <div className="flex items-center justify-between">
                             <div>
@@ -1572,12 +1577,29 @@ export default function Readings() {
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={() => applyTestoLiveReadings(probe.readings, probe.model)}
+                              onClick={() => applyTestoLiveReadings(probe.readings, probe.model, probeMapping[probe.serial])}
                               data-testid={`button-apply-testo-live-${probe.serial}`}
                             >
                               <ArrowLeftRight className="w-3 h-3 mr-1" /> Apply
                             </Button>
                           </div>
+                          {needsMapping && (
+                            <div className="flex gap-1">
+                              {(["return", "supply", "outdoor"] as const).map(t => (
+                                <Button
+                                  key={t}
+                                  type="button"
+                                  size="sm"
+                                  variant={currentMapping === t ? "default" : "outline"}
+                                  className={`h-6 text-[10px] flex-1 ${currentMapping === t ? (t === "return" ? "bg-blue-600 hover:bg-blue-700" : t === "supply" ? "bg-orange-600 hover:bg-orange-700" : "bg-green-600 hover:bg-green-700") : ""}`}
+                                  onClick={() => setProbeMapping(prev => ({ ...prev, [probe.serial]: t }))}
+                                  data-testid={`button-probe-map-${probe.serial}-${t}`}
+                                >
+                                  {t === "return" ? "Return" : t === "supply" ? "Supply" : "Outdoor"}
+                                </Button>
+                              ))}
+                            </div>
+                          )}
                           <div className="grid grid-cols-2 gap-1">
                             {Object.entries(probe.readings)
                               .filter(([k]) => k.endsWith("_display"))
@@ -1589,7 +1611,8 @@ export default function Readings() {
                               ))}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1679,39 +1702,60 @@ export default function Readings() {
                           const info = identifyTestoModel(probe.name);
                           const isConnected = bleConnected.some((c) => c.deviceId === probe.deviceId);
                           const isConnecting = bleConnecting === probe.deviceId;
+                          const needsMapping = ["605","610","635","405","410","416","417","440","420"].some(m => probe.model.includes(m));
+                          const currentMapping = probeMapping[probe.deviceId] || hygroTarget;
                           return (
                             <div
                               key={probe.deviceId}
-                              className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/30"
+                              className="p-2 rounded-md bg-muted/30 space-y-1.5"
                               data-testid={`ble-device-${probe.deviceId}`}
                             >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-blue-500/10 shrink-0">
-                                  <Bluetooth className="w-4 h-4 text-blue-500" />
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="flex items-center justify-center w-8 h-8 rounded-md bg-blue-500/10 shrink-0">
+                                    <Bluetooth className="w-4 h-4 text-blue-500" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-medium truncate">{probe.name}</p>
+                                    <p className="text-[10px] text-muted-foreground">
+                                      {info?.label || "Unknown Device"} • Signal: {probe.rssi} dBm
+                                    </p>
+                                  </div>
                                 </div>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-medium truncate">{probe.name}</p>
-                                  <p className="text-[10px] text-muted-foreground">
-                                    {info?.label || "Unknown Device"} • Signal: {probe.rssi} dBm
-                                  </p>
-                                </div>
+                                <Button
+                                  type="button"
+                                  variant={isConnected ? "secondary" : "outline"}
+                                  size="sm"
+                                  disabled={isConnected || isConnecting}
+                                  onClick={() => handleBleConnect(probe)}
+                                  data-testid={`button-ble-connect-${probe.deviceId}`}
+                                >
+                                  {isConnecting ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : isConnected ? (
+                                    <CheckCircle2 className="w-3 h-3 text-green-500" />
+                                  ) : (
+                                    "Connect"
+                                  )}
+                                </Button>
                               </div>
-                              <Button
-                                type="button"
-                                variant={isConnected ? "secondary" : "outline"}
-                                size="sm"
-                                disabled={isConnected || isConnecting}
-                                onClick={() => handleBleConnect(probe)}
-                                data-testid={`button-ble-connect-${probe.deviceId}`}
-                              >
-                                {isConnecting ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : isConnected ? (
-                                  <CheckCircle2 className="w-3 h-3 text-green-500" />
-                                ) : (
-                                  "Connect"
-                                )}
-                              </Button>
+                              {needsMapping && (
+                                <div className="flex gap-1 ml-10">
+                                  {(["return", "supply", "outdoor"] as const).map(t => (
+                                    <Button
+                                      key={t}
+                                      type="button"
+                                      size="sm"
+                                      variant={currentMapping === t ? "default" : "outline"}
+                                      className={`h-5 text-[9px] flex-1 ${currentMapping === t ? (t === "return" ? "bg-blue-600 hover:bg-blue-700" : t === "supply" ? "bg-orange-600 hover:bg-orange-700" : "bg-green-600 hover:bg-green-700") : ""}`}
+                                      onClick={() => setProbeMapping(prev => ({ ...prev, [probe.deviceId]: t }))}
+                                      data-testid={`button-ble-map-${probe.deviceId}-${t}`}
+                                    >
+                                      {t === "return" ? "Return" : t === "supply" ? "Supply" : "Outdoor"}
+                                    </Button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1889,61 +1933,103 @@ export default function Readings() {
 
                 {testoLiveProbes.length > 0 && (
                   <div className="space-y-2">
-                    {testoLiveProbes.map((probe) => (
-                      <div key={probe.serial} className="rounded border bg-white dark:bg-black/20 p-2 flex items-center justify-between" data-testid={`qc-live-probe-${probe.serial}`}>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-semibold truncate">{probe.label}</p>
-                          <div className="flex flex-wrap gap-1 mt-0.5">
-                            {Object.entries(probe.readings)
-                              .filter(([k]) => k.endsWith("_display"))
-                              .slice(0, 3)
-                              .map(([k, v]) => (
-                                <span key={k} className="text-[9px] bg-muted/50 rounded px-1 py-0.5 font-mono">{String(v)}</span>
-                              ))}
+                    {testoLiveProbes.map((probe) => {
+                      const needsMapping = ["605","610","635","405","410","416","417","440","420"].some(m => probe.model.includes(m));
+                      const currentMapping = probeMapping[probe.serial] || hygroTarget;
+                      return (
+                      <div key={probe.serial} className="rounded border bg-white dark:bg-black/20 p-2 space-y-1.5" data-testid={`qc-live-probe-${probe.serial}`}>
+                        <div className="flex items-center justify-between">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold truncate">{probe.label}</p>
+                            <div className="flex flex-wrap gap-1 mt-0.5">
+                              {Object.entries(probe.readings)
+                                .filter(([k]) => k.endsWith("_display"))
+                                .slice(0, 3)
+                                .map(([k, v]) => (
+                                  <span key={k} className="text-[9px] bg-muted/50 rounded px-1 py-0.5 font-mono">{String(v)}</span>
+                                ))}
+                            </div>
                           </div>
+                          <Button type="button" variant="outline" size="sm" className="h-6 text-[10px] shrink-0 ml-2" onClick={() => applyTestoLiveReadings(probe.readings, probe.model, probeMapping[probe.serial])} data-testid={`button-qc-apply-${probe.serial}`}>
+                            Apply
+                          </Button>
                         </div>
-                        <Button type="button" variant="outline" size="sm" className="h-6 text-[10px] shrink-0 ml-2" onClick={() => applyTestoLiveReadings(probe.readings, probe.model)} data-testid={`button-qc-apply-${probe.serial}`}>
-                          Apply
-                        </Button>
+                        {needsMapping && (
+                          <div className="flex gap-1">
+                            {(["return", "supply", "outdoor"] as const).map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                className={`h-5 text-[9px] flex-1 rounded font-medium transition-colors ${currentMapping === t ? (t === "return" ? "bg-blue-600 text-white" : t === "supply" ? "bg-orange-600 text-white" : "bg-green-600 text-white") : "bg-muted/50 text-muted-foreground hover:bg-muted"}`}
+                                onClick={() => setProbeMapping(prev => ({ ...prev, [probe.serial]: t }))}
+                                data-testid={`button-qc-probe-map-${probe.serial}-${t}`}
+                              >
+                                {t === "return" ? "Return" : t === "supply" ? "Supply" : "Outdoor"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
                 {bleDevices.length > 0 && (
                   <div className="space-y-1">
-                    {bleDevices.map((device) => (
-                      <div key={device.deviceId} className="rounded border bg-white dark:bg-black/20 p-2 flex items-center justify-between" data-testid={`qc-ble-device-${device.deviceId}`}>
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-semibold truncate">{device.name || device.model}</p>
-                          <p className="text-[9px] text-muted-foreground">{device.model} • {device.rssi}dBm</p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-6 text-[10px] shrink-0 ml-2"
-                          disabled={bleConnecting === device.deviceId}
-                          onClick={async () => {
-                            setBleConnecting(device.deviceId);
-                            try {
-                              const { connectAndRead } = await import("@/lib/testo-ble");
-                              const readings = await connectAndRead(device.deviceId);
-                              if (readings && Object.keys(readings).length > 0) {
-                                applyTestoLiveReadings(readings, device.model);
+                    {bleDevices.map((device) => {
+                      const needsMapping = ["605","610","635","405","410","416","417","440","420"].some(m => device.model.includes(m));
+                      const currentMapping = probeMapping[device.deviceId] || hygroTarget;
+                      return (
+                      <div key={device.deviceId} className="rounded border bg-white dark:bg-black/20 p-2 space-y-1.5" data-testid={`qc-ble-device-${device.deviceId}`}>
+                        <div className="flex items-center justify-between">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold truncate">{device.name || device.model}</p>
+                            <p className="text-[9px] text-muted-foreground">{device.model} • {device.rssi}dBm</p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] shrink-0 ml-2"
+                            disabled={bleConnecting === device.deviceId}
+                            onClick={async () => {
+                              setBleConnecting(device.deviceId);
+                              try {
+                                const { connectAndRead } = await import("@/lib/testo-ble");
+                                const readings = await connectAndRead(device.deviceId);
+                                if (readings && Object.keys(readings).length > 0) {
+                                  applyTestoLiveReadings(readings, device.model, probeMapping[device.deviceId]);
+                                }
+                              } catch (err: any) {
+                                toast({ title: "BLE Error", description: err.message, variant: "destructive" });
+                              } finally {
+                                setBleConnecting(null);
                               }
-                            } catch (err: any) {
-                              toast({ title: "BLE Error", description: err.message, variant: "destructive" });
-                            } finally {
-                              setBleConnecting(null);
-                            }
-                          }}
-                          data-testid={`button-qc-connect-${device.deviceId}`}
-                        >
-                          {bleConnecting === device.deviceId ? <Loader2 className="w-3 h-3 animate-spin" /> : "Read"}
-                        </Button>
+                            }}
+                            data-testid={`button-qc-connect-${device.deviceId}`}
+                          >
+                            {bleConnecting === device.deviceId ? <Loader2 className="w-3 h-3 animate-spin" /> : "Read"}
+                          </Button>
+                        </div>
+                        {needsMapping && (
+                          <div className="flex gap-1">
+                            {(["return", "supply", "outdoor"] as const).map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                className={`h-5 text-[9px] flex-1 rounded font-medium transition-colors ${currentMapping === t ? (t === "return" ? "bg-blue-600 text-white" : t === "supply" ? "bg-orange-600 text-white" : "bg-green-600 text-white") : "bg-muted/50 text-muted-foreground hover:bg-muted"}`}
+                                onClick={() => setProbeMapping(prev => ({ ...prev, [device.deviceId]: t }))}
+                                data-testid={`button-qc-ble-map-${device.deviceId}-${t}`}
+                              >
+                                {t === "return" ? "Return" : t === "supply" ? "Supply" : "Outdoor"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
