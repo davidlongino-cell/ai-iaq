@@ -393,6 +393,38 @@ export default function SessionDetail() {
                           label="Return %RH"
                           size="sm"
                         />
+                        {latestReading.returnVelocityFpm != null && (
+                        <GaugeDisplay
+                          value={latestReading.returnVelocityFpm}
+                          unit="FPM"
+                          label="Return Vel."
+                          size="sm"
+                        />
+                        )}
+                        {latestReading.returnCfm != null && (
+                        <GaugeDisplay
+                          value={latestReading.returnCfm}
+                          unit="CFM"
+                          label="Return CFM"
+                          size="sm"
+                        />
+                        )}
+                        {latestReading.supplyVelocityFpm != null && (
+                        <GaugeDisplay
+                          value={latestReading.supplyVelocityFpm}
+                          unit="FPM"
+                          label="Supply Vel."
+                          size="sm"
+                        />
+                        )}
+                        {latestReading.supplyCfm != null && (
+                        <GaugeDisplay
+                          value={latestReading.supplyCfm}
+                          unit="CFM"
+                          label="Supply CFM"
+                          size="sm"
+                        />
+                        )}
                         <GaugeDisplay
                           value={latestReading.airflowEstimated}
                           unit="SCFM"

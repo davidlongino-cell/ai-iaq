@@ -1224,6 +1224,14 @@ Example response:
         supplyRh: latestReading.supplyRh,
         supplyWetBulb: latestReading.supplyWetBulb,
         airflowEstimated: latestReading.airflowEstimated ?? estimatedAirflow,
+        returnVelocityFpm: latestReading.returnVelocityFpm,
+        supplyVelocityFpm: latestReading.supplyVelocityFpm,
+        returnOpeningWidth: latestReading.returnOpeningWidth,
+        returnOpeningHeight: latestReading.returnOpeningHeight,
+        supplyOpeningWidth: latestReading.supplyOpeningWidth,
+        supplyOpeningHeight: latestReading.supplyOpeningHeight,
+        returnCfm: latestReading.returnCfm,
+        supplyCfm: latestReading.supplyCfm,
         supplyStaticPressure: latestReading.supplyStaticPressure,
         returnStaticPressure: latestReading.returnStaticPressure,
         totalExternalStaticPressure: latestReading.totalExternalStaticPressure,
@@ -1732,6 +1740,16 @@ Example response:
       );
     }
     if (pdfHas("airflow")) {
+      if (rs.returnVelocityFpm != null || rs.supplyVelocityFpm != null || rs.returnCfm != null || rs.supplyCfm != null) {
+        psychRows.push(
+          ["Return Velocity (FPM)", fmt(rs.returnVelocityFpm)],
+          ["Return Opening (in)", rs.returnOpeningWidth != null && rs.returnOpeningHeight != null ? `${rs.returnOpeningWidth} × ${rs.returnOpeningHeight}` : "--"],
+          ["Return CFM", rs.returnCfm != null ? String(Math.round(rs.returnCfm)) : "--"],
+          ["Supply Velocity (FPM)", fmt(rs.supplyVelocityFpm)],
+          ["Supply Opening (in)", rs.supplyOpeningWidth != null && rs.supplyOpeningHeight != null ? `${rs.supplyOpeningWidth} × ${rs.supplyOpeningHeight}` : "--"],
+          ["Supply CFM", rs.supplyCfm != null ? String(Math.round(rs.supplyCfm)) : "--"],
+        );
+      }
       psychRows.push(["Airflow, Estimated (SCFM)", airflow != null ? airflow.toLocaleString() : "--"]);
     }
     if (pdfHas("static_pressure")) {

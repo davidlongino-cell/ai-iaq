@@ -87,6 +87,9 @@ export default function Readings() {
   const [staticTarget, setStaticTarget] = useState<"supply" | "return">("supply");
   const [supplyStaticLocked, setSupplyStaticLocked] = useState(false);
   const [returnStaticLocked, setReturnStaticLocked] = useState(false);
+  const [hygroTarget, setHygroTarget] = useState<"return" | "supply" | "outdoor">("return");
+  const [returnHygroLocked, setReturnHygroLocked] = useState(false);
+  const [supplyHygroLocked, setSupplyHygroLocked] = useState(false);
   const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
   const [bleError, setBleError] = useState("");
   const [testoLivePolling, setTestoLivePolling] = useState(false);
@@ -268,6 +271,14 @@ export default function Readings() {
       returnStaticPressure: undefined,
       totalExternalStaticPressure: undefined,
       airflowEstimated: undefined,
+      returnVelocityFpm: undefined,
+      supplyVelocityFpm: undefined,
+      returnOpeningWidth: undefined,
+      returnOpeningHeight: undefined,
+      supplyOpeningWidth: undefined,
+      supplyOpeningHeight: undefined,
+      returnCfm: undefined,
+      supplyCfm: undefined,
       condenserVoltage: undefined,
       condenserAmperage: undefined,
       condenserPowerFactor: undefined,
@@ -327,6 +338,9 @@ export default function Readings() {
         "supplyTemp", "supplyRh", "supplyWetBulb", "superheat", "subcooling",
         "compressionRatio", "supplyStaticPressure", "returnStaticPressure",
         "totalExternalStaticPressure", "airflowEstimated",
+        "returnVelocityFpm", "supplyVelocityFpm",
+        "returnOpeningWidth", "returnOpeningHeight", "supplyOpeningWidth", "supplyOpeningHeight",
+        "returnCfm", "supplyCfm",
         "condenserVoltage", "condenserAmperage", "condenserPowerFactor", "condenserPower",
         "ahuVoltage", "ahuAmperage", "ahuPowerFactor", "ahuPower",
         "atmosphericPressure", "elevation", "weatherTemp", "weatherHumidity", "dewPoint",
@@ -487,10 +501,19 @@ export default function Readings() {
         const humidity = parseTestoLiveValue(device.Humidity ?? device.RelativeHumidity);
         const dewPoint = parseTestoLiveValue(device.DewPointTemperature ?? device.DewPoint);
         const wetBulb = parseTestoLiveValue(device.WetBulbTemperature ?? device.WetBulb);
-        if (temp) reading.outdoorAirTemp = tempToF(temp);
-        if (humidity) reading.weatherHumidity = humidity.num;
-        if (dewPoint) reading.dewPoint = tempToF(dewPoint);
-        if (wetBulb) reading.returnWetBulb = tempToF(wetBulb);
+        if (hygroTarget === "return" && !returnHygroLocked) {
+          if (temp) reading.returnTemp = tempToF(temp);
+          if (humidity) reading.returnRh = humidity.num;
+          if (wetBulb) reading.returnWetBulb = tempToF(wetBulb);
+        } else if (hygroTarget === "supply" && !supplyHygroLocked) {
+          if (temp) reading.supplyTemp = tempToF(temp);
+          if (humidity) reading.supplyRh = humidity.num;
+          if (wetBulb) reading.supplyWetBulb = tempToF(wetBulb);
+        } else if (hygroTarget === "outdoor") {
+          if (temp) reading.outdoorAirTemp = tempToF(temp);
+          if (humidity) reading.weatherHumidity = humidity.num;
+          if (dewPoint) reading.dewPoint = tempToF(dewPoint);
+        }
       }
 
       const isDiffPressure = devId.includes("510") || devId.includes("512");
@@ -522,12 +545,24 @@ export default function Readings() {
       if (isAnemometer) {
         const temp = parseTestoLiveValue(device.Temperature ?? device.AirTemperature);
         const velocity = parseTestoLiveValue(device.AirVelocity ?? device.Velocity);
-        if (temp) {
-          if (!reading.returnTemp) reading.returnTemp = tempToF(temp);
-          else if (!reading.supplyTemp) reading.supplyTemp = tempToF(temp);
-        }
-        if (velocity) {
-          reading.airflowEstimated = velocity.num;
+        if (hygroTarget === "return" && !returnHygroLocked) {
+          if (temp) reading.returnTemp = tempToF(temp);
+          if (velocity) {
+            reading.returnVelocityFpm = velocity.num;
+            const w = Number(form.getValues("returnOpeningWidth") || 0);
+            const h = Number(form.getValues("returnOpeningHeight") || 0);
+            if (w > 0 && h > 0) reading.returnCfm = Math.round(velocity.num * (w * h) / 144);
+          }
+        } else if (hygroTarget === "supply" && !supplyHygroLocked) {
+          if (temp) reading.supplyTemp = tempToF(temp);
+          if (velocity) {
+            reading.supplyVelocityFpm = velocity.num;
+            const w = Number(form.getValues("supplyOpeningWidth") || 0);
+            const h = Number(form.getValues("supplyOpeningHeight") || 0);
+            if (w > 0 && h > 0) reading.supplyCfm = Math.round(velocity.num * (w * h) / 144);
+          }
+        } else if (hygroTarget === "outdoor") {
+          if (temp) reading.outdoorAirTemp = tempToF(temp);
         }
       }
 
@@ -536,12 +571,28 @@ export default function Readings() {
         const humidity = parseTestoLiveValue(device.Humidity ?? device.RelativeHumidity);
         const pressure = parseTestoLiveValue(device.DifferentialPressure ?? device.Pressure);
         const velocity = parseTestoLiveValue(device.AirVelocity ?? device.Velocity);
-        const co2 = parseTestoLiveValue(device.CO2);
-        if (temp) {
-          if (!reading.returnTemp) reading.returnTemp = tempToF(temp);
-          else if (!reading.supplyTemp) reading.supplyTemp = tempToF(temp);
+        if (hygroTarget === "return" && !returnHygroLocked) {
+          if (temp) reading.returnTemp = tempToF(temp);
+          if (humidity) reading.returnRh = humidity.num;
+          if (velocity) {
+            reading.returnVelocityFpm = velocity.num;
+            const w = Number(form.getValues("returnOpeningWidth") || 0);
+            const h = Number(form.getValues("returnOpeningHeight") || 0);
+            if (w > 0 && h > 0) reading.returnCfm = Math.round(velocity.num * (w * h) / 144);
+          }
+        } else if (hygroTarget === "supply" && !supplyHygroLocked) {
+          if (temp) reading.supplyTemp = tempToF(temp);
+          if (humidity) reading.supplyRh = humidity.num;
+          if (velocity) {
+            reading.supplyVelocityFpm = velocity.num;
+            const w = Number(form.getValues("supplyOpeningWidth") || 0);
+            const h = Number(form.getValues("supplyOpeningHeight") || 0);
+            if (w > 0 && h > 0) reading.supplyCfm = Math.round(velocity.num * (w * h) / 144);
+          }
+        } else if (hygroTarget === "outdoor") {
+          if (temp) reading.outdoorAirTemp = tempToF(temp);
+          if (humidity) reading.weatherHumidity = humidity.num;
         }
-        if (humidity && !reading.weatherHumidity) reading.weatherHumidity = humidity.num;
         if (pressure) {
           let inH2O: number;
           if (pressure.unit.toLowerCase() === "hpa") {
@@ -562,7 +613,6 @@ export default function Readings() {
             reading.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
           }
         }
-        if (velocity && !reading.airflowEstimated) reading.airflowEstimated = velocity.num;
       }
 
       const isClampMeter = devId.includes("770");
@@ -927,14 +977,45 @@ export default function Readings() {
         mapped.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
       }
     }
+    const isHygrometer = model.includes("605") || model.includes("610") || model.includes("635");
+    const isAnemometer = model.includes("405") || model.includes("410") || model.includes("416") || model.includes("417") || model.includes("440") || model.includes("420");
+    if (isHygrometer || isAnemometer) {
+      const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp" : mapped.returnTemp != null ? "returnTemp" : null;
+      const rhKey = mapped.weatherHumidity != null ? "weatherHumidity" : null;
+      const velKey = (mapped as any).airVelocityFpm != null ? "airVelocityFpm" : null;
+      if (hygroTarget === "return" && !returnHygroLocked) {
+        if (tempKey) { mapped.returnTemp = mapped[tempKey]; if (tempKey !== "returnTemp") delete mapped[tempKey]; }
+        if (rhKey) { mapped.returnRh = mapped[rhKey]; delete mapped[rhKey]; }
+        if (velKey) {
+          mapped.returnVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
+          const w = Number(form.getValues("returnOpeningWidth") || 0);
+          const h = Number(form.getValues("returnOpeningHeight") || 0);
+          if (w > 0 && h > 0) mapped.returnCfm = Math.round(mapped.returnVelocityFpm * (w * h) / 144);
+        }
+        delete mapped.dewPoint;
+      } else if (hygroTarget === "supply" && !supplyHygroLocked) {
+        if (tempKey) { mapped.supplyTemp = mapped[tempKey]; if (tempKey !== "supplyTemp") delete mapped[tempKey]; }
+        if (rhKey) { mapped.supplyRh = mapped[rhKey]; delete mapped[rhKey]; }
+        if (velKey) {
+          mapped.supplyVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
+          const w = Number(form.getValues("supplyOpeningWidth") || 0);
+          const h = Number(form.getValues("supplyOpeningHeight") || 0);
+          if (w > 0 && h > 0) mapped.supplyCfm = Math.round(mapped.supplyVelocityFpm * (w * h) / 144);
+        }
+        delete mapped.dewPoint;
+      } else if (hygroTarget === "outdoor") {
+        if (velKey) delete (mapped as any)[velKey];
+      }
+    }
     if (applyImportToFormRef.current) {
       const count = applyImportToFormRef.current(mapped);
+      const sideNote = isDiffPressure ? ` (${staticTarget} side)` : (isHygrometer || isAnemometer) ? ` (${hygroTarget} side)` : "";
       toast({
         title: "Live Readings Applied",
-        description: `${count} fields updated from Testo Smart probe.${isDiffPressure ? ` (${staticTarget} side)` : ""}`,
+        description: `${count} fields updated from Testo Smart probe.${sideNote}`,
       });
     }
-  }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, form]);
+  }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, hygroTarget, returnHygroLocked, supplyHygroLocked, form]);
 
   const startBleScan = useCallback(async () => {
     setBleScanning(true);
@@ -1726,6 +1807,28 @@ export default function Readings() {
                 </AlertDescription>
               </Alert>
               <p className="text-xs font-semibold text-muted-foreground">Indoor Air (at return & supply registers)</p>
+              <div className="border rounded-lg p-2 bg-muted/30 space-y-2">
+                <p className="text-[10px] font-semibold text-muted-foreground">BLE Probe Placement (605i / 410i / 405i)</p>
+                <div className="flex gap-1.5">
+                  <Button type="button" size="sm" variant={hygroTarget === "return" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("return")} data-testid="button-hygro-return">
+                    Return
+                  </Button>
+                  <Button type="button" size="sm" variant={hygroTarget === "supply" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("supply")} data-testid="button-hygro-supply">
+                    Supply
+                  </Button>
+                  <Button type="button" size="sm" variant={hygroTarget === "outdoor" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("outdoor")} data-testid="button-hygro-outdoor">
+                    Outdoor
+                  </Button>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button type="button" size="sm" variant={returnHygroLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setReturnHygroLocked(!returnHygroLocked)} data-testid="button-lock-return-hygro">
+                    {returnHygroLocked ? "Return Locked" : "Lock Return"}
+                  </Button>
+                  <Button type="button" size="sm" variant={supplyHygroLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setSupplyHygroLocked(!supplyHygroLocked)} data-testid="button-lock-supply-hygro">
+                    {supplyHygroLocked ? "Supply Locked" : "Lock Supply"}
+                  </Button>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 {numField("returnTemp", "Return Air Temp (°F)", "77", "°F")}
                 {numField("returnRh", "Return Air %RH", "50", "%")}
@@ -1781,6 +1884,58 @@ export default function Readings() {
                   Calculate Total (Supply + Return)
                 </Button>
               )}
+              <Separator />
+              <p className="text-xs font-semibold text-muted-foreground">Velocity & Airflow (605i)</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Return Opening</p>
+                  {numField("returnVelocityFpm", "Velocity (FPM)", "", "FPM")}
+                  {numField("returnOpeningWidth", "Width (in)", "", "in")}
+                  {numField("returnOpeningHeight", "Height (in)", "", "in")}
+                  {numField("returnCfm", "Return CFM", "", "CFM")}
+                  <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
+                    const fpm = Number(form.getValues("returnVelocityFpm") || 0);
+                    const w = Number(form.getValues("returnOpeningWidth") || 0);
+                    const h = Number(form.getValues("returnOpeningHeight") || 0);
+                    if (fpm > 0 && w > 0 && h > 0) {
+                      const areaSqFt = (w * h) / 144;
+                      const cfm = Math.round(fpm * areaSqFt);
+                      form.setValue("returnCfm", cfm);
+                    }
+                  }} data-testid="button-calc-return-cfm">
+                    Calc Return CFM
+                  </Button>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">Supply Opening (AHU)</p>
+                  {numField("supplyVelocityFpm", "Velocity (FPM)", "", "FPM")}
+                  {numField("supplyOpeningWidth", "Width (in)", "", "in")}
+                  {numField("supplyOpeningHeight", "Height (in)", "", "in")}
+                  {numField("supplyCfm", "Supply CFM", "", "CFM")}
+                  <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
+                    const fpm = Number(form.getValues("supplyVelocityFpm") || 0);
+                    const w = Number(form.getValues("supplyOpeningWidth") || 0);
+                    const h = Number(form.getValues("supplyOpeningHeight") || 0);
+                    if (fpm > 0 && w > 0 && h > 0) {
+                      const areaSqFt = (w * h) / 144;
+                      const cfm = Math.round(fpm * areaSqFt);
+                      form.setValue("supplyCfm", cfm);
+                    }
+                  }} data-testid="button-calc-supply-cfm">
+                    Calc Supply CFM
+                  </Button>
+                </div>
+              </div>
+              <Button type="button" size="sm" variant="outline" className="w-full h-7 text-xs" onClick={() => {
+                const rCfm = Number(form.getValues("returnCfm") || 0);
+                const sCfm = Number(form.getValues("supplyCfm") || 0);
+                const avgCfm = rCfm > 0 && sCfm > 0 ? Math.round((rCfm + sCfm) / 2) : rCfm > 0 ? rCfm : sCfm;
+                if (avgCfm > 0) form.setValue("airflowEstimated", avgCfm);
+              }} data-testid="button-avg-cfm">
+                Set Estimated Airflow (avg of Return + Supply CFM)
+              </Button>
+              {numField("airflowEstimated", "Estimated Airflow", "1169", "SCFM")}
+              <Separator />
               <Button
                 type="button"
                 variant="outline"
@@ -1908,6 +2063,30 @@ export default function Readings() {
                   </div>
                 </AccordionTrigger>
                 <AccordionContent className="pb-4">
+                  {(hasTemperature || hasAirflow) && (
+                  <div className="border rounded-lg p-2 bg-muted/30 space-y-2 mb-4">
+                    <p className="text-[10px] font-semibold text-muted-foreground">BLE Probe Placement (605i / 410i / 405i)</p>
+                    <div className="flex gap-1.5">
+                      <Button type="button" size="sm" variant={hygroTarget === "return" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("return")} data-testid="button-hygro-return-full">
+                        Return
+                      </Button>
+                      <Button type="button" size="sm" variant={hygroTarget === "supply" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("supply")} data-testid="button-hygro-supply-full">
+                        Supply
+                      </Button>
+                      <Button type="button" size="sm" variant={hygroTarget === "outdoor" ? "default" : "outline"} className="h-7 text-xs flex-1" onClick={() => setHygroTarget("outdoor")} data-testid="button-hygro-outdoor-full">
+                        Outdoor
+                      </Button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <Button type="button" size="sm" variant={returnHygroLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setReturnHygroLocked(!returnHygroLocked)} data-testid="button-lock-return-hygro-full">
+                        {returnHygroLocked ? "Return Locked" : "Lock Return"}
+                      </Button>
+                      <Button type="button" size="sm" variant={supplyHygroLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setSupplyHygroLocked(!supplyHygroLocked)} data-testid="button-lock-supply-hygro-full">
+                        {supplyHygroLocked ? "Supply Locked" : "Lock Supply"}
+                      </Button>
+                    </div>
+                  </div>
+                  )}
                   {hasTemperature && (
                   <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -1923,8 +2102,53 @@ export default function Readings() {
                   {hasAirflow && (
                   <>
                   {hasTemperature && <Separator className="my-4" />}
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {numField("airflowEstimated", "Airflow Estimated", "1169", "SCFM")}
+                  <p className="text-xs text-muted-foreground mb-3">Velocity & Opening Dimensions (BLE probes):</p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2 border rounded-lg p-3 bg-muted/20">
+                      <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Return Opening</p>
+                      {numField("returnVelocityFpm", "Velocity (FPM)", "", "FPM")}
+                      <div className="grid grid-cols-2 gap-2">
+                        {numField("returnOpeningWidth", "Width (in)", "", "in")}
+                        {numField("returnOpeningHeight", "Height (in)", "", "in")}
+                      </div>
+                      {numField("returnCfm", "Return CFM", "", "CFM")}
+                      <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
+                        const fpm = Number(form.getValues("returnVelocityFpm") || 0);
+                        const w = Number(form.getValues("returnOpeningWidth") || 0);
+                        const h = Number(form.getValues("returnOpeningHeight") || 0);
+                        if (fpm > 0 && w > 0 && h > 0) form.setValue("returnCfm", Math.round(fpm * (w * h) / 144));
+                      }} data-testid="button-calc-return-cfm-full">
+                        Calc Return CFM
+                      </Button>
+                    </div>
+                    <div className="space-y-2 border rounded-lg p-3 bg-muted/20">
+                      <p className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">Supply Opening (AHU)</p>
+                      {numField("supplyVelocityFpm", "Velocity (FPM)", "", "FPM")}
+                      <div className="grid grid-cols-2 gap-2">
+                        {numField("supplyOpeningWidth", "Width (in)", "", "in")}
+                        {numField("supplyOpeningHeight", "Height (in)", "", "in")}
+                      </div>
+                      {numField("supplyCfm", "Supply CFM", "", "CFM")}
+                      <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
+                        const fpm = Number(form.getValues("supplyVelocityFpm") || 0);
+                        const w = Number(form.getValues("supplyOpeningWidth") || 0);
+                        const h = Number(form.getValues("supplyOpeningHeight") || 0);
+                        if (fpm > 0 && w > 0 && h > 0) form.setValue("supplyCfm", Math.round(fpm * (w * h) / 144));
+                      }} data-testid="button-calc-supply-cfm-full">
+                        Calc Supply CFM
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    <Button type="button" size="sm" variant="outline" className="w-full h-7 text-xs" onClick={() => {
+                      const rCfm = Number(form.getValues("returnCfm") || 0);
+                      const sCfm = Number(form.getValues("supplyCfm") || 0);
+                      const avgCfm = rCfm > 0 && sCfm > 0 ? Math.round((rCfm + sCfm) / 2) : rCfm > 0 ? rCfm : sCfm;
+                      if (avgCfm > 0) form.setValue("airflowEstimated", avgCfm);
+                    }} data-testid="button-avg-cfm-full">
+                      Set Estimated Airflow (avg of Return + Supply CFM)
+                    </Button>
+                    {numField("airflowEstimated", "Estimated Airflow", "1169", "SCFM")}
                   </div>
                   </>
                   )}
