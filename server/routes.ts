@@ -1108,10 +1108,6 @@ Example response:
     if (!latestReading) return res.status(400).json({ message: "No readings to generate report" });
 
     const diagnostics = await storage.getDiagnosticsBySession(session.id);
-    const overallStatus = diagnostics.some(d => d.status === "fail") ? "fail"
-      : diagnostics.some(d => d.status === "warning") ? "warning" : "pass";
-
-    const recommendations = generateRecommendations(diagnostics);
 
     const tons = session.nominalTonnage || 3;
     const btu = tons * 12000;
@@ -1162,14 +1158,47 @@ Example response:
       sensibleHeatRatio = Math.round((sensibleCapacity / btu) * 100) / 100;
     }
 
+    const tt: string[] = session.testTypes || ["refrigeration", "temperature", "airflow", "static_pressure", "electrical"];
+    const hasT = (t: string) => tt.includes(t);
+
+    const typeLabels: string[] = [];
+    if (hasT("refrigeration")) typeLabels.push("Refrigeration");
+    if (hasT("temperature")) typeLabels.push("Temperature");
+    if (hasT("airflow")) typeLabels.push("Airflow");
+    if (hasT("static_pressure")) typeLabels.push("Static Pressure");
+    if (hasT("electrical")) typeLabels.push("Electrical");
+    const reportTitle = tt.length >= 5
+      ? (latestReading.readingType === "quick_check" ? `Quick Check - ${session.name}` : `A/C System Test - ${session.name}`)
+      : `${typeLabels.join(" + ")} Test - ${session.name}`;
+
+    const reportSummary = tt.length >= 5
+      ? (latestReading.readingType === "quick_check"
+        ? `Quick Check (non-invasive) for ${session.systemType} system. ${diagnostics.length} checks performed.`
+        : `${session.systemType} system using ${session.refrigerantType}. ${diagnostics.length} diagnostic checks performed.`)
+      : `${typeLabels.join(", ")} test for ${session.systemType} system. ${diagnostics.length} checks performed.`;
+
+    const filteredDiagnostics = diagnostics.filter(d => {
+      const cat = d.category?.toLowerCase() || "";
+      if (hasT("refrigeration") && (cat.includes("refriger") || cat.includes("superheat") || cat.includes("subcool") || cat.includes("pressure") || cat.includes("compression"))) return true;
+      if (hasT("temperature") && (cat.includes("temp") || cat.includes("split") || cat.includes("air") || cat.includes("humidity") || cat.includes("psychro"))) return true;
+      if (hasT("airflow") && (cat.includes("airflow") || cat.includes("cfm"))) return true;
+      if (hasT("static_pressure") && (cat.includes("static") || cat.includes("pressure"))) return true;
+      if (hasT("electrical") && (cat.includes("electr") || cat.includes("voltage") || cat.includes("amperage") || cat.includes("power"))) return true;
+      return tt.length >= 5;
+    });
+
+    const overallStatus = filteredDiagnostics.some(d => d.status === "fail") ? "fail"
+      : filteredDiagnostics.some(d => d.status === "warning") ? "warning" : "pass";
+    const recommendations = generateRecommendations(filteredDiagnostics);
+
     const report = await storage.createReport({
       sessionId: session.id,
-      title: latestReading.readingType === "quick_check" ? `Quick Check - ${session.name}` : `A/C System Test - ${session.name}`,
-      summary: latestReading.readingType === "quick_check"
-        ? `Quick Check (non-invasive) for ${session.systemType} system. ${diagnostics.length} checks performed.`
-        : `${session.systemType} system using ${session.refrigerantType}. ${diagnostics.length} diagnostic checks performed.`,
+      title: reportTitle,
+      summary: reportSummary,
       overallStatus,
-      diagnosticData: diagnostics.map(d => ({
+      testTypes: tt,
+      customerId: session.customerId || null,
+      diagnosticData: filteredDiagnostics.map(d => ({
         category: d.category, parameter: d.parameter, value: d.value,
         unit: d.unit, status: d.status, targetMin: d.targetMin, targetMax: d.targetMax,
         message: d.message,
@@ -1234,6 +1263,78 @@ Example response:
     res.status(201).json(report);
   });
 
+  app.post("/api/customers/:id/master-report", async (req, res) => {
+    const customer = await storage.getCustomer(req.params.id);
+    if (!customer) return res.status(404).json({ message: "Customer not found" });
+
+    const { reportIds } = req.body;
+    if (!reportIds || !Array.isArray(reportIds) || reportIds.length < 2) {
+      return res.status(400).json({ message: "At least two report IDs are required" });
+    }
+
+    const allReports = await storage.getReports();
+    const selectedReports = allReports.filter(r => reportIds.includes(r.id));
+    if (selectedReports.length < 2) {
+      return res.status(400).json({ message: "At least two valid reports are required" });
+    }
+
+    const customerSessions = await storage.getSessionsByCustomer(customer.id);
+    const customerSessionIds = new Set(customerSessions.map(s => s.id));
+    const invalidReports = selectedReports.filter(r => !customerSessionIds.has(r.sessionId) && (r as any).customerId !== customer.id);
+    if (invalidReports.length > 0) {
+      return res.status(400).json({ message: "All selected reports must belong to this customer" });
+    }
+
+    const mergedReadings: Record<string, any> = {};
+    const mergedDiagnostics: any[] = [];
+    const mergedRecommendations: string[] = [];
+    const allTestTypes = new Set<string>();
+    let worstStatus = "pass";
+
+    for (const r of selectedReports) {
+      const rs = (r.readingsSummary as Record<string, any>) || {};
+      for (const [k, v] of Object.entries(rs)) {
+        if (v != null && mergedReadings[k] == null) {
+          mergedReadings[k] = v;
+        }
+      }
+      const diags = (r.diagnosticData as any[]) || [];
+      for (const d of diags) {
+        if (!mergedDiagnostics.some(md => md.parameter === d.parameter && md.category === d.category)) {
+          mergedDiagnostics.push(d);
+        }
+      }
+      const recs = (r.recommendations as string[]) || [];
+      for (const rec of recs) {
+        if (!mergedRecommendations.includes(rec)) {
+          mergedRecommendations.push(rec);
+        }
+      }
+      const tt = (r.testTypes as string[]) || [];
+      tt.forEach(t => allTestTypes.add(t));
+      if (r.overallStatus === "fail") worstStatus = "fail";
+      else if (r.overallStatus === "warning" && worstStatus !== "fail") worstStatus = "warning";
+    }
+
+    const masterTestTypes = Array.from(allTestTypes);
+    const masterReport = await storage.createReport({
+      sessionId: selectedReports[0].sessionId,
+      title: `Master Report - ${customer.name}`,
+      summary: `Combined report from ${selectedReports.length} test sessions. Test types: ${masterTestTypes.join(", ")}.`,
+      overallStatus: worstStatus,
+      diagnosticData: mergedDiagnostics,
+      readingsSummary: mergedReadings,
+      recommendations: mergedRecommendations,
+      performanceCalcs: (selectedReports[0].performanceCalcs as any) || {},
+      testTypes: masterTestTypes,
+      reportType: "master",
+      sourceReportIds: reportIds,
+      customerId: customer.id,
+    });
+
+    res.status(201).json(masterReport);
+  });
+
   app.get("/api/reports/:id/pdf", async (req, res) => {
     const report = await storage.getReport(req.params.id);
     if (!report) return res.status(404).json({ message: "Report not found" });
@@ -1243,6 +1344,8 @@ Example response:
     const pc = (report.performanceCalcs as any) || {};
     const diagnosticData = (report.diagnosticData as any[]) || [];
     const recommendations = (report.recommendations as string[]) || [];
+    const pdfTestTypes: string[] = (report.testTypes as string[]) || session?.testTypes || ["refrigeration", "temperature", "airflow", "static_pressure", "electrical"];
+    const pdfHas = (t: string) => pdfTestTypes.includes(t);
 
     const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter" });
@@ -1563,9 +1666,9 @@ Example response:
       y += headerH + maxRows * rowH + 6;
     };
 
-    drawTwoColTable(
-      "OUTDOOR / REFRIGERANT",
-      [
+    const outdoorRows: [string, string][] = [];
+    if (pdfHas("refrigeration")) {
+      outdoorRows.push(
         ["Low Pressure (PSIG/°F)", rs.lowPressure != null ? `${fmt(rs.lowPressure)} / ${fmt(rs.lowSatTemp)}` : "--"],
         ["High Pressure (PSIG/°F)", rs.highPressure != null ? `${fmt(rs.highPressure)} / ${fmt(rs.highSatTemp)}` : "--"],
         ["Suction Line Temp (°F)", fmt(rs.suctionLineTemp)],
@@ -1575,13 +1678,20 @@ Example response:
         ["Superheat Target / Actual (°F)", `${fmt(rs.superheatTarget)} / ${fmt(rs.superheat)}`],
         ["Subcooling Target / Actual (°F)", `${fmt(rs.subcoolingTarget)} / ${fmt(rs.subcooling)}`],
         ["Compression Ratio", fmt(rs.compressionRatio)],
+      );
+    }
+    if (pdfHas("electrical")) {
+      outdoorRows.push(
         ["Condenser Voltage", fmt(rs.condenserVoltage)],
         ["Condenser Amperage", fmt(rs.condenserAmperage)],
         ["Condenser Power Factor", fmt(rs.condenserPowerFactor)],
         ["Condenser Power (W)", fmt(rs.condenserPower)],
-      ],
-      "INDOOR / AIR HANDLER",
-      [
+      );
+    }
+
+    const indoorRows: [string, string][] = [];
+    if (pdfHas("temperature")) {
+      indoorRows.push(
         ["Return Temp (°F)", fmt(rs.returnTemp)],
         ["Return %RH", fmt(rs.returnRh)],
         ["Return Wet Bulb (°F)", String(rs.returnWetBulb ?? rWB ?? "--")],
@@ -1595,12 +1705,21 @@ Example response:
         ["Supply Wet Bulb (°F)", String(rs.supplyWetBulb ?? sWB ?? "--")],
         ["Supply Dew Point (°F)", sDP != null ? String(sDP) : "--"],
         ["Supply Enthalpy (Btu/lb)", sEnthalpy != null ? String(sEnthalpy) : "--"],
-      ],
-    );
+      );
+    }
 
-    drawTwoColTable(
-      "PSYCHROMETRIC CALCULATIONS",
-      [
+    if (outdoorRows.length > 0 || indoorRows.length > 0) {
+      drawTwoColTable(
+        outdoorRows.length > 0 ? "OUTDOOR / REFRIGERANT" : "MEASUREMENTS",
+        outdoorRows.length > 0 ? outdoorRows : [["--", "--"]],
+        indoorRows.length > 0 ? "INDOOR / AIR HANDLER" : "MEASUREMENTS",
+        indoorRows.length > 0 ? indoorRows : [["--", "--"]],
+      );
+    }
+
+    const psychRows: [string, string][] = [];
+    if (pdfHas("temperature")) {
+      psychRows.push(
         ["Supply Grains (gr/lb)", sGrains != null ? String(sGrains) : "--"],
         ["Supply Humidity Ratio (g/kg)", sHRdisplay != null ? String(sHRdisplay) : "--"],
         ["Supply Specific Vol (ft³/lb)", sSpecVol != null ? String(sSpecVol) : "--"],
@@ -1610,32 +1729,60 @@ Example response:
         ["Latent Capacity (Btu/h)", latentBtu != null ? latentBtu.toLocaleString() : "--"],
         ["Total Capacity (Btu/h)", totalBtu != null ? totalBtu.toLocaleString() : "--"],
         ["Sensible Heat Ratio", shrCalc != null ? String(shrCalc) : "--"],
-        ["Airflow, Estimated (SCFM)", airflow != null ? airflow.toLocaleString() : "--"],
+      );
+    }
+    if (pdfHas("airflow")) {
+      psychRows.push(["Airflow, Estimated (SCFM)", airflow != null ? airflow.toLocaleString() : "--"]);
+    }
+    if (pdfHas("static_pressure")) {
+      psychRows.push(
         ["Supply Static (inH2O)", fmt(rs.supplyStaticPressure)],
         ["Return Static (inH2O)", fmt(rs.returnStaticPressure)],
         ["Total Ext. Static (inH2O)", fmt(rs.totalExternalStaticPressure)],
+      );
+    }
+    if (pdfHas("electrical")) {
+      psychRows.push(
         ["AHU Voltage / Amperage", `${fmt(rs.ahuVoltage)} / ${fmt(rs.ahuAmperage)}`],
         ["AHU Power Factor / Power (W)", `${fmt(rs.ahuPowerFactor)} / ${fmt(rs.ahuPower)}`],
-      ],
-      "SYSTEM PROFILE & WEATHER",
-      [
-        ...(session ? [
-          ["System Type", session.systemType] as [string, string],
-          ["Nominal Tonnage", fmt(session.nominalTonnage)] as [string, string],
-          ["Refrigerant", session.refrigerantType] as [string, string],
-          ["Nom. Airflow (SCFM/Ton)", fmt(session.nominalAirflow ?? 400)] as [string, string],
-          ["SEER", fmt(session.seerRating)] as [string, string],
-          ["Metering Device", fmt(session.meteringDevice)] as [string, string],
-        ] : []),
-        ["Atmospheric Pressure (PSIA)", fmt(rs.atmosphericPressure)],
-        ["Elevation (ft)", fmt(rs.elevation)],
-        ["Weather Temp (°F)", fmt(rs.weatherTemp)],
-        ["Weather Humidity (%)", fmt(rs.weatherHumidity)],
-        ["Weather Dew Point (°F)", fmt(rs.dewPoint)],
+      );
+    }
+
+    const profileRows: [string, string][] = [];
+    if (session) {
+      profileRows.push(["System Type", session.systemType]);
+      profileRows.push(["Nominal Tonnage", fmt(session.nominalTonnage)]);
+      if (pdfHas("refrigeration")) {
+        profileRows.push(["Refrigerant", session.refrigerantType]);
+        profileRows.push(["Metering Device", fmt(session.meteringDevice)]);
+      }
+      if (pdfHas("airflow")) {
+        profileRows.push(["Nom. Airflow (SCFM/Ton)", fmt(session.nominalAirflow ?? 400)]);
+      }
+      profileRows.push(["SEER", fmt(session.seerRating)]);
+    }
+    profileRows.push(
+      ["Atmospheric Pressure (PSIA)", fmt(rs.atmosphericPressure)],
+      ["Elevation (ft)", fmt(rs.elevation)],
+      ["Weather Temp (°F)", fmt(rs.weatherTemp)],
+      ["Weather Humidity (%)", fmt(rs.weatherHumidity)],
+      ["Weather Dew Point (°F)", fmt(rs.dewPoint)],
+    );
+    if (pdfHas("refrigeration")) {
+      profileRows.push(
         ["Capacity (Nominal)", pc.nominalCapacityTons ? `${pc.nominalCapacityTons} Ton / ${pc.nominalCapacityBtu?.toLocaleString()} Btu/h` : "--"],
         ["Capacity (Normalized)", pc.normalizedCapacityTons ? `${pc.normalizedCapacityTons} Ton / ${pc.normalizedCapacityBtu?.toLocaleString()} Btu/h` : "--"],
-      ],
-    );
+      );
+    }
+
+    if (psychRows.length > 0 || profileRows.length > 0) {
+      drawTwoColTable(
+        psychRows.length > 0 ? "PERFORMANCE & AIRFLOW" : "SYSTEM PROFILE",
+        psychRows.length > 0 ? psychRows : profileRows,
+        psychRows.length > 0 ? "SYSTEM PROFILE & WEATHER" : "",
+        psychRows.length > 0 ? profileRows : [],
+      );
+    }
 
     if (session && (session.outdoorUnitMake || session.indoorUnitMake)) {
       drawSectionHeader("Equipment Information");

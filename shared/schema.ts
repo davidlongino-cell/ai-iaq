@@ -60,6 +60,7 @@ export const testSessions = pgTable("test_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   sessionMode: text("session_mode").notNull().default("full"),
+  testTypes: text("test_types").array().notNull().default(sql`ARRAY['refrigeration','airflow','electrical','temperature','static_pressure']::text[]`),
   systemType: text("system_type").notNull(),
   refrigerantType: text("refrigerant_type").notNull().default("R-410A"),
   nominalTonnage: real("nominal_tonnage"),
@@ -178,6 +179,10 @@ export const reports = pgTable("reports", {
   readingsSummary: jsonb("readings_summary"),
   recommendations: jsonb("recommendations"),
   performanceCalcs: jsonb("performance_calcs"),
+  testTypes: text("test_types").array(),
+  reportType: text("report_type").notNull().default("standard"),
+  sourceReportIds: text("source_report_ids").array(),
+  customerId: varchar("customer_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

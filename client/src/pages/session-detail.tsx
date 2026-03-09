@@ -162,6 +162,13 @@ export default function SessionDetail() {
     );
   }
 
+  const testTypes: string[] = session.testTypes ?? ["refrigeration", "airflow", "electrical", "temperature", "static_pressure"];
+  const hasRefrigeration = testTypes.includes("refrigeration");
+  const hasTemperature = testTypes.includes("temperature");
+  const hasStaticPressure = testTypes.includes("static_pressure");
+  const hasElectrical = testTypes.includes("electrical");
+  const hasAirflow = testTypes.includes("airflow");
+
   return (
     <div className="h-full overflow-auto">
       <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -258,10 +265,10 @@ export default function SessionDetail() {
             <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
             <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
             <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
-            <TabsTrigger value="airflow" data-testid="tab-airflow">
+            {hasAirflow && <TabsTrigger value="airflow" data-testid="tab-airflow">
               <Wind className="w-3 h-3 mr-1" />
               Airflow ({airflowData?.length || 0})
-            </TabsTrigger>
+            </TabsTrigger>}
             {sessionImages && sessionImages.length > 0 && (
               <TabsTrigger value="images" data-testid="tab-images">
                 <Camera className="w-3 h-3 mr-1" />
@@ -276,7 +283,7 @@ export default function SessionDetail() {
             ) : latestReading ? (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <Card>
+                  {hasRefrigeration && <Card>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm flex items-center gap-2">
                         <Gauge className="w-4 h-4 text-primary" />
@@ -357,9 +364,9 @@ export default function SessionDetail() {
                         />
                       </div>
                     </CardContent>
-                  </Card>
+                  </Card>}
 
-                  <Card>
+                  {(hasTemperature || hasStaticPressure) && <Card>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm flex items-center gap-2">
                         <Thermometer className="w-4 h-4 text-primary" />
@@ -438,10 +445,10 @@ export default function SessionDetail() {
                         />
                       </div>
                     </CardContent>
-                  </Card>
+                  </Card>}
                 </div>
 
-                {(latestReading.condenserVoltage != null || latestReading.ahuVoltage != null) && (
+                {hasElectrical && (latestReading.condenserVoltage != null || latestReading.ahuVoltage != null) && (
                   <Card>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm flex items-center gap-2">
@@ -756,7 +763,7 @@ export default function SessionDetail() {
             )}
           </TabsContent>
 
-          <TabsContent value="airflow" className="mt-4 space-y-4">
+          {hasAirflow && <TabsContent value="airflow" className="mt-4 space-y-4">
             {totalCfm > 0 && (
               <Card className="border-primary/20 bg-primary/5">
                 <CardContent className="py-4">
@@ -928,7 +935,7 @@ export default function SessionDetail() {
                 </CardContent>
               </Card>
             )}
-          </TabsContent>
+          </TabsContent>}
 
           <TabsContent value="images" className="mt-4">
             {sessionImages && sessionImages.length > 0 ? (

@@ -284,6 +284,17 @@ export default function Readings() {
     },
   });
 
+  const selectedSessionId = form.watch("sessionId") || preselectedSession || "";
+  const selectedSession = sessions?.find(s => s.id === selectedSessionId);
+  const selectedTestTypes: string[] = selectedSession?.testTypes?.length
+    ? selectedSession.testTypes
+    : ["refrigeration", "airflow", "electrical", "temperature", "static_pressure"];
+  const hasRefrigeration = selectedTestTypes.includes("refrigeration");
+  const hasAirflow = selectedTestTypes.includes("airflow");
+  const hasElectrical = selectedTestTypes.includes("electrical");
+  const hasTemperature = selectedTestTypes.includes("temperature");
+  const hasStaticPressure = selectedTestTypes.includes("static_pressure");
+
   const weatherAutoRef = useRef<string | null>(null);
   useEffect(() => {
     if (editReadingId) return;
@@ -1615,8 +1626,10 @@ export default function Readings() {
 
               <TabsContent value="quick" className="space-y-3 mt-3">
                 <p className="text-xs text-muted-foreground">
-                  Enter the readings shown on your Testo Smart app screen. The key values from your 549i, 115i, and 860i probes go here — everything else is calculated automatically.
+                  Enter the readings shown on your Testo Smart app screen. The key values from your probes go here — everything else is calculated automatically.
                 </p>
+                {hasRefrigeration && (
+                <>
                 <div className="grid grid-cols-2 gap-3">
                   {numField("lowPressure", "Low Side (PSIG)", "127", "PSIG")}
                   {numField("highPressure", "High Side (PSIG)", "310", "PSIG")}
@@ -1625,19 +1638,27 @@ export default function Readings() {
                   {numField("outdoorAirTemp", "Outdoor Temp (°F)", "80", "°F")}
                   {numField("dischargeLineTemp", "Discharge (°F)", "175", "°F")}
                 </div>
-                <Separator />
-                <p className="text-xs text-muted-foreground">Indoor readings (if available):</p>
+                </>
+                )}
+                {hasTemperature && (
+                <>
+                {hasRefrigeration && <Separator />}
+                <p className="text-xs text-muted-foreground">Indoor readings{hasRefrigeration ? " (if available)" : ""}:</p>
                 <div className="grid grid-cols-2 gap-3">
                   {numField("returnTemp", "Return Temp (°F)", "77", "°F")}
                   {numField("returnRh", "Return %RH", "50", "%")}
                   {numField("supplyTemp", "Supply Temp (°F)", "57", "°F")}
                   {numField("supplyRh", "Supply %RH", "90", "%")}
+                  {!hasRefrigeration && numField("outdoorAirTemp", "Outdoor Temp (°F)", "80", "°F")}
                 </div>
+                </>
+                )}
                 <Alert>
                   <Info className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    Superheat, subcooling, and compression ratio are auto-calculated from your pressures and temps when you save. 
-                    Scroll down to fill in additional fields (electrical, airflow, weather) or save with just the basics above.
+                    {hasRefrigeration
+                      ? "Superheat, subcooling, and compression ratio are auto-calculated from your pressures and temps when you save. Scroll down to fill in additional fields or save with just the basics above."
+                      : "Scroll down to fill in additional fields or save with just the basics above."}
                   </AlertDescription>
                 </Alert>
               </TabsContent>
@@ -1827,6 +1848,7 @@ export default function Readings() {
 
             {readingMode === "full" && (
             <Accordion type="multiple" defaultValue={["outdoor", "indoor"]} className="space-y-3">
+              {(hasRefrigeration || hasElectrical || hasTemperature) && (
               <AccordionItem value="outdoor" className="border rounded-md bg-card px-4">
                 <AccordionTrigger className="py-3 hover:no-underline">
                   <div className="flex items-center gap-2">
@@ -1835,13 +1857,15 @@ export default function Readings() {
                   </div>
                 </AccordionTrigger>
                 <AccordionContent className="pb-4">
+                  {hasRefrigeration && (
+                  <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {numField("lowPressure", "Low Pressure", "127.0", "PSIG")}
                     {numField("highPressure", "High Pressure", "310.0", "PSIG")}
                     {numField("suctionLineTemp", "Suction Line Temp", "58.3", "°F")}
                     {numField("liquidLineTemp", "Liquid Line Temp", "89.5", "°F")}
                     {numField("dischargeLineTemp", "Discharge Line Temp", "", "°F")}
-                    {numField("outdoorAirTemp", "Outdoor Air Temp", "80.0", "°F")}
+                    {(hasTemperature || hasRefrigeration) && numField("outdoorAirTemp", "Outdoor Air Temp", "80.0", "°F")}
                   </div>
                   <Separator className="my-4" />
                   <p className="text-xs text-muted-foreground mb-3">
@@ -1852,17 +1876,30 @@ export default function Readings() {
                     {numField("subcooling", "Subcooling", "", "°F")}
                     {numField("compressionRatio", "Compression Ratio", "", ":1")}
                   </div>
+                  </>
+                  )}
+                  {!hasRefrigeration && hasTemperature && (
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    {numField("outdoorAirTemp", "Outdoor Air Temp", "80.0", "°F")}
+                  </div>
+                  )}
+                  {hasElectrical && (
+                  <>
                   <Separator className="my-4" />
-                  <p className="text-xs text-muted-foreground mb-3">Electrical:</p>
+                  <p className="text-xs text-muted-foreground mb-3">Condenser Electrical:</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {numField("condenserVoltage", "Voltage", "", "V")}
                     {numField("condenserAmperage", "Amperage", "", "A")}
                     {numField("condenserPowerFactor", "Power Factor", "0.95", "")}
                     {numField("condenserPower", "Power", "", "W")}
                   </div>
+                  </>
+                  )}
                 </AccordionContent>
               </AccordionItem>
+              )}
 
+              {(hasTemperature || hasAirflow || hasStaticPressure || hasElectrical) && (
               <AccordionItem value="indoor" className="border rounded-md bg-card px-4">
                 <AccordionTrigger className="py-3 hover:no-underline">
                   <div className="flex items-center gap-2">
@@ -1871,6 +1908,8 @@ export default function Readings() {
                   </div>
                 </AccordionTrigger>
                 <AccordionContent className="pb-4">
+                  {hasTemperature && (
+                  <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {numField("returnTemp", "Return Temp", "77.0", "°F")}
                     {numField("returnRh", "Return %RH", "", "%")}
@@ -1879,11 +1918,19 @@ export default function Readings() {
                     {numField("supplyRh", "Supply %RH", "", "%")}
                     {numField("supplyWetBulb", "Supply Wet Bulb", "", "°F")}
                   </div>
-                  <Separator className="my-4" />
+                  </>
+                  )}
+                  {hasAirflow && (
+                  <>
+                  {hasTemperature && <Separator className="my-4" />}
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {numField("airflowEstimated", "Airflow Estimated", "1169", "SCFM")}
                   </div>
-                  <Separator className="my-4" />
+                  </>
+                  )}
+                  {hasStaticPressure && (
+                  <>
+                  {(hasTemperature || hasAirflow) && <Separator className="my-4" />}
                   <p className="text-xs text-muted-foreground mb-3">Static Pressure (510i):</p>
                   <div className="flex gap-2 mb-3">
                     <Button type="button" size="sm" variant={staticTarget === "supply" ? "default" : "outline"} onClick={() => setStaticTarget("supply")} data-testid="button-static-supply-full">
@@ -1919,7 +1966,11 @@ export default function Readings() {
                       </Button>
                     )}
                   </div>
-                  <Separator className="my-4" />
+                  </>
+                  )}
+                  {hasElectrical && (
+                  <>
+                  {(hasTemperature || hasAirflow || hasStaticPressure) && <Separator className="my-4" />}
                   <p className="text-xs text-muted-foreground mb-3">AHU Electrical:</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {numField("ahuVoltage", "Voltage", "", "V")}
@@ -1927,8 +1978,11 @@ export default function Readings() {
                     {numField("ahuPowerFactor", "Power Factor", "0.95", "")}
                     {numField("ahuPower", "Power", "", "W")}
                   </div>
+                  </>
+                  )}
                 </AccordionContent>
               </AccordionItem>
+              )}
 
               <AccordionItem value="weather" className="border rounded-md bg-card px-4">
                 <AccordionTrigger className="py-3 hover:no-underline">

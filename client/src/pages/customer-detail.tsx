@@ -38,6 +38,7 @@ import {
   Zap,
   Thermometer,
   Search,
+  Layers,
 } from "lucide-react";
 import type { Customer, Equipment, TestSession, Report, ShellyDevice } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -267,8 +268,27 @@ export default function CustomerDetail() {
   });
 
   const customerReports = allReports?.filter(r =>
-    sessions?.some(s => s.id === r.sessionId)
+    (r as any).customerId === params.id || sessions?.some(s => s.id === r.sessionId)
   ) || [];
+
+  const [masterDialogOpen, setMasterDialogOpen] = useState(false);
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+
+  const masterReportMutation = useMutation({
+    mutationFn: async (reportIds: string[]) => {
+      const res = await apiRequest("POST", `/api/customers/${params.id}/master-report`, { reportIds });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/reports"] });
+      setMasterDialogOpen(false);
+      setSelectedReportIds([]);
+      toast({ title: "Master Report Created", description: "Combined report has been generated." });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
 
   
 
@@ -701,21 +721,100 @@ export default function CustomerDetail() {
       {customerReports.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" /> Reports ({customerReports.length})</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" /> Reports ({customerReports.length})</CardTitle>
+              {customerReports.filter(r => (r as any).reportType !== "master").length >= 2 && (
+                <Dialog open={masterDialogOpen} onOpenChange={setMasterDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button size="sm" variant="outline" data-testid="button-create-master-report">
+                      <Layers className="w-3.5 h-3.5 mr-1.5" />
+                      Create Master Report
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle>Create Master Report</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-muted-foreground">Select reports to combine into a single master report.</p>
+                    <div className="space-y-2 mt-2">
+                      {customerReports.filter(r => (r as any).reportType !== "master").map(r => {
+                        const rTestTypes = ((r as any).testTypes as string[]) || [];
+                        const isSelected = selectedReportIds.includes(r.id);
+                        return (
+                          <div
+                            key={r.id}
+                            role="button"
+                            tabIndex={0}
+                            className={`w-full flex items-start gap-3 rounded-lg border p-3 text-left text-sm transition-colors cursor-pointer ${isSelected ? "border-primary bg-primary/10" : "border-muted hover:border-muted-foreground/30"}`}
+                            onClick={() => setSelectedReportIds(prev => prev.includes(r.id) ? prev.filter(id => id !== r.id) : [...prev, r.id])}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedReportIds(prev => prev.includes(r.id) ? prev.filter(id => id !== r.id) : [...prev, r.id]); } }}
+                            data-testid={`checkbox-report-${r.id}`}
+                          >
+                            <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 ${isSelected ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
+                              {isSelected && <svg className="w-3 h-3 text-primary-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium">{r.title}</p>
+                              <p className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleDateString()}</p>
+                              {rTestTypes.length > 0 && rTestTypes.length < 5 && (
+                                <div className="flex gap-1 mt-1 flex-wrap">
+                                  {rTestTypes.map(t => (
+                                    <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary">
+                                      {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <StatusBadge status={r.overallStatus === "pass" ? "pass" : r.overallStatus === "fail" ? "fail" : "warning"} label={r.overallStatus} size="sm" />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2">
+                      <Button variant="outline" onClick={() => { setMasterDialogOpen(false); setSelectedReportIds([]); }}>Cancel</Button>
+                      <Button
+                        disabled={selectedReportIds.length < 2 || masterReportMutation.isPending}
+                        onClick={() => masterReportMutation.mutate(selectedReportIds)}
+                        data-testid="button-submit-master-report"
+                      >
+                        {masterReportMutation.isPending ? "Creating..." : `Combine ${selectedReportIds.length} Reports`}
+                      </Button>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
-              {customerReports.map(r => (
-                <Link key={r.id} href={`/reports/${r.id}`}>
-                  <div className="border rounded-lg p-3 cursor-pointer hover:bg-accent/50 transition-colors flex items-center justify-between" data-testid={`card-report-${r.id}`}>
-                    <div>
-                      <p className="font-medium text-sm">{r.title}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleDateString()}</p>
+              {customerReports.map(r => {
+                const rTestTypes = ((r as any).testTypes as string[]) || [];
+                const isMaster = (r as any).reportType === "master";
+                return (
+                  <Link key={r.id} href={`/reports/${r.id}`}>
+                    <div className={`border rounded-lg p-3 cursor-pointer hover:bg-accent/50 transition-colors flex items-center justify-between ${isMaster ? "border-primary/30 bg-primary/5" : ""}`} data-testid={`card-report-${r.id}`}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-sm truncate">{r.title}</p>
+                          {isMaster && <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">Master</Badge>}
+                        </div>
+                        <p className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleDateString()}</p>
+                        {rTestTypes.length > 0 && rTestTypes.length < 5 && (
+                          <div className="flex gap-1 mt-1 flex-wrap">
+                            {rTestTypes.map(t => (
+                              <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground">
+                                {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <StatusBadge status={r.overallStatus === "pass" ? "pass" : r.overallStatus === "fail" ? "fail" : "warning"} label={r.overallStatus} />
                     </div>
-                    <StatusBadge status={r.overallStatus === "pass" ? "pass" : r.overallStatus === "fail" ? "fail" : "warning"} label={r.overallStatus} />
-                  </div>
-                </Link>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           </CardContent>
         </Card>

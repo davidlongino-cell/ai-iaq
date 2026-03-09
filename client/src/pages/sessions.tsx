@@ -31,12 +31,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Link } from "wouter";
-import { Plus, ClipboardList, ArrowRight, Calendar, Zap, Gauge } from "lucide-react";
+import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp } from "lucide-react";
 import { useState } from "react";
 import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
 import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+
+const TEST_TYPE_OPTIONS = [
+  { value: "refrigeration", label: "Refrigeration", icon: Gauge, description: "Pressures, superheat, subcooling" },
+  { value: "temperature", label: "Temperature / IAQ", icon: Thermometer, description: "Supply/return temps, humidity" },
+  { value: "airflow", label: "Airflow", icon: Wind, description: "CFM per register, air velocity" },
+  { value: "static_pressure", label: "Static Pressure", icon: ArrowDownUp, description: "Supply/return static, total" },
+  { value: "electrical", label: "Electrical", icon: Zap, description: "Voltage, amperage, power" },
+] as const;
+
+type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
 
 export default function Sessions() {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -50,13 +60,30 @@ export default function Sessions() {
     queryKey: ["/api/customers"],
   });
 
-  const [sessionMode, setSessionMode] = useState<"full" | "quick_check">("full");
+  const [selectedTestTypes, setSelectedTestTypes] = useState<TestType[]>(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
+
+  const hasType = (t: TestType) => selectedTestTypes.includes(t);
+  const needsRefrigeration = hasType("refrigeration");
+  const sessionMode = selectedTestTypes.length === 1 && selectedTestTypes[0] === "temperature" ? "quick_check" : "full";
+
+  const toggleTestType = (type: TestType) => {
+    setSelectedTestTypes(prev => {
+      if (prev.includes(type)) {
+        if (prev.length === 1) return prev;
+        return prev.filter(t => t !== type);
+      }
+      return [...prev, type];
+    });
+  };
+
+  const selectAllTypes = () => setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
 
   const form = useForm<InsertTestSession>({
     resolver: zodResolver(insertTestSessionSchema),
     defaultValues: {
       name: "",
       sessionMode: "full",
+      testTypes: ["refrigeration", "temperature", "airflow", "static_pressure", "electrical"],
       systemType: "",
       refrigerantType: "",
       nominalTonnage: undefined,
@@ -81,6 +108,7 @@ export default function Sessions() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
       setDialogOpen(false);
       form.reset();
+      setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
       toast({ title: "Session Created", description: "New test session has been created." });
     },
     onError: (error) => {
@@ -89,6 +117,11 @@ export default function Sessions() {
   });
 
   const onSubmit = (data: InsertTestSession) => {
+    data.testTypes = selectedTestTypes;
+    data.sessionMode = sessionMode;
+    if (!needsRefrigeration) {
+      data.refrigerantType = "R-410A";
+    }
     createMutation.mutate(data);
   };
 
@@ -117,31 +150,47 @@ export default function Sessions() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
-                  <div className="grid grid-cols-2 gap-2" data-testid="session-mode-toggle">
-                    <button
-                      type="button"
-                      className={`flex items-center justify-center gap-2 rounded-lg border-2 p-3 text-sm font-medium transition-colors ${sessionMode === "full" ? "border-primary bg-primary/10 text-primary" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
-                      onClick={() => { setSessionMode("full"); form.setValue("sessionMode", "full"); }}
-                      data-testid="button-mode-full"
-                    >
-                      <Gauge className="w-5 h-5" />
-                      <div className="text-left">
-                        <div>Full Diagnostic</div>
-                        <div className="text-[10px] font-normal opacity-70">Gauges + temps + electrical</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      className={`flex items-center justify-center gap-2 rounded-lg border-2 p-3 text-sm font-medium transition-colors ${sessionMode === "quick_check" ? "border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
-                      onClick={() => { setSessionMode("quick_check"); form.setValue("sessionMode", "quick_check"); form.setValue("refrigerantType", "R-410A"); }}
-                      data-testid="button-mode-quick"
-                    >
-                      <Zap className="w-5 h-5" />
-                      <div className="text-left">
-                        <div>Quick Check</div>
-                        <div className="text-[10px] font-normal opacity-70">Temps only — no gauges</div>
-                      </div>
-                    </button>
+                  <div data-testid="test-type-selection">
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-sm font-medium">Test Types</label>
+                      <button
+                        type="button"
+                        className="text-xs text-primary hover:underline"
+                        onClick={selectAllTypes}
+                        data-testid="button-select-all-types"
+                      >
+                        Select All
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {TEST_TYPE_OPTIONS.map(opt => {
+                        const Icon = opt.icon;
+                        const checked = hasType(opt.value);
+                        return (
+                          <div
+                            key={opt.value}
+                            role="button"
+                            tabIndex={0}
+                            className={`flex items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors cursor-pointer ${checked ? "border-primary bg-primary/10 text-primary" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                            onClick={() => toggleTestType(opt.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTestType(opt.value); } }}
+                            data-testid={`checkbox-type-${opt.value}`}
+                          >
+                            <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 ${checked ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
+                              {checked && <svg className="w-3 h-3 text-primary-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>}
+                            </div>
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="font-medium">{opt.label}</div>
+                              <div className="text-[10px] opacity-70">{opt.description}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {sessionMode === "quick_check" && (
+                      <p className="text-xs text-blue-600 dark:text-blue-400 mt-1.5">Quick Check mode — temps only, no gauges</p>
+                    )}
                   </div>
                   <FormField
                     control={form.control}
@@ -202,7 +251,7 @@ export default function Sessions() {
                       )}
                     />
                   </div>
-                  {sessionMode === "full" && (
+                  {needsRefrigeration && (
                   <div className="grid grid-cols-2 gap-4">
                     <FormField
                       control={form.control}
@@ -250,8 +299,9 @@ export default function Sessions() {
                     />
                   </div>
                   )}
-                  {sessionMode === "full" && (
+                  {(hasType("airflow") || needsRefrigeration) && (
                   <div className="grid grid-cols-2 gap-4">
+                    {hasType("airflow") && (
                     <FormField
                       control={form.control}
                       name="nominalAirflow"
@@ -274,6 +324,7 @@ export default function Sessions() {
                         </FormItem>
                       )}
                     />
+                    )}
                     <FormField
                       control={form.control}
                       name="seerRating"
@@ -413,8 +464,12 @@ export default function Sessions() {
                           <p className="font-semibold truncate">{session.name}</p>
                           <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
                             <span>{session.systemType}</span>
-                            <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
-                            <span>{session.refrigerantType}</span>
+                            {session.testTypes?.includes("refrigeration") && (
+                              <>
+                                <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                                <span>{session.refrigerantType}</span>
+                              </>
+                            )}
                             {session.customerName && (
                               <>
                                 <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
@@ -422,6 +477,15 @@ export default function Sessions() {
                               </>
                             )}
                           </div>
+                          {session.testTypes && session.testTypes.length > 0 && session.testTypes.length < 5 && (
+                            <div className="flex gap-1 mt-1 flex-wrap">
+                              {session.testTypes.map(t => (
+                                <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary">
+                                  {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
