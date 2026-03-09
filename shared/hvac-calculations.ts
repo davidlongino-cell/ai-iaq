@@ -277,6 +277,20 @@ export const PT_TABLES: Record<string, { p: number; t: number }[]> = {
   ],
 };
 
+export function getSatPressure(tempF: number, refrigerant: string): number | null {
+  const table = PT_TABLES[refrigerant];
+  if (!table) return null;
+  if (tempF <= table[0].t) return table[0].p;
+  if (tempF >= table[table.length - 1].t) return table[table.length - 1].p;
+  for (let i = 0; i < table.length - 1; i++) {
+    if (tempF >= table[i].t && tempF <= table[i + 1].t) {
+      const r = (tempF - table[i].t) / (table[i + 1].t - table[i].t);
+      return Math.round((table[i].p + r * (table[i + 1].p - table[i].p)) * 10) / 10;
+    }
+  }
+  return null;
+}
+
 export function getSatTemp(pressure: number, refrigerant: string): number | null {
   const table = PT_TABLES[refrigerant];
   if (!table) return null;

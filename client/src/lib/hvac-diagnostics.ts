@@ -6,6 +6,7 @@ import {
   calcHumidityRatio,
   calcSpecificVolume,
   getSatTemp,
+  getSatPressure,
   calculateSuperheat,
   calculateSubcooling,
   PT_TABLES,
@@ -18,6 +19,7 @@ export {
   calcHumidityRatio,
   calcSpecificVolume,
   getSatTemp,
+  getSatPressure,
   calculateSuperheat,
   calculateSubcooling,
   PT_TABLES,
@@ -936,6 +938,100 @@ export function runQuickCheckDiagnostics(
       targetMin: null, targetMax: null,
       message: `Outdoor temperature: ${reading.outdoorAirTemp}°F`, severity: "info"
     });
+  }
+
+  if ((reading as any).weatherHumidity != null) {
+    checks.push({
+      category: "Environment", parameter: "Outdoor Humidity",
+      value: (reading as any).weatherHumidity, unit: "%RH", status: "info",
+      targetMin: null, targetMax: null,
+      message: `Outdoor humidity: ${(reading as any).weatherHumidity}%`, severity: "info"
+    });
+  }
+
+  if ((reading as any).atmosphericPressure != null) {
+    checks.push({
+      category: "Environment", parameter: "Barometric Pressure",
+      value: (reading as any).atmosphericPressure, unit: "PSIA", status: "info",
+      targetMin: null, targetMax: null,
+      message: `Atmospheric pressure: ${(reading as any).atmosphericPressure} PSIA`, severity: "info"
+    });
+  }
+
+  const hasNoGauges = reading.lowPressure == null && reading.highPressure == null;
+  if (hasNoGauges) {
+    let estEvapTemp: number | null = null;
+    let estCondTemp: number | null = null;
+    const refrigerant = (reading as any).refrigerantType || "R-410A";
+
+    if (reading.supplyTemp != null && reading.supplyRh != null) {
+      const supplyDewPt = calcDewPoint(reading.supplyTemp, reading.supplyRh);
+      estEvapTemp = Math.round((supplyDewPt - 2) * 10) / 10;
+    } else if (reading.supplyTemp != null) {
+      estEvapTemp = Math.round((reading.supplyTemp - 35) * 10) / 10;
+    }
+
+    if (reading.outdoorAirTemp != null) {
+      estCondTemp = Math.round((reading.outdoorAirTemp + 18) * 10) / 10;
+    }
+
+    if (estEvapTemp != null) {
+      const estLowPressure = getSatPressure(estEvapTemp, refrigerant);
+      if (estLowPressure != null) {
+        checks.push({
+          category: "Psychrometric Estimates", parameter: "Est. Evaporator Temp",
+          value: estEvapTemp, unit: "°F", status: "info", targetMin: 35, targetMax: 45,
+          message: `Estimated evaporator temperature: ${estEvapTemp}°F (from supply air psychrometrics)`, severity: "info"
+        });
+        checks.push({
+          category: "Psychrometric Estimates", parameter: "Est. Low Pressure",
+          value: estLowPressure, unit: "PSIG", status: "info", targetMin: null, targetMax: null,
+          message: `Estimated suction pressure: ~${estLowPressure} PSIG ${refrigerant} (verify with gauges)`, severity: "info"
+        });
+
+        if (reading.suctionLineTemp != null) {
+          const estSH = Math.round((reading.suctionLineTemp - estEvapTemp) * 10) / 10;
+          let shStatus: DiagnosticCheck["status"] = "info";
+          let shMessage = `Estimated superheat: ~${estSH}°F (verify with gauges)`;
+          let shSeverity: DiagnosticCheck["severity"] = "info";
+          if (estSH < 3) { shStatus = "warning"; shSeverity = "warning"; shMessage = `Estimated superheat very low (~${estSH}°F) — possible flooding risk. Verify with gauges.`; }
+          else if (estSH > 25) { shStatus = "warning"; shSeverity = "warning"; shMessage = `Estimated superheat high (~${estSH}°F) — possible low charge. Verify with gauges.`; }
+          checks.push({
+            category: "Psychrometric Estimates", parameter: "Est. Superheat",
+            value: estSH, unit: "°F", status: shStatus, targetMin: 5, targetMax: 20, message: shMessage, severity: shSeverity
+          });
+        }
+      }
+    }
+
+    if (estCondTemp != null) {
+      const estHighPressure = getSatPressure(estCondTemp, refrigerant);
+      if (estHighPressure != null) {
+        checks.push({
+          category: "Psychrometric Estimates", parameter: "Est. Condensing Temp",
+          value: estCondTemp, unit: "°F", status: "info", targetMin: null, targetMax: null,
+          message: `Estimated condensing temperature: ${estCondTemp}°F (outdoor + 18°F approach)`, severity: "info"
+        });
+        checks.push({
+          category: "Psychrometric Estimates", parameter: "Est. High Pressure",
+          value: estHighPressure, unit: "PSIG", status: "info", targetMin: null, targetMax: null,
+          message: `Estimated head pressure: ~${estHighPressure} PSIG ${refrigerant} (verify with gauges)`, severity: "info"
+        });
+
+        if (reading.liquidLineTemp != null) {
+          const estSC = Math.round((estCondTemp - reading.liquidLineTemp) * 10) / 10;
+          let scStatus: DiagnosticCheck["status"] = "info";
+          let scMessage = `Estimated subcooling: ~${estSC}°F (verify with gauges)`;
+          let scSeverity: DiagnosticCheck["severity"] = "info";
+          if (estSC < 3) { scStatus = "warning"; scSeverity = "warning"; scMessage = `Estimated subcooling very low (~${estSC}°F) — possible undercharge. Verify with gauges.`; }
+          else if (estSC > 18) { scStatus = "warning"; scSeverity = "warning"; scMessage = `Estimated subcooling high (~${estSC}°F) — possible overcharge or restriction. Verify with gauges.`; }
+          checks.push({
+            category: "Psychrometric Estimates", parameter: "Est. Subcooling",
+            value: estSC, unit: "°F", status: scStatus, targetMin: 5, targetMax: 14, message: scMessage, severity: scSeverity
+          });
+        }
+      }
+    }
   }
 
   if (reading.supplyTemp != null && reading.supplyRh != null) {

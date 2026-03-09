@@ -117,7 +117,7 @@ export default function ReportDetail() {
   const recommendations = (report.recommendations as string[]) || [];
   const performanceCalcs = (report.performanceCalcs as any) || {};
 
-  const categoryOrder = ["Refrigerant Charge", "Compressor", "Air Distribution", "Electrical System", "Environment"];
+  const categoryOrder = ["Refrigerant Charge", "Compressor", "Air Distribution", "Electrical System", "Psychrometric Estimates", "Air Performance", "Psychrometrics", "Air Quality", "Line Temps", "Environment"];
   const groupedDiagnostics: Record<string, any[]> = {};
   for (const d of diagnosticData) {
     if (!groupedDiagnostics[d.category]) groupedDiagnostics[d.category] = [];
@@ -275,26 +275,56 @@ export default function ReportDetail() {
                 </CardHeader>
                 <CardContent className="pb-4">
                   <div className="space-y-1.5 text-sm">
-                    <DataRow label="Low Pressure (PSIG/°F)" value={
-                      readingsSummary.lowPressure != null
-                        ? `${readingsSummary.lowPressure} / ${readingsSummary.lowSatTemp ?? "--"}`
-                        : "--"
-                    } />
-                    <DataRow label="High Pressure (PSIG/°F)" value={
-                      readingsSummary.highPressure != null
-                        ? `${readingsSummary.highPressure} / ${readingsSummary.highSatTemp ?? "--"}`
-                        : "--"
-                    } />
+                    {readingsSummary.lowPressure != null && (
+                      <DataRow label="Low Pressure (PSIG/°F)" value={`${readingsSummary.lowPressure} / ${readingsSummary.lowSatTemp ?? "--"}`} />
+                    )}
+                    {readingsSummary.highPressure != null && (
+                      <DataRow label="High Pressure (PSIG/°F)" value={`${readingsSummary.highPressure} / ${readingsSummary.highSatTemp ?? "--"}`} />
+                    )}
+                    {readingsSummary.estimatedLowPressure != null && readingsSummary.lowPressure == null && (
+                      <>
+                        <DataRow label="Est. Evap Temp (°F)" value={readingsSummary.estimatedEvapTemp} highlight />
+                        <DataRow label="Est. Low Pressure (PSIG)" value={`~${readingsSummary.estimatedLowPressure}`} highlight />
+                      </>
+                    )}
+                    {readingsSummary.estimatedHighPressure != null && readingsSummary.highPressure == null && (
+                      <>
+                        <DataRow label="Est. Cond Temp (°F)" value={readingsSummary.estimatedCondTemp} highlight />
+                        <DataRow label="Est. High Pressure (PSIG)" value={`~${readingsSummary.estimatedHighPressure}`} highlight />
+                      </>
+                    )}
                     <DataRow label="Suction Line Temp (°F)" value={readingsSummary.suctionLineTemp} />
                     <DataRow label="Liquid Line Temp (°F)" value={readingsSummary.liquidLineTemp} />
                     <DataRow label="Discharge Line Temp (°F)" value={readingsSummary.dischargeLineTemp} />
                     <DataRow label="Outdoor Air Temp (°F)" value={readingsSummary.outdoorAirTemp} />
                     <Separator className="my-2" />
-                    <DataRow label="Superheat Target (°F)" value={readingsSummary.superheatTarget} />
-                    <DataRow label="Superheat (°F)" value={readingsSummary.superheat} highlight />
-                    <DataRow label="Subcooling Target (°F)" value={readingsSummary.subcoolingTarget} />
-                    <DataRow label="Subcooling (°F)" value={readingsSummary.subcooling} highlight />
-                    <DataRow label="Compression Ratio" value={readingsSummary.compressionRatio} />
+                    {readingsSummary.superheat != null && (
+                      <>
+                        <DataRow label="Superheat Target (°F)" value={readingsSummary.superheatTarget} />
+                        <DataRow label="Superheat (°F)" value={readingsSummary.superheat} highlight />
+                      </>
+                    )}
+                    {readingsSummary.estimatedSuperheat != null && readingsSummary.superheat == null && (
+                      <DataRow label="Est. Superheat (°F)" value={`~${readingsSummary.estimatedSuperheat}`} highlight />
+                    )}
+                    {readingsSummary.subcooling != null && (
+                      <>
+                        <DataRow label="Subcooling Target (°F)" value={readingsSummary.subcoolingTarget} />
+                        <DataRow label="Subcooling (°F)" value={readingsSummary.subcooling} highlight />
+                      </>
+                    )}
+                    {readingsSummary.estimatedSubcooling != null && readingsSummary.subcooling == null && (
+                      <DataRow label="Est. Subcooling (°F)" value={`~${readingsSummary.estimatedSubcooling}`} highlight />
+                    )}
+                    {readingsSummary.compressionRatio != null && (
+                      <DataRow label="Compression Ratio" value={readingsSummary.compressionRatio} />
+                    )}
+                    {(readingsSummary.isQuickCheck || (readingsSummary.estimatedLowPressure != null && readingsSummary.lowPressure == null)) && (
+                      <>
+                        <Separator className="my-2" />
+                        <p className="text-[10px] text-muted-foreground italic">* Estimated values derived from psychrometric analysis of air-side measurements. Verify with gauge readings for definitive diagnosis.</p>
+                      </>
+                    )}
                     <Separator className="my-2" />
                     <DataRow label="Condenser Voltage" value={readingsSummary.condenserVoltage} />
                     <DataRow label="Condenser Amperage" value={readingsSummary.condenserAmperage} />
@@ -395,6 +425,28 @@ export default function ReportDetail() {
                     <DataRow label="Temp Split Target" value={performanceCalcs.tempSplitTarget ? `${performanceCalcs.tempSplitTarget}°F` : "--"} />
                     <DataRow label="Temp Split" value={performanceCalcs.tempSplitActual ? `${performanceCalcs.tempSplitActual}°F` : "--"} highlight />
                     <DataRow label="Dehumidification" value={performanceCalcs.dehumidification ?? "--"} />
+                    {performanceCalcs.estimatedEvapTemp != null && (
+                      <>
+                        <Separator className="my-2" />
+                        <p className="font-medium text-[10px] text-muted-foreground mb-1 uppercase tracking-wider">Psychrometric Estimates*</p>
+                        <DataRow label="Est. Evap Temp" value={`~${performanceCalcs.estimatedEvapTemp}°F`} />
+                        {performanceCalcs.estimatedLowPressure != null && (
+                          <DataRow label="Est. Low Pressure" value={`~${performanceCalcs.estimatedLowPressure} PSIG`} />
+                        )}
+                        {performanceCalcs.estimatedCondTemp != null && (
+                          <DataRow label="Est. Cond Temp" value={`~${performanceCalcs.estimatedCondTemp}°F`} />
+                        )}
+                        {performanceCalcs.estimatedHighPressure != null && (
+                          <DataRow label="Est. High Pressure" value={`~${performanceCalcs.estimatedHighPressure} PSIG`} />
+                        )}
+                        {performanceCalcs.estimatedSuperheat != null && (
+                          <DataRow label="Est. Superheat" value={`~${performanceCalcs.estimatedSuperheat}°F`} highlight />
+                        )}
+                        {performanceCalcs.estimatedSubcooling != null && (
+                          <DataRow label="Est. Subcooling" value={`~${performanceCalcs.estimatedSubcooling}°F`} highlight />
+                        )}
+                      </>
+                    )}
                   </div>
                   <div>
                     <p className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">System Efficiency</p>

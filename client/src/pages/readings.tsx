@@ -333,6 +333,7 @@ export default function Readings() {
     setFetchingWeather(true);
     getWeatherByAddress(selectedSession.customerAddress)
       .then((w) => {
+        form.setValue("outdoorAirTemp", w.weatherTemp);
         form.setValue("atmosphericPressure", w.atmosphericPressure);
         form.setValue("elevation", w.elevation);
         form.setValue("weatherTemp", w.weatherTemp);
@@ -2088,15 +2089,11 @@ export default function Readings() {
               </div>
               <Separator />
               <p className="text-xs font-semibold text-muted-foreground">Outdoor / Environment</p>
-              <div className="grid grid-cols-2 gap-3">
-                {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
-              </div>
-              <Separator />
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="w-full"
+                className="w-full mb-2"
                 disabled={fetchingWeather}
                 onClick={async () => {
                   setFetchingWeather(true);
@@ -2108,7 +2105,7 @@ export default function Readings() {
                     form.setValue("weatherTemp", w.weatherTemp);
                     form.setValue("weatherHumidity", w.weatherHumidity);
                     form.setValue("dewPoint", w.dewPoint);
-                    toast({ title: "Weather Updated", description: `Outdoor: ${w.weatherTemp}°F, ${w.weatherHumidity}% RH` });
+                    toast({ title: "Weather Updated", description: `Outdoor: ${w.weatherTemp}°F, ${w.weatherHumidity}% RH, ${w.atmosphericPressure} PSIA, Elev: ${w.elevation} ft` });
                   } catch (err: any) {
                     toast({ title: "Weather Failed", description: err.message || "Could not get location/weather", variant: "destructive" });
                   } finally {
@@ -2118,8 +2115,16 @@ export default function Readings() {
                 data-testid="button-quick-check-weather"
               >
                 {fetchingWeather ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <MapPin className="w-3 h-3 mr-1" />}
-                {fetchingWeather ? "Getting Weather..." : "Auto-Fill Outdoor Temp from Weather"}
+                {fetchingWeather ? "Getting Weather..." : "Get Weather Data (GPS)"}
               </Button>
+              <div className="grid grid-cols-2 gap-3">
+                {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
+                {numField("weatherHumidity", "Outdoor %RH", "50", "%")}
+                {numField("atmosphericPressure", "Barometric (PSIA)", "14.696", "PSIA")}
+                {numField("elevation", "Elevation (ft)", "0", "ft")}
+                {numField("dewPoint", "Dew Point (°F)", "60", "°F")}
+                {numField("weatherTemp", "Weather Temp (°F)", "85", "°F")}
+              </div>
             </CardContent>
           </Card>
         )}
