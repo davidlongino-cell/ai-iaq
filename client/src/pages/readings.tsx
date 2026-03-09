@@ -29,6 +29,13 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2, Bluetooth, BluetoothSearching, BluetoothConnected, BluetoothOff, Signal, X } from "lucide-react";
 import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -92,6 +99,12 @@ export default function Readings() {
   const [supplyHygroLocked, setSupplyHygroLocked] = useState(false);
   const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
   const [bleError, setBleError] = useState("");
+  const [dimDialogOpen, setDimDialogOpen] = useState(false);
+  const [dimReturnW, setDimReturnW] = useState("");
+  const [dimReturnH, setDimReturnH] = useState("");
+  const [dimSupplyW, setDimSupplyW] = useState("");
+  const [dimSupplyH, setDimSupplyH] = useState("");
+  const dimPromptedRef = useRef(false);
   const [testoLivePolling, setTestoLivePolling] = useState(false);
   const [testoLiveProbes, setTestoLiveProbes] = useState<Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>>([]);
   const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
@@ -979,6 +992,16 @@ export default function Readings() {
     }
     const isHygrometer = model.includes("605") || model.includes("610") || model.includes("635");
     const isAnemometer = model.includes("405") || model.includes("410") || model.includes("416") || model.includes("417") || model.includes("440") || model.includes("420");
+    if ((isHygrometer || isAnemometer) && !dimPromptedRef.current) {
+      const rw = form.getValues("returnOpeningWidth");
+      const rh = form.getValues("returnOpeningHeight");
+      const sw = form.getValues("supplyOpeningWidth");
+      const sh = form.getValues("supplyOpeningHeight");
+      if (!rw && !rh && !sw && !sh) {
+        dimPromptedRef.current = true;
+        setDimDialogOpen(true);
+      }
+    }
     if (isHygrometer || isAnemometer) {
       const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp" : mapped.returnTemp != null ? "returnTemp" : null;
       const rhKey = mapped.weatherHumidity != null ? "weatherHumidity" : null;
@@ -1029,6 +1052,17 @@ export default function Readings() {
           if (prev.find((p) => p.deviceId === probe.deviceId)) return prev;
           return [...prev, probe];
         });
+        const hasVelocity = probe.model.includes("605") || probe.model.includes("405") || probe.model.includes("410") || probe.model.includes("416") || probe.model.includes("417") || probe.model.includes("440") || probe.model.includes("420");
+        if (hasVelocity && !dimPromptedRef.current) {
+          const rw = form.getValues("returnOpeningWidth");
+          const rh = form.getValues("returnOpeningHeight");
+          const sw = form.getValues("supplyOpeningWidth");
+          const sh = form.getValues("supplyOpeningHeight");
+          if (!rw && !rh && !sw && !sh) {
+            dimPromptedRef.current = true;
+            setDimDialogOpen(true);
+          }
+        }
       }, 15000);
       bleScanTimerRef.current = setTimeout(() => {
         console.log("[BLE UI] Scan timer expired, stopping");
@@ -1847,95 +1881,6 @@ export default function Readings() {
                 {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
               </div>
               <Separator />
-              <p className="text-xs font-semibold text-muted-foreground">Static Pressure (510i)</p>
-              <div className="flex gap-2 mb-2">
-                <Button type="button" size="sm" variant={staticTarget === "supply" ? "default" : "outline"} onClick={() => setStaticTarget("supply")} data-testid="button-static-supply">
-                  Supply Side
-                </Button>
-                <Button type="button" size="sm" variant={staticTarget === "return" ? "default" : "outline"} onClick={() => setStaticTarget("return")} data-testid="button-static-return">
-                  Return Side
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  {numField("supplyStaticPressure", "Supply Static", "", "inH₂O")}
-                  <div className="flex gap-1">
-                    <Button type="button" size="sm" variant={supplyStaticLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setSupplyStaticLocked(!supplyStaticLocked)} data-testid="button-lock-supply-static">
-                      {supplyStaticLocked ? "Locked" : "Lock"}
-                    </Button>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  {numField("returnStaticPressure", "Return Static", "", "inH₂O")}
-                  <div className="flex gap-1">
-                    <Button type="button" size="sm" variant={returnStaticLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setReturnStaticLocked(!returnStaticLocked)} data-testid="button-lock-return-static">
-                      {returnStaticLocked ? "Locked" : "Lock"}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-              {numField("totalExternalStaticPressure", "Total Ext. Static", "", "inH₂O")}
-              {form.watch("supplyStaticPressure") != null && form.watch("returnStaticPressure") != null && (
-                <Button type="button" size="sm" variant="outline" className="w-full h-7 text-xs" onClick={() => {
-                  const s = Math.abs(Number(form.getValues("supplyStaticPressure") ?? 0));
-                  const r = Math.abs(Number(form.getValues("returnStaticPressure") ?? 0));
-                  form.setValue("totalExternalStaticPressure", Math.round((s + r) * 1000) / 1000);
-                }} data-testid="button-calc-total-static">
-                  Calculate Total (Supply + Return)
-                </Button>
-              )}
-              <Separator />
-              <p className="text-xs font-semibold text-muted-foreground">Velocity & Airflow (605i)</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Return Opening</p>
-                  {numField("returnVelocityFpm", "Velocity (FPM)", "", "FPM")}
-                  {numField("returnOpeningWidth", "Width (in)", "", "in")}
-                  {numField("returnOpeningHeight", "Height (in)", "", "in")}
-                  {numField("returnCfm", "Return CFM", "", "CFM")}
-                  <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
-                    const fpm = Number(form.getValues("returnVelocityFpm") || 0);
-                    const w = Number(form.getValues("returnOpeningWidth") || 0);
-                    const h = Number(form.getValues("returnOpeningHeight") || 0);
-                    if (fpm > 0 && w > 0 && h > 0) {
-                      const areaSqFt = (w * h) / 144;
-                      const cfm = Math.round(fpm * areaSqFt);
-                      form.setValue("returnCfm", cfm);
-                    }
-                  }} data-testid="button-calc-return-cfm">
-                    Calc Return CFM
-                  </Button>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">Supply Opening (AHU)</p>
-                  {numField("supplyVelocityFpm", "Velocity (FPM)", "", "FPM")}
-                  {numField("supplyOpeningWidth", "Width (in)", "", "in")}
-                  {numField("supplyOpeningHeight", "Height (in)", "", "in")}
-                  {numField("supplyCfm", "Supply CFM", "", "CFM")}
-                  <Button type="button" size="sm" variant="outline" className="w-full h-6 text-[10px]" onClick={() => {
-                    const fpm = Number(form.getValues("supplyVelocityFpm") || 0);
-                    const w = Number(form.getValues("supplyOpeningWidth") || 0);
-                    const h = Number(form.getValues("supplyOpeningHeight") || 0);
-                    if (fpm > 0 && w > 0 && h > 0) {
-                      const areaSqFt = (w * h) / 144;
-                      const cfm = Math.round(fpm * areaSqFt);
-                      form.setValue("supplyCfm", cfm);
-                    }
-                  }} data-testid="button-calc-supply-cfm">
-                    Calc Supply CFM
-                  </Button>
-                </div>
-              </div>
-              <Button type="button" size="sm" variant="outline" className="w-full h-7 text-xs" onClick={() => {
-                const rCfm = Number(form.getValues("returnCfm") || 0);
-                const sCfm = Number(form.getValues("supplyCfm") || 0);
-                const avgCfm = rCfm > 0 && sCfm > 0 ? Math.round((rCfm + sCfm) / 2) : rCfm > 0 ? rCfm : sCfm;
-                if (avgCfm > 0) form.setValue("airflowEstimated", avgCfm);
-              }} data-testid="button-avg-cfm">
-                Set Estimated Airflow (avg of Return + Supply CFM)
-              </Button>
-              {numField("airflowEstimated", "Estimated Airflow", "1169", "SCFM")}
-              <Separator />
               <Button
                 type="button"
                 variant="outline"
@@ -2264,6 +2209,101 @@ export default function Readings() {
           </form>
         </Form>
       </div>
+
+      <Dialog open={dimDialogOpen} onOpenChange={setDimDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Duct Opening Dimensions</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            A velocity probe was detected. Enter duct opening dimensions to calculate CFM automatically.
+          </p>
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground mb-1">Return Opening</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs text-muted-foreground">Width (in)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 20"
+                    value={dimReturnW}
+                    onChange={(e) => setDimReturnW(e.target.value)}
+                    data-testid="input-dim-return-width"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground">Height (in)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 20"
+                    value={dimReturnH}
+                    onChange={(e) => setDimReturnH(e.target.value)}
+                    data-testid="input-dim-return-height"
+                  />
+                </div>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground mb-1">Supply Opening</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs text-muted-foreground">Width (in)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 14"
+                    value={dimSupplyW}
+                    onChange={(e) => setDimSupplyW(e.target.value)}
+                    data-testid="input-dim-supply-width"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground">Height (in)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 14"
+                    value={dimSupplyH}
+                    onChange={(e) => setDimSupplyH(e.target.value)}
+                    data-testid="input-dim-supply-height"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDimDialogOpen(false)}
+              data-testid="button-dim-skip"
+            >
+              Skip
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const rw = parseFloat(dimReturnW);
+                const rh = parseFloat(dimReturnH);
+                const sw = parseFloat(dimSupplyW);
+                const sh = parseFloat(dimSupplyH);
+                if (rw > 0) form.setValue("returnOpeningWidth" as any, rw);
+                if (rh > 0) form.setValue("returnOpeningHeight" as any, rh);
+                if (sw > 0) form.setValue("supplyOpeningWidth" as any, sw);
+                if (sh > 0) form.setValue("supplyOpeningHeight" as any, sh);
+                setDimDialogOpen(false);
+                toast({ title: "Dimensions Set", description: "Duct opening dimensions have been saved to this reading." });
+              }}
+              data-testid="button-dim-save"
+            >
+              Save Dimensions
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
