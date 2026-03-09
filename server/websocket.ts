@@ -26,7 +26,11 @@ export function revokeSession(sessionId: string) {
 export function setupWebSocket(httpServer: Server) {
   wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 
-  wss.on("connection", (ws) => {
+  console.log(`[WS] WebSocket server started on path /ws, ${authorizedSessions.size} sessions pre-authorized`);
+
+  wss.on("connection", (ws, req) => {
+    const origin = req.headers.origin || req.headers.host || "unknown";
+    console.log(`[WS] New connection from ${origin}`);
     let clientInfo: ClientInfo | null = null;
 
     ws.on("message", (raw) => {
@@ -34,6 +38,7 @@ export function setupWebSocket(httpServer: Server) {
         const msg = JSON.parse(raw.toString());
 
         if (msg.type === "subscribe" && msg.sessionId) {
+          console.log(`[WS] Subscribe request: session=${msg.sessionId}, role=${msg.role}, authorized=${authorizedSessions.has(msg.sessionId)}`);
           if (!authorizedSessions.has(msg.sessionId)) {
             ws.send(JSON.stringify({ type: "error", message: "Session not found or not authorized" }));
             return;
@@ -132,6 +137,9 @@ export function setupWebSocket(httpServer: Server) {
         }
 
         if (msg.type === "testo_live_update" && clientInfo) {
+          const viewers = sessionViewers.get(clientInfo.sessionId);
+          const viewerCount = viewers ? viewers.size - 1 : 0;
+          console.log(`[WS] testo_live_update from ${clientInfo.clientId} → session ${clientInfo.sessionId} (${viewerCount} other clients)`);
           broadcastToSession(clientInfo.sessionId, {
             type: "testo_live_update",
             data: msg.data,

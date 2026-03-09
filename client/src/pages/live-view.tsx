@@ -130,10 +130,10 @@ function AnalogGauge({
           {satTemp != null ? satTemp.toFixed(1) : "--"}
         </text>
         <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
-        <text x={cx} y={size - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-semibold" fontSize={size * 0.08}>
+        <text x={cx} y={cy + size * 0.28} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.13}>
           {value != null ? value.toFixed(0) : "--"}
         </text>
-        <text x={cx} y={size - size * 0.01} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-medium" fontSize={size * 0.065}>{unit}</text>
+        <text x={cx} y={cy + size * 0.39} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.09}>{unit}</text>
       </svg>
     </div>
   );
@@ -166,6 +166,7 @@ export default function LiveView() {
   const [audioMuted, setAudioMuted] = useState(true);
   const [needsPlayTap, setNeedsPlayTap] = useState(false);
   const [testoLiveData, setTestoLiveData] = useState<Record<string, number>>({});
+  const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "error">("connecting");
   const [talkActive, setTalkActive] = useState(false);
   const [talkMuted, setTalkMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -366,7 +367,11 @@ export default function LiveView() {
       .catch((err) => setError(err.message));
 
     const unsub = onSessionMessage((msg) => {
-      if (msg.type === "reading_update") {
+      if (msg.type === "subscribed") {
+        setWsStatus("connected");
+      } else if (msg.type === "error") {
+        setWsStatus("error");
+      } else if (msg.type === "reading_update") {
         setReadings((prev) => {
           const existing = prev.findIndex((r) => r.id === msg.reading.id);
           if (existing >= 0) {
@@ -463,15 +468,19 @@ export default function LiveView() {
     ) : {}),
   } : (hasTestoLive ? testoLiveData as any : null);
 
-  const lowSatTemp = (liveReading?.lowPressure != null ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null) ?? liveReading?.evaporatingTemp ?? null;
-  const highSatTemp = (liveReading?.highPressure != null ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null) ?? liveReading?.condensingTemp ?? null;
+  const lowSatTemp = liveReading?.evaporatingTemp ?? (liveReading?.lowPressure != null ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null);
+  const highSatTemp = liveReading?.condensingTemp ?? (liveReading?.highPressure != null ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null);
 
   if (liveReading) {
-    if (liveReading.superheat == null && liveReading.lowPressure != null && liveReading.suctionLineTemp != null && session) {
+    if (liveReading.superheat == null && liveReading.suctionLineTemp != null && lowSatTemp != null) {
+      liveReading.superheat = Math.round((liveReading.suctionLineTemp - lowSatTemp) * 10) / 10;
+    } else if (liveReading.superheat == null && liveReading.lowPressure != null && liveReading.suctionLineTemp != null && session) {
       const sh = calculateSuperheat(liveReading.lowPressure, liveReading.suctionLineTemp, session.refrigerantType);
       if (sh != null) liveReading.superheat = sh;
     }
-    if (liveReading.subcooling == null && liveReading.highPressure != null && liveReading.liquidLineTemp != null && session) {
+    if (liveReading.subcooling == null && liveReading.liquidLineTemp != null && highSatTemp != null) {
+      liveReading.subcooling = Math.round((highSatTemp - liveReading.liquidLineTemp) * 10) / 10;
+    } else if (liveReading.subcooling == null && liveReading.highPressure != null && liveReading.liquidLineTemp != null && session) {
       const sc = calculateSubcooling(liveReading.highPressure, liveReading.liquidLineTemp, session.refrigerantType);
       if (sc != null) liveReading.subcooling = sc;
     }
@@ -500,8 +509,8 @@ export default function LiveView() {
               </Badge>
             )}
             <Badge variant="outline" className="gap-1" data-testid="badge-live">
-              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              LIVE
+              <span className={`w-2 h-2 rounded-full ${wsStatus === "connected" ? "bg-green-500 animate-pulse" : wsStatus === "error" ? "bg-red-500" : "bg-yellow-500 animate-pulse"}`} />
+              {wsStatus === "connected" ? "LIVE" : wsStatus === "error" ? "DISCONNECTED" : "CONNECTING..."}
             </Badge>
             {hasTestoLive && (
               <Badge variant="outline" className="gap-1 text-[10px] text-blue-600" data-testid="badge-testo-live">
