@@ -842,15 +842,19 @@ export default function Gauges() {
     ) : {}),
   } : (testoLiveActive && Object.keys(testoLive).length > 0 ? testoLive as any : null);
 
-  const lowSatTemp = (liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null) ?? liveReading?.evaporatingTemp ?? null;
-  const highSatTemp = (liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null) ?? liveReading?.condensingTemp ?? null;
+  const lowSatTemp = liveReading?.evaporatingTemp ?? (liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null);
+  const highSatTemp = liveReading?.condensingTemp ?? (liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null);
 
   if (liveReading) {
-    if (liveReading.superheat == null && liveReading.lowPressure != null && liveReading.suctionLineTemp != null && session) {
+    if (liveReading.superheat == null && liveReading.suctionLineTemp != null && lowSatTemp != null) {
+      liveReading.superheat = Math.round((liveReading.suctionLineTemp - lowSatTemp) * 10) / 10;
+    } else if (liveReading.superheat == null && liveReading.lowPressure != null && liveReading.suctionLineTemp != null && session) {
       const sh = calculateSuperheat(liveReading.lowPressure, liveReading.suctionLineTemp, session.refrigerantType);
       if (sh != null) liveReading.superheat = sh;
     }
-    if (liveReading.subcooling == null && liveReading.highPressure != null && liveReading.liquidLineTemp != null && session) {
+    if (liveReading.subcooling == null && liveReading.liquidLineTemp != null && highSatTemp != null) {
+      liveReading.subcooling = Math.round((highSatTemp - liveReading.liquidLineTemp) * 10) / 10;
+    } else if (liveReading.subcooling == null && liveReading.highPressure != null && liveReading.liquidLineTemp != null && session) {
       const sc = calculateSubcooling(liveReading.highPressure, liveReading.liquidLineTemp, session.refrigerantType);
       if (sc != null) liveReading.subcooling = sc;
     }
