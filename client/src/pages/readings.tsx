@@ -43,7 +43,7 @@ import { Badge } from "@/components/ui/badge";
 import type { TestSession, Reading, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, getSatPressure, getSatTemp, calculateSuperheat, calculateSubcooling, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
+import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, getSatPressure, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   scanForDevices,
@@ -472,33 +472,6 @@ export default function Readings() {
   const convertCtoF = (c: number) => Math.round((c * 9 / 5 + 32) * 10) / 10;
   const convertBarToPsig = (bar: number) => Math.round(bar * 14.5038 * 10) / 10;
 
-  const recalcManifoldFromSessionRefrigerant = (mapped: Record<string, number>, refrigerant: string) => {
-    delete mapped.evaporatingTemp;
-    delete mapped.condensingTemp;
-    delete mapped.superheat;
-    delete mapped.subcooling;
-    if (mapped.lowPressure != null) {
-      const evapSat = getSatTemp(mapped.lowPressure, refrigerant);
-      if (evapSat != null) {
-        mapped.evaporatingTemp = evapSat;
-        if (mapped.suctionLineTemp != null) {
-          const sh = calculateSuperheat(mapped.lowPressure, mapped.suctionLineTemp, refrigerant);
-          if (sh != null) mapped.superheat = sh;
-        }
-      }
-    }
-    if (mapped.highPressure != null) {
-      const condSat = getSatTemp(mapped.highPressure, refrigerant);
-      if (condSat != null) {
-        mapped.condensingTemp = condSat;
-        if (mapped.liquidLineTemp != null) {
-          const sc = calculateSubcooling(mapped.highPressure, mapped.liquidLineTemp, refrigerant);
-          if (sc != null) mapped.subcooling = sc;
-        }
-      }
-    }
-  };
-
   const applyLiveData = useCallback((data: Record<string, any>) => {
     const reading: Partial<InsertReading> = {};
     const devices: string[] = [];
@@ -519,25 +492,19 @@ export default function Readings() {
         const highP = parseTestoLiveValue(device.HighPressure ?? device.Pressure2 ?? device.HD ?? device.DischargePressure);
         const suctionT = parseTestoLiveValue(device.SuctionLineTemperature ?? device.toh ?? device.Temperature1 ?? device.SuctionTemp);
         const liquidT = parseTestoLiveValue(device.LiquidLineTemperature ?? device.tcu ?? device.Temperature2 ?? device.LiquidTemp);
+        const sh = parseTestoLiveValue(device.Superheat ?? device.SH);
+        const sc = parseTestoLiveValue(device.Subcooling ?? device.SC);
+        const evapT = parseTestoLiveValue(device.EvaporatingTemperature ?? device.EvapTemp ?? device.toh_sat ?? device.SaturationTemperatureLow ?? device.LowSatTemp);
+        const condT = parseTestoLiveValue(device.CondensingTemperature ?? device.CondTemp ?? device.tcu_sat ?? device.SaturationTemperatureHigh ?? device.HighSatTemp);
+
         if (lowP) reading.lowPressure = pressureToPsig(lowP);
         if (highP) reading.highPressure = pressureToPsig(highP);
         if (suctionT) reading.suctionLineTemp = tempToF(suctionT);
         if (liquidT) reading.liquidLineTemp = tempToF(liquidT);
-        const sessionRefrigerant = selectedSession?.refrigerantType || "R-410A";
-        if (reading.lowPressure != null) {
-          const evapSat = getSatTemp(reading.lowPressure, sessionRefrigerant);
-          if (evapSat != null && reading.suctionLineTemp != null) {
-            const shCalc = calculateSuperheat(reading.lowPressure, reading.suctionLineTemp, sessionRefrigerant);
-            if (shCalc != null) reading.superheat = shCalc;
-          }
-        }
-        if (reading.highPressure != null) {
-          const condSat = getSatTemp(reading.highPressure, sessionRefrigerant);
-          if (condSat != null && reading.liquidLineTemp != null) {
-            const scCalc = calculateSubcooling(reading.highPressure, reading.liquidLineTemp, sessionRefrigerant);
-            if (scCalc != null) reading.subcooling = scCalc;
-          }
-        }
+        if (sh) reading.superheat = tempToF(sh);
+        if (sc) reading.subcooling = tempToF(sc);
+        if (evapT) (reading as any).lowSatTemp = tempToF(evapT);
+        if (condT) (reading as any).highSatTemp = tempToF(condT);
       }
 
       if (devId.includes("115") || devId.includes("905")) {
@@ -1031,11 +998,6 @@ export default function Readings() {
 
   const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string, targetOverride?: "return" | "supply" | "outdoor") => {
     const mapped = mapTestoReadingsToFields(probeReadings, model);
-    const isManifold = ["549", "550", "557", "558", "552", "570"].some(m => model.includes(m));
-    if (isManifold && (mapped.lowPressure != null || mapped.highPressure != null)) {
-      const refrigerant = selectedSession?.refrigerantType || "R-410A";
-      recalcManifoldFromSessionRefrigerant(mapped, refrigerant);
-    }
     const isDiffPressure = model.includes("510") || model.includes("512") || mapped.totalExternalStaticPressure != null;
     if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
       const inH2O = mapped.totalExternalStaticPressure;
@@ -1109,7 +1071,7 @@ export default function Readings() {
         description: `${count} fields updated from Testo Smart probe.${sideNote}`,
       });
     }
-  }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, hygroTarget, returnHygroLocked, supplyHygroLocked, form, selectedSession]);
+  }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, hygroTarget, returnHygroLocked, supplyHygroLocked, form]);
 
   autoApplyRef.current = (probes) => {
     if (!applyImportToFormRef.current) return;
@@ -1118,11 +1080,6 @@ export default function Readings() {
       const target = mapping[probe.serial];
       if (!target) continue;
       const mapped = mapTestoReadingsToFields(probe.readings, probe.model);
-      const isManifold = ["549", "550", "557", "558", "552", "570"].some(m => probe.model.includes(m));
-      if (isManifold && (mapped.lowPressure != null || mapped.highPressure != null)) {
-        const refrigerant = selectedSession?.refrigerantType || "R-410A";
-        recalcManifoldFromSessionRefrigerant(mapped, refrigerant);
-      }
       const isDiffPressure = probe.model.includes("510") || probe.model.includes("512") || mapped.totalExternalStaticPressure != null;
       if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
         const inH2O = mapped.totalExternalStaticPressure;

@@ -471,6 +471,7 @@ export function parseTestoLiveReadings(data: TestoLiveData): {
       }
     }
 
+    console.log(`[Testo Parse] ${label} (${model}) keys:`, Object.keys(readings).filter(k => !k.endsWith("_unit") && !k.endsWith("_display")).join(", "));
     probes.push({ serial, model, label, readings, fields });
   }
 
@@ -683,14 +684,14 @@ export function mapTestoReadingsToFields(
   }
 
   if (isManifold) {
-    const sh = findReading(readings, "superheat", "superheating");
+    const sh = findReading(readings, "superheat", "superheating", "sh_value", "ueh");
     if (sh) {
       const unit = getUnit(readings, sh.unitKey);
       let val = sh.value;
       if (unit.includes("°c") || unit.includes("k")) val = val * 9 / 5;
       mapped.superheat = Math.round(val * 10) / 10;
     }
-    const sc = findReading(readings, "subcool", "subcooling");
+    const sc = findReading(readings, "subcool", "subcooling", "sc_value", "uek");
     if (sc) {
       const unit = getUnit(readings, sc.unitKey);
       let val = sc.value;
@@ -698,20 +699,24 @@ export function mapTestoReadingsToFields(
       mapped.subcooling = Math.round(val * 10) / 10;
     }
 
-    const evapTemp = findReading(readings, "evaporating");
+    const evapTemp = findReading(readings, "evaporating", "evaptemp", "lowsat", "saturationlow", "saturationtemperaturelow", "toh_sat", "to_sat");
     if (evapTemp) {
       const unit = getUnit(readings, evapTemp.unitKey);
       let fahrenheit = evapTemp.value;
       if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(evapTemp.value);
       mapped.evaporatingTemp = Math.round(fahrenheit * 10) / 10;
     }
-    const condTemp = findReading(readings, "condensating", "condensing");
+    const condTemp = findReading(readings, "condensating", "condensing", "condtemp", "highsat", "saturationhigh", "saturationtemperaturehigh", "tcu_sat", "tc_sat");
     if (condTemp) {
       const unit = getUnit(readings, condTemp.unitKey);
       let fahrenheit = condTemp.value;
       if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(condTemp.value);
       mapped.condensingTemp = Math.round(fahrenheit * 10) / 10;
     }
+  }
+
+  if (isManifold) {
+    console.log(`[Testo Map] Manifold ${model} mapped:`, JSON.stringify(mapped));
   }
 
   return mapped;
