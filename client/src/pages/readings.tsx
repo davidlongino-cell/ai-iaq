@@ -531,16 +531,21 @@ export default function Readings() {
       }
 
       const isDiffPressure = devId.includes("510") || devId.includes("512");
-      if (isDiffPressure) {
-        const pressure = parseTestoLiveValue(device.Pressure ?? device.DifferentialPressure ?? device.StaticPressure);
-        if (pressure) {
+      const diffPressure = parseTestoLiveValue(device.DifferentialPressure ?? device.StaticPressure ?? device.Pressure);
+      const hasDiffUnit = diffPressure && (diffPressure.unit.toLowerCase().includes("pa") || diffPressure.unit.toLowerCase().includes("mbar") || diffPressure.unit.toLowerCase().includes("inh") || diffPressure.unit.toLowerCase().includes("inwc"));
+      const hasDiffKey = !!(device.DifferentialPressure || device.StaticPressure);
+      if (isDiffPressure || (!isManifold && (hasDiffUnit || hasDiffKey))) {
+        if (diffPressure) {
+          const u = diffPressure.unit.toLowerCase();
           let inH2O: number;
-          if (pressure.unit.toLowerCase() === "hpa") {
-            inH2O = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
-          } else if (pressure.unit === "Pa") {
-            inH2O = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
+          if (u.includes("hpa")) {
+            inH2O = Math.round(diffPressure.num * 100 * 0.00401865 * 1000) / 1000;
+          } else if (u.includes("mbar")) {
+            inH2O = Math.round(diffPressure.num * 0.401865 * 1000) / 1000;
+          } else if (u.includes("pa")) {
+            inH2O = Math.round(diffPressure.num * 0.00401865 * 1000) / 1000;
           } else {
-            inH2O = pressure.num;
+            inH2O = diffPressure.num;
           }
           if (staticTarget === "supply" && !supplyStaticLocked) {
             reading.supplyStaticPressure = inH2O;
@@ -608,10 +613,13 @@ export default function Readings() {
           if (humidity) reading.weatherHumidity = humidity.num;
         }
         if (pressure) {
+          const pu = pressure.unit.toLowerCase();
           let inH2O: number;
-          if (pressure.unit.toLowerCase() === "hpa") {
+          if (pu.includes("hpa")) {
             inH2O = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
-          } else if (pressure.unit === "Pa") {
+          } else if (pu.includes("mbar")) {
+            inH2O = Math.round(pressure.num * 0.401865 * 1000) / 1000;
+          } else if (pu.includes("pa")) {
             inH2O = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
           } else {
             inH2O = pressure.num;
@@ -976,7 +984,7 @@ export default function Readings() {
 
   const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string, targetOverride?: "return" | "supply" | "outdoor") => {
     const mapped = mapTestoReadingsToFields(probeReadings, model);
-    const isDiffPressure = model.includes("510") || model.includes("512");
+    const isDiffPressure = model.includes("510") || model.includes("512") || mapped.totalExternalStaticPressure != null;
     if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
       const inH2O = mapped.totalExternalStaticPressure;
       delete mapped.totalExternalStaticPressure;

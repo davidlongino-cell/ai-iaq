@@ -543,24 +543,33 @@ export function mapTestoReadingsToFields(
 ): Record<string, number> {
   const mapped: Record<string, number> = {};
 
-  const allPressures = findAllReadings(readings, "pressure");
+  const allPressures = findAllReadings(readings, "pressure", "differentialpressure", "staticpressure");
   const isManifold = ["549", "550", "557", "558", "552", "570"].some(m => model.includes(m));
   const isDiffPressure = ["510", "512"].some(m => model.includes(m));
 
-  if (isDiffPressure && allPressures.length >= 1) {
+  const hasDiffPressureUnit = allPressures.length >= 1 && (() => {
+    const unit = getUnit(readings, allPressures[0].unitKey).toLowerCase();
+    return unit.includes("pa") || unit.includes("mbar") || unit.includes("inh") || unit.includes("inwc") || unit.includes("in.wc") || unit.includes("iwg") || unit.includes("\"wc");
+  })();
+  const hasDiffPressureKey = allPressures.some(p => {
+    const lk = p.key.toLowerCase();
+    return lk.includes("differential") || lk.includes("static") || lk.includes("dp");
+  });
+  const effectiveDiffPressure = isDiffPressure || (!isManifold && (hasDiffPressureUnit || hasDiffPressureKey));
+
+  function convertToinH2O(value: number, unitStr: string): number {
+    const u = unitStr.toLowerCase();
+    if (u.includes("hpa")) return Math.round(value * 100 * 0.00401865 * 1000) / 1000;
+    if (u === "pa" || (u.includes("pa") && !u.includes("hpa") && !u.includes("mpa") && !u.includes("kpa"))) return Math.round(value * 0.00401865 * 1000) / 1000;
+    if (u.includes("mbar")) return Math.round(value * 0.401865 * 1000) / 1000;
+    if (u.includes("kpa")) return Math.round(value * 1000 * 0.00401865 * 1000) / 1000;
+    return Math.round(value * 1000) / 1000;
+  }
+
+  if (effectiveDiffPressure && allPressures.length >= 1) {
     const pressure = allPressures[0];
     const unit = getUnit(readings, pressure.unitKey);
-    let inH2O = pressure.value;
-    if (unit.toLowerCase().includes("hpa")) {
-      inH2O = Math.round(pressure.value * 100 * 0.00401865 * 1000) / 1000;
-    } else if (unit === "Pa" || unit.toLowerCase() === "pa") {
-      inH2O = Math.round(pressure.value * 0.00401865 * 1000) / 1000;
-    } else if (unit.toLowerCase().includes("mbar")) {
-      inH2O = Math.round(pressure.value * 0.401865 * 1000) / 1000;
-    } else {
-      inH2O = Math.round(pressure.value * 1000) / 1000;
-    }
-    mapped.totalExternalStaticPressure = inH2O;
+    mapped.totalExternalStaticPressure = convertToinH2O(pressure.value, unit);
   } else if (allPressures.length >= 2 && isManifold) {
     const pressures = allPressures.map(p => {
       const unit = getUnit(readings, p.unitKey);

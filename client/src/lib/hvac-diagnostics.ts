@@ -1332,8 +1332,15 @@ function parseTjfFormat(parsed: any): TestoImportResult | null {
           else if (!reading.outdoorAirTemp) reading.outdoorAirTemp = tempF;
         }
 
-        if (isPa || isInWc) {
-          const pressInWc = isPa ? val * 0.00401865 : val;
+        const isMbar = unitName.includes("mbar");
+        const isHpa = unitName.includes("hpa");
+        if (isPa || isInWc || isMbar) {
+          let pressInWc: number;
+          if (isHpa) pressInWc = val * 100 * 0.00401865;
+          else if (isMbar) pressInWc = val * 0.401865;
+          else if (isPa && !isHpa) pressInWc = val * 0.00401865;
+          else pressInWc = val;
+          pressInWc = Math.round(pressInWc * 1000) / 1000;
           if (!reading.totalExternalStaticPressure) reading.totalExternalStaticPressure = pressInWc;
         }
 
