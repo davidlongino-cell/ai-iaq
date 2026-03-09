@@ -489,6 +489,20 @@ function findReading(readings: Record<string, number | string>, ...patterns: str
   return null;
 }
 
+function findReadingExcluding(readings: Record<string, number | string>, excludePatterns: string[], ...patterns: string[]): { value: number; unitKey: string } | null {
+  for (const pattern of patterns) {
+    const lowerPattern = pattern.toLowerCase();
+    for (const [key, val] of Object.entries(readings)) {
+      if (typeof val === "number" && key.toLowerCase().includes(lowerPattern) && !key.endsWith("_unit") && !key.endsWith("_display")) {
+        const lk = key.toLowerCase();
+        if (excludePatterns.some(ep => lk.includes(ep.toLowerCase()))) continue;
+        return { value: val, unitKey: `${key}_unit` };
+      }
+    }
+  }
+  return null;
+}
+
 function findAllReadings(readings: Record<string, number | string>, ...patterns: string[]): { value: number; unitKey: string; key: string }[] {
   const results: { value: number; unitKey: string; key: string }[] = [];
   const seen = new Set<string>();
@@ -637,7 +651,7 @@ export function mapTestoReadingsToFields(
     }
   }
 
-  const humidity = findReading(readings, "humidity", "rh");
+  const humidity = findReadingExcluding(readings, ["abs"], "relativehumidity", "humidity", "rh");
   if (humidity) {
     mapped.weatherHumidity = Math.round(humidity.value * 10) / 10;
   }
