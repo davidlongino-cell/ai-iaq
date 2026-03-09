@@ -84,6 +84,9 @@ export default function Readings() {
   const [bleScanning, setBleScanning] = useState(false);
   const [bleDevices, setBleDevices] = useState<TestoProbe[]>([]);
   const [bleConnecting, setBleConnecting] = useState<string | null>(null);
+  const [staticTarget, setStaticTarget] = useState<"supply" | "return">("supply");
+  const [supplyStaticLocked, setSupplyStaticLocked] = useState(false);
+  const [returnStaticLocked, setReturnStaticLocked] = useState(false);
   const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
   const [bleError, setBleError] = useState("");
   const [testoLivePolling, setTestoLivePolling] = useState(false);
@@ -261,6 +264,8 @@ export default function Readings() {
       superheat: undefined,
       subcooling: undefined,
       compressionRatio: undefined,
+      supplyStaticPressure: undefined,
+      returnStaticPressure: undefined,
       totalExternalStaticPressure: undefined,
       airflowEstimated: undefined,
       condenserVoltage: undefined,
@@ -309,7 +314,8 @@ export default function Readings() {
         "sessionId", "lowPressure", "highPressure", "suctionLineTemp", "liquidLineTemp",
         "dischargeLineTemp", "outdoorAirTemp", "returnTemp", "returnRh", "returnWetBulb",
         "supplyTemp", "supplyRh", "supplyWetBulb", "superheat", "subcooling",
-        "compressionRatio", "totalExternalStaticPressure", "airflowEstimated",
+        "compressionRatio", "supplyStaticPressure", "returnStaticPressure",
+        "totalExternalStaticPressure", "airflowEstimated",
         "condenserVoltage", "condenserAmperage", "condenserPowerFactor", "condenserPower",
         "ahuVoltage", "ahuAmperage", "ahuPowerFactor", "ahuPower",
         "atmosphericPressure", "elevation", "weatherTemp", "weatherHumidity", "dewPoint",
@@ -480,12 +486,23 @@ export default function Readings() {
       if (isDiffPressure) {
         const pressure = parseTestoLiveValue(device.Pressure ?? device.DifferentialPressure ?? device.StaticPressure);
         if (pressure) {
+          let inH2O: number;
           if (pressure.unit.toLowerCase() === "hpa") {
-            reading.totalExternalStaticPressure = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
+            inH2O = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
           } else if (pressure.unit === "Pa") {
-            reading.totalExternalStaticPressure = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
+            inH2O = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
           } else {
-            reading.totalExternalStaticPressure = pressure.num;
+            inH2O = pressure.num;
+          }
+          if (staticTarget === "supply" && !supplyStaticLocked) {
+            reading.supplyStaticPressure = inH2O;
+          } else if (staticTarget === "return" && !returnStaticLocked) {
+            reading.returnStaticPressure = inH2O;
+          }
+          const s = reading.supplyStaticPressure ?? form.getValues("supplyStaticPressure");
+          const r = reading.returnStaticPressure ?? form.getValues("returnStaticPressure");
+          if (s != null && r != null) {
+            reading.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
           }
         }
       }
@@ -515,12 +532,23 @@ export default function Readings() {
         }
         if (humidity && !reading.weatherHumidity) reading.weatherHumidity = humidity.num;
         if (pressure) {
+          let inH2O: number;
           if (pressure.unit.toLowerCase() === "hpa") {
-            reading.totalExternalStaticPressure = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
+            inH2O = Math.round(pressure.num * 100 * 0.00401865 * 1000) / 1000;
           } else if (pressure.unit === "Pa") {
-            reading.totalExternalStaticPressure = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
-          } else if (!reading.totalExternalStaticPressure) {
-            reading.totalExternalStaticPressure = pressure.num;
+            inH2O = Math.round(pressure.num * 0.00401865 * 1000) / 1000;
+          } else {
+            inH2O = pressure.num;
+          }
+          if (staticTarget === "supply" && !supplyStaticLocked) {
+            reading.supplyStaticPressure = inH2O;
+          } else if (staticTarget === "return" && !returnStaticLocked) {
+            reading.returnStaticPressure = inH2O;
+          }
+          const s = reading.supplyStaticPressure ?? form.getValues("supplyStaticPressure");
+          const r = reading.returnStaticPressure ?? form.getValues("returnStaticPressure");
+          if (s != null && r != null) {
+            reading.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
           }
         }
         if (velocity && !reading.airflowEstimated) reading.airflowEstimated = velocity.num;
@@ -873,14 +901,29 @@ export default function Readings() {
 
   const applyTestoLiveReadings = useCallback((probeReadings: Record<string, number | string>, model: string) => {
     const mapped = mapTestoReadingsToFields(probeReadings, model);
+    const isDiffPressure = model.includes("510") || model.includes("512");
+    if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
+      const inH2O = mapped.totalExternalStaticPressure;
+      delete mapped.totalExternalStaticPressure;
+      if (staticTarget === "supply" && !supplyStaticLocked) {
+        mapped.supplyStaticPressure = inH2O;
+      } else if (staticTarget === "return" && !returnStaticLocked) {
+        mapped.returnStaticPressure = inH2O;
+      }
+      const s = mapped.supplyStaticPressure ?? form.getValues("supplyStaticPressure");
+      const r = mapped.returnStaticPressure ?? form.getValues("returnStaticPressure");
+      if (s != null && r != null) {
+        mapped.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
+      }
+    }
     if (applyImportToFormRef.current) {
       const count = applyImportToFormRef.current(mapped);
       toast({
         title: "Live Readings Applied",
-        description: `${count} fields updated from Testo Smart probe.`,
+        description: `${count} fields updated from Testo Smart probe.${isDiffPressure ? ` (${staticTarget} side)` : ""}`,
       });
     }
-  }, [toast]);
+  }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, form]);
 
   const startBleScan = useCallback(async () => {
     setBleScanning(true);
@@ -1678,8 +1721,45 @@ export default function Readings() {
               <p className="text-xs font-semibold text-muted-foreground">Outdoor / Environment</p>
               <div className="grid grid-cols-2 gap-3">
                 {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
-                {numField("totalExternalStaticPressure", "Static Press. (inH₂O)", "", "inH₂O")}
               </div>
+              <Separator />
+              <p className="text-xs font-semibold text-muted-foreground">Static Pressure (510i)</p>
+              <div className="flex gap-2 mb-2">
+                <Button type="button" size="sm" variant={staticTarget === "supply" ? "default" : "outline"} onClick={() => setStaticTarget("supply")} data-testid="button-static-supply">
+                  Supply Side
+                </Button>
+                <Button type="button" size="sm" variant={staticTarget === "return" ? "default" : "outline"} onClick={() => setStaticTarget("return")} data-testid="button-static-return">
+                  Return Side
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  {numField("supplyStaticPressure", "Supply Static", "", "inH₂O")}
+                  <div className="flex gap-1">
+                    <Button type="button" size="sm" variant={supplyStaticLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setSupplyStaticLocked(!supplyStaticLocked)} data-testid="button-lock-supply-static">
+                      {supplyStaticLocked ? "Locked" : "Lock"}
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {numField("returnStaticPressure", "Return Static", "", "inH₂O")}
+                  <div className="flex gap-1">
+                    <Button type="button" size="sm" variant={returnStaticLocked ? "default" : "outline"} className="h-6 text-[10px] flex-1" onClick={() => setReturnStaticLocked(!returnStaticLocked)} data-testid="button-lock-return-static">
+                      {returnStaticLocked ? "Locked" : "Lock"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+              {numField("totalExternalStaticPressure", "Total Ext. Static", "", "inH₂O")}
+              {form.watch("supplyStaticPressure") != null && form.watch("returnStaticPressure") != null && (
+                <Button type="button" size="sm" variant="outline" className="w-full h-7 text-xs" onClick={() => {
+                  const s = Math.abs(Number(form.getValues("supplyStaticPressure") ?? 0));
+                  const r = Math.abs(Number(form.getValues("returnStaticPressure") ?? 0));
+                  form.setValue("totalExternalStaticPressure", Math.round((s + r) * 1000) / 1000);
+                }} data-testid="button-calc-total-static">
+                  Calculate Total (Supply + Return)
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -1802,7 +1882,42 @@ export default function Readings() {
                   <Separator className="my-4" />
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {numField("airflowEstimated", "Airflow Estimated", "1169", "SCFM")}
-                    {numField("totalExternalStaticPressure", "Total Ext. Static Press.", "", "inH2O")}
+                  </div>
+                  <Separator className="my-4" />
+                  <p className="text-xs text-muted-foreground mb-3">Static Pressure (510i):</p>
+                  <div className="flex gap-2 mb-3">
+                    <Button type="button" size="sm" variant={staticTarget === "supply" ? "default" : "outline"} onClick={() => setStaticTarget("supply")} data-testid="button-static-supply-full">
+                      Supply Side
+                    </Button>
+                    <Button type="button" size="sm" variant={staticTarget === "return" ? "default" : "outline"} onClick={() => setStaticTarget("return")} data-testid="button-static-return-full">
+                      Return Side
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      {numField("supplyStaticPressure", "Supply Static", "", "inH₂O")}
+                      <Button type="button" size="sm" variant={supplyStaticLocked ? "default" : "outline"} className="h-6 text-[10px] w-full" onClick={() => setSupplyStaticLocked(!supplyStaticLocked)} data-testid="button-lock-supply-static-full">
+                        {supplyStaticLocked ? "Locked" : "Lock Reading"}
+                      </Button>
+                    </div>
+                    <div className="space-y-1">
+                      {numField("returnStaticPressure", "Return Static", "", "inH₂O")}
+                      <Button type="button" size="sm" variant={returnStaticLocked ? "default" : "outline"} className="h-6 text-[10px] w-full" onClick={() => setReturnStaticLocked(!returnStaticLocked)} data-testid="button-lock-return-static-full">
+                        {returnStaticLocked ? "Locked" : "Lock Reading"}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-4 items-end">
+                    {numField("totalExternalStaticPressure", "Total Ext. Static", "", "inH₂O")}
+                    {form.watch("supplyStaticPressure") != null && form.watch("returnStaticPressure") != null && (
+                      <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => {
+                        const s = Math.abs(Number(form.getValues("supplyStaticPressure") ?? 0));
+                        const r = Math.abs(Number(form.getValues("returnStaticPressure") ?? 0));
+                        form.setValue("totalExternalStaticPressure", Math.round((s + r) * 1000) / 1000);
+                      }} data-testid="button-calc-total-static-full">
+                        Calculate Total
+                      </Button>
+                    )}
                   </div>
                   <Separator className="my-4" />
                   <p className="text-xs text-muted-foreground mb-3">AHU Electrical:</p>

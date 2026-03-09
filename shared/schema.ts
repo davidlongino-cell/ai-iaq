@@ -117,6 +117,8 @@ export const readings = pgTable("readings", {
   superheat: real("superheat"),
   subcooling: real("subcooling"),
   compressionRatio: real("compression_ratio"),
+  supplyStaticPressure: real("supply_static_pressure"),
+  returnStaticPressure: real("return_static_pressure"),
   totalExternalStaticPressure: real("total_external_static_pressure"),
   airflowEstimated: real("airflow_estimated"),
   condenserVoltage: real("condenser_voltage"),

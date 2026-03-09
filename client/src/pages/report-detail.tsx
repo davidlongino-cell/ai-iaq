@@ -321,7 +321,9 @@ export default function ReportDetail() {
                     <DataRow label="Supply Wet Bulb (°F)" value={readingsSummary.supplyWetBulb} />
                     <Separator className="my-2" />
                     <DataRow label="Airflow, Estimated (SCFM)" value={readingsSummary.airflowEstimated ? readingsSummary.airflowEstimated.toLocaleString() : null} />
-                    <DataRow label="Total Ext. Static Pres (inH2O)" value={readingsSummary.totalExternalStaticPressure} />
+                    <DataRow label="Supply Static (inH₂O)" value={readingsSummary.supplyStaticPressure} />
+                    <DataRow label="Return Static (inH₂O)" value={readingsSummary.returnStaticPressure} />
+                    <DataRow label="Total Ext. Static (inH₂O)" value={readingsSummary.totalExternalStaticPressure} />
                     <Separator className="my-2" />
                     <DataRow label="AHU Voltage" value={readingsSummary.ahuVoltage} />
                     <DataRow label="AHU Amperage" value={readingsSummary.ahuAmperage} />

@@ -396,9 +396,21 @@ export default function SessionDetail() {
                       <Separator className="my-3" />
                       <div className="flex flex-wrap gap-4 justify-center">
                         <GaugeDisplay
+                          value={latestReading.supplyStaticPressure}
+                          unit="inH₂O"
+                          label="Supply Static"
+                          size="sm"
+                        />
+                        <GaugeDisplay
+                          value={latestReading.returnStaticPressure}
+                          unit="inH₂O"
+                          label="Return Static"
+                          size="sm"
+                        />
+                        <GaugeDisplay
                           value={latestReading.totalExternalStaticPressure}
-                          unit="inH2O"
-                          label="Static Press."
+                          unit="inH₂O"
+                          label="Total Static"
                           status={
                             latestReading.totalExternalStaticPressure != null
                               ? latestReading.totalExternalStaticPressure > 0.8 ? "fail"
