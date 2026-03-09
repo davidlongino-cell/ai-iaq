@@ -9,7 +9,7 @@ import { GaugeDisplay } from "@/components/gauge-display";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getPotentialCauses } from "@/lib/hvac-diagnostics";
+import { getPotentialCauses, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, getSatPressure } from "@/lib/hvac-diagnostics";
 import type { PotentialCause } from "@/lib/hvac-diagnostics";
 import { useState } from "react";
 import {
@@ -371,118 +371,139 @@ export default function SessionDetail() {
                     </CardContent>
                   </Card>}
 
-                  {(hasTemperature || hasStaticPressure) && <Card>
+                  {(hasTemperature || hasStaticPressure) && (() => {
+                    const r = latestReading;
+                    const hasReturnPsych = r.returnTemp != null && r.returnRh != null && r.returnRh > 0;
+                    const hasSupplyPsych = r.supplyTemp != null && r.supplyRh != null && r.supplyRh! > 0;
+                    const rWB = hasReturnPsych ? calcWetBulb(r.returnTemp!, r.returnRh!) : null;
+                    const rDP = hasReturnPsych ? calcDewPoint(r.returnTemp!, r.returnRh!) : null;
+                    const rEnt = hasReturnPsych ? calcEnthalpy(r.returnTemp!, r.returnRh!) : null;
+                    const rHR_raw = hasReturnPsych ? calcHumidityRatio(r.returnTemp!, r.returnRh!) : null;
+                    const rGrains = rHR_raw != null ? Math.round(rHR_raw * 7000 * 10) / 10 : null;
+                    const rHR_gkg = rHR_raw != null ? Math.round(rHR_raw * 1000 * 100) / 100 : null;
+                    const rSV = hasReturnPsych ? calcSpecificVolume(r.returnTemp!, r.returnRh!) : null;
+                    const sWB = hasSupplyPsych ? calcWetBulb(r.supplyTemp!, r.supplyRh!) : null;
+                    const sDP = hasSupplyPsych ? calcDewPoint(r.supplyTemp!, r.supplyRh!) : null;
+                    const sEnt = hasSupplyPsych ? calcEnthalpy(r.supplyTemp!, r.supplyRh!) : null;
+                    const sHR_raw = hasSupplyPsych ? calcHumidityRatio(r.supplyTemp!, r.supplyRh!) : null;
+                    const sGrains = sHR_raw != null ? Math.round(sHR_raw * 7000 * 10) / 10 : null;
+                    const sHR_gkg = sHR_raw != null ? Math.round(sHR_raw * 1000 * 100) / 100 : null;
+                    const sSV = hasSupplyPsych ? calcSpecificVolume(r.supplyTemp!, r.supplyRh!) : null;
+                    const tempSplit = (r.returnTemp != null && r.supplyTemp != null) ? Math.round((r.returnTemp - r.supplyTemp) * 10) / 10 : null;
+                    const enthDiff = (rEnt != null && sEnt != null) ? Math.round((rEnt - sEnt) * 10) / 10 : null;
+                    const grainsRemoved = (rGrains != null && sGrains != null) ? Math.round((rGrains - sGrains) * 10) / 10 : null;
+
+                    const airflow = r.airflowEstimated ?? (session.nominalTonnage ? session.nominalTonnage * 400 : null);
+                    const sensibleBtu = (airflow != null && r.returnTemp != null && r.supplyTemp != null) ? Math.round(1.08 * airflow * (r.returnTemp - r.supplyTemp)) : null;
+                    const totalBtu = (airflow != null && rEnt != null && sEnt != null) ? Math.round(4.5 * airflow * (rEnt - sEnt)) : null;
+                    const latentBtu = (totalBtu != null && sensibleBtu != null) ? totalBtu - sensibleBtu : null;
+                    const shr = (sensibleBtu != null && totalBtu != null && totalBtu !== 0) ? Math.round((sensibleBtu / totalBtu) * 100) / 100 : null;
+
+                    const hasNoGauges = r.lowPressure == null && r.highPressure == null;
+                    const refrigerant = session.refrigerantType || "R-410A";
+                    let estEvapTemp: number | null = null;
+                    let estCondTemp: number | null = null;
+                    let estLowP: number | null = null;
+                    let estHighP: number | null = null;
+                    let estSH: number | null = null;
+                    let estSC: number | null = null;
+                    if (hasNoGauges) {
+                      if (sDP != null) estEvapTemp = Math.round((sDP - 2) * 10) / 10;
+                      else if (r.supplyTemp != null) estEvapTemp = Math.round((r.supplyTemp - 35) * 10) / 10;
+                      if (r.outdoorAirTemp != null) estCondTemp = Math.round((r.outdoorAirTemp + 18) * 10) / 10;
+                      if (estEvapTemp != null) estLowP = getSatPressure(estEvapTemp, refrigerant);
+                      if (estCondTemp != null) estHighP = getSatPressure(estCondTemp, refrigerant);
+                      if (estEvapTemp != null && r.suctionLineTemp != null) estSH = Math.round((r.suctionLineTemp - estEvapTemp) * 10) / 10;
+                      if (estCondTemp != null && r.liquidLineTemp != null) estSC = Math.round((estCondTemp - r.liquidLineTemp) * 10) / 10;
+                    }
+
+                    const dataRow = (label: string, value: string | null | undefined, unit?: string, estimated?: boolean) => (
+                      <div className="flex justify-between items-center py-0.5" data-testid={`row-${label.toLowerCase().replace(/\s/g, "-")}`}>
+                        <span className="text-[11px] text-muted-foreground">{label}</span>
+                        <span className={`text-[11px] font-mono font-semibold ${estimated ? "text-amber-600 dark:text-amber-400" : ""}`}>
+                          {value != null ? `${estimated ? "~" : ""}${value}${unit ? ` ${unit}` : ""}` : `-- ${unit || ""}`}
+                        </span>
+                      </div>
+                    );
+
+                    return (
+                    <Card>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm flex items-center gap-2">
                         <Thermometer className="w-4 h-4 text-primary" />
-                        Indoor Measurements
+                        Air-Side Measurements & Psychrometrics
                       </CardTitle>
                     </CardHeader>
-                    <CardContent className="pb-4">
-                      <div className="flex flex-wrap gap-4 justify-center">
-                        <GaugeDisplay
-                          value={latestReading.returnTemp}
-                          unit="°F"
-                          label="Return Temp"
-                          size="sm"
-                        />
-                        <GaugeDisplay
-                          value={latestReading.supplyTemp}
-                          unit="°F"
-                          label="Supply Temp"
-                          size="sm"
-                        />
-                        <GaugeDisplay
-                          value={latestReading.returnRh}
-                          unit="%"
-                          label="Return %RH"
-                          size="sm"
-                        />
-                        {latestReading.returnVelocityFpm != null && (
-                        <GaugeDisplay
-                          value={latestReading.returnVelocityFpm}
-                          unit="FPM"
-                          label="Return Vel."
-                          size="sm"
-                        />
-                        )}
-                        {latestReading.returnCfm != null && (
-                        <GaugeDisplay
-                          value={latestReading.returnCfm}
-                          unit="CFM"
-                          label="Return CFM"
-                          size="sm"
-                        />
-                        )}
-                        {latestReading.supplyVelocityFpm != null && (
-                        <GaugeDisplay
-                          value={latestReading.supplyVelocityFpm}
-                          unit="FPM"
-                          label="Supply Vel."
-                          size="sm"
-                        />
-                        )}
-                        {latestReading.supplyCfm != null && (
-                        <GaugeDisplay
-                          value={latestReading.supplyCfm}
-                          unit="CFM"
-                          label="Supply CFM"
-                          size="sm"
-                        />
-                        )}
-                        <GaugeDisplay
-                          value={latestReading.airflowEstimated}
-                          unit="SCFM"
-                          label="Airflow Est."
-                          size="sm"
-                        />
+                    <CardContent className="pb-4 space-y-3">
+                      <div className="rounded-md border p-3 space-y-0.5" data-testid="psych-return-air">
+                        <p className="text-xs font-bold uppercase tracking-wide mb-1">Return Air</p>
+                        {dataRow("Temperature", r.returnTemp?.toFixed(1), "°F")}
+                        {dataRow("Relative Humidity", r.returnRh?.toFixed(1), "%")}
+                        {dataRow("Wet Bulb", rWB?.toFixed(1), "°F")}
+                        {dataRow("Dew Point", rDP?.toFixed(1), "°F")}
+                        {dataRow("Enthalpy", rEnt?.toFixed(1), "Btu/lb")}
+                        {dataRow("Grains of Moisture", rGrains?.toFixed(1), "gr/lb")}
+                        {dataRow("Humidity Ratio", rHR_gkg?.toFixed(2), "g/kg")}
+                        {dataRow("Specific Volume", rSV?.toFixed(2), "ft³/lb")}
                       </div>
-                      <Separator className="my-3" />
-                      <div className="flex flex-wrap gap-4 justify-center">
-                        <GaugeDisplay
-                          value={latestReading.supplyStaticPressure}
-                          unit="inH₂O"
-                          label="Supply Static"
-                          size="sm"
-                        />
-                        <GaugeDisplay
-                          value={latestReading.returnStaticPressure}
-                          unit="inH₂O"
-                          label="Return Static"
-                          size="sm"
-                        />
-                        <GaugeDisplay
-                          value={latestReading.totalExternalStaticPressure}
-                          unit="inH₂O"
-                          label="Total Static"
-                          status={
-                            latestReading.totalExternalStaticPressure != null
-                              ? latestReading.totalExternalStaticPressure > 0.8 ? "fail"
-                              : latestReading.totalExternalStaticPressure > 0.5 ? "warning"
-                              : "pass"
-                              : "info"
-                          }
-                        />
-                        <GaugeDisplay
-                          value={
-                            latestReading.returnTemp != null && latestReading.supplyTemp != null
-                              ? Math.round((latestReading.returnTemp - latestReading.supplyTemp) * 10) / 10
-                              : null
-                          }
-                          unit="°F"
-                          label="Temp Split"
-                          status={
-                            latestReading.returnTemp != null && latestReading.supplyTemp != null
-                              ? (() => {
-                                  const dt = latestReading.returnTemp! - latestReading.supplyTemp!;
-                                  return dt < 14 || dt > 22 ? "fail" : dt < 16 || dt > 20 ? "warning" : "pass";
-                                })()
-                              : "info"
-                          }
-                        />
+
+                      <div className="rounded-md border p-3 space-y-0.5" data-testid="psych-supply-air">
+                        <p className="text-xs font-bold uppercase tracking-wide mb-1">Supply Air</p>
+                        {dataRow("Temperature", r.supplyTemp?.toFixed(1), "°F")}
+                        {dataRow("Relative Humidity", r.supplyRh?.toFixed(1), "%")}
+                        {dataRow("Wet Bulb", sWB?.toFixed(1), "°F")}
+                        {dataRow("Dew Point", sDP?.toFixed(1), "°F")}
+                        {dataRow("Enthalpy", sEnt?.toFixed(1), "Btu/lb")}
+                        {dataRow("Grains of Moisture", sGrains?.toFixed(1), "gr/lb")}
+                        {dataRow("Humidity Ratio", sHR_gkg?.toFixed(2), "g/kg")}
+                        {dataRow("Specific Volume", sSV?.toFixed(2), "ft³/lb")}
                       </div>
+
+                      <div className="rounded-md border p-3 space-y-0.5" data-testid="psych-performance">
+                        <p className="text-xs font-bold uppercase tracking-wide mb-1">Performance & Capacity</p>
+                        {dataRow("Temperature Split", tempSplit?.toFixed(1), "°F")}
+                        {dataRow("Enthalpy Difference", enthDiff?.toFixed(1), "Btu/lb")}
+                        {dataRow("Grains Removed", grainsRemoved?.toFixed(1), "gr/lb")}
+                        {dataRow("Sensible Capacity", sensibleBtu != null ? sensibleBtu.toLocaleString() : null, "Btu/h")}
+                        {dataRow("Latent Capacity", latentBtu != null ? latentBtu.toLocaleString() : null, "Btu/h")}
+                        {dataRow("Total Capacity", totalBtu != null ? totalBtu.toLocaleString() : null, "Btu/h")}
+                        {dataRow("Sensible Heat Ratio", shr?.toFixed(2), "")}
+                        {dataRow("Airflow (Est.)", airflow != null ? Math.round(airflow).toLocaleString() : null, "SCFM")}
+                        {dataRow("Total Ext. Static", r.totalExternalStaticPressure?.toFixed(2), "inH₂O")}
+                      </div>
+
+                      {hasNoGauges && (estEvapTemp != null || estCondTemp != null) && (
+                        <div className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-0.5" data-testid="psych-estimates">
+                          <p className="text-xs font-bold uppercase tracking-wide mb-1 text-amber-700 dark:text-amber-300">Assumptive Diagnostics (No Gauges)</p>
+                          <p className="text-[9px] text-amber-600 dark:text-amber-400 mb-1">Estimated from psychrometrics & line temps — verify with gauges</p>
+                          {dataRow("Est. Evaporator Temp", estEvapTemp?.toFixed(1), "°F", true)}
+                          {dataRow("Est. Suction Pressure", estLowP?.toFixed(1), "PSIG", true)}
+                          {estSH != null && dataRow("Est. Superheat", estSH.toFixed(1), "°F", true)}
+                          {dataRow("Est. Condensing Temp", estCondTemp?.toFixed(1), "°F", true)}
+                          {dataRow("Est. Head Pressure", estHighP?.toFixed(1), "PSIG", true)}
+                          {estSC != null && dataRow("Est. Subcooling", estSC.toFixed(1), "°F", true)}
+                        </div>
+                      )}
+
+                      {(r.supplyStaticPressure != null || r.returnStaticPressure != null) && (
+                        <>
+                          <Separator />
+                          <div className="flex flex-wrap gap-4 justify-center">
+                            <GaugeDisplay value={r.supplyStaticPressure} unit="inH₂O" label="Supply Static" size="sm" />
+                            <GaugeDisplay value={r.returnStaticPressure} unit="inH₂O" label="Return Static" size="sm" />
+                            <GaugeDisplay
+                              value={r.totalExternalStaticPressure}
+                              unit="inH₂O"
+                              label="Total Static"
+                              size="sm"
+                              status={r.totalExternalStaticPressure != null ? (r.totalExternalStaticPressure > 0.8 ? "fail" : r.totalExternalStaticPressure > 0.5 ? "warning" : "pass") : "info"}
+                            />
+                          </div>
+                        </>
+                      )}
                     </CardContent>
-                  </Card>}
+                  </Card>);
+                  })()}
                 </div>
 
                 {hasElectrical && (latestReading.condenserVoltage != null || latestReading.ahuVoltage != null) && (

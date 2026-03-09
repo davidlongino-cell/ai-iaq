@@ -20,7 +20,7 @@ import {
   MicOff,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult } from "@shared/schema";
-import { getSatTemp, calculateSuperheat, calculateSubcooling } from "@/lib/hvac-diagnostics";
+import { getSatTemp, calculateSuperheat, calculateSubcooling, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio } from "@/lib/hvac-diagnostics";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
 
 function AnalogGauge({
@@ -704,14 +704,36 @@ export default function LiveView() {
               <DataRow label="Return Air Temp" value={liveReading?.returnTemp?.toFixed(1)} unit="°F" />
               <DataRow label="Return RH" value={liveReading?.returnRh?.toFixed(1)} unit="%" />
               <DataRow label="Return Wet Bulb" value={liveReading?.returnWetBulb?.toFixed(1)} unit="°F" />
+              {liveReading?.returnTemp != null && liveReading?.returnRh != null && liveReading.returnRh > 0 && (
+                <>
+                  <DataRow label="Return Dew Point" value={calcDewPoint(liveReading.returnTemp, liveReading.returnRh)?.toFixed(1)} unit="°F" />
+                  <DataRow label="Return Enthalpy" value={calcEnthalpy(liveReading.returnTemp, liveReading.returnRh)?.toFixed(1)} unit="BTU/lb" />
+                  <DataRow label="Return Hum. Ratio" value={(() => { const w = calcHumidityRatio(liveReading.returnTemp, liveReading.returnRh); return w != null ? (w * 7000).toFixed(1) : undefined; })()} unit="gr/lb" />
+                </>
+              )}
               <div className="border-t my-2" />
               <DataRow label="Supply Air Temp" value={liveReading?.supplyTemp?.toFixed(1)} unit="°F" />
               <DataRow label="Supply RH" value={liveReading?.supplyRh?.toFixed(1)} unit="%" />
               <DataRow label="Supply Wet Bulb" value={liveReading?.supplyWetBulb?.toFixed(1)} unit="°F" />
+              {liveReading?.supplyTemp != null && liveReading?.supplyRh != null && liveReading.supplyRh > 0 && (
+                <>
+                  <DataRow label="Supply Dew Point" value={calcDewPoint(liveReading.supplyTemp, liveReading.supplyRh)?.toFixed(1)} unit="°F" />
+                  <DataRow label="Supply Enthalpy" value={calcEnthalpy(liveReading.supplyTemp, liveReading.supplyRh)?.toFixed(1)} unit="BTU/lb" />
+                  <DataRow label="Supply Hum. Ratio" value={(() => { const w = calcHumidityRatio(liveReading.supplyTemp, liveReading.supplyRh); return w != null ? (w * 7000).toFixed(1) : undefined; })()} unit="gr/lb" />
+                </>
+              )}
               <div className="border-t my-2" />
               {liveReading?.returnTemp != null && liveReading?.supplyTemp != null && (
                 <DataRow label="Temperature Split" value={(liveReading.returnTemp - liveReading.supplyTemp).toFixed(1)} unit="°F" highlight />
               )}
+              {liveReading?.returnTemp != null && liveReading?.returnRh != null && liveReading?.supplyTemp != null && liveReading?.supplyRh != null && liveReading.returnRh > 0 && liveReading.supplyRh > 0 && (() => {
+                const rEnt = calcEnthalpy(liveReading.returnTemp!, liveReading.returnRh!);
+                const sEnt = calcEnthalpy(liveReading.supplyTemp!, liveReading.supplyRh!);
+                if (rEnt != null && sEnt != null) {
+                  return <DataRow label="Enthalpy Diff" value={(rEnt - sEnt).toFixed(1)} unit="BTU/lb" highlight />;
+                }
+                return null;
+              })()}
               <DataRow label="Static Pressure" value={liveReading?.totalExternalStaticPressure?.toFixed(2)} unit="inH₂O" />
               <DataRow label="Estimated Airflow" value={liveReading?.airflowEstimated?.toFixed(0)} unit="SCFM" />
             </CardContent>

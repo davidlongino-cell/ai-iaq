@@ -43,7 +43,7 @@ import { Badge } from "@/components/ui/badge";
 import type { TestSession, Reading, InsertReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
+import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, getSatPressure, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   scanForDevices,
@@ -2052,7 +2052,6 @@ export default function Readings() {
                 )}
               </div>
 
-              <p className="text-xs font-semibold text-muted-foreground">Indoor Air (at return & supply registers)</p>
               <div className="border rounded-lg p-2 bg-muted/30 space-y-2">
                 <p className="text-[10px] font-semibold text-muted-foreground">BLE Probe Placement (605i / 410i / 405i)</p>
                 <div className="flex gap-1.5">
@@ -2075,12 +2074,139 @@ export default function Readings() {
                   </Button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                {numField("returnTemp", "Return Air Temp (°F)", "77", "°F")}
-                {numField("returnRh", "Return Air %RH", "50", "%")}
-                {numField("supplyTemp", "Supply Air Temp (°F)", "57", "°F")}
-                {numField("supplyRh", "Supply Air %RH", "90", "%")}
-              </div>
+
+              {(() => {
+                const activeProbeMappings = Object.values(probeMapping);
+                const hasAnyProbe = testoLiveProbes.length > 0 || bleDevices.length > 0;
+                const hasReturnProbe = hasAnyProbe && (activeProbeMappings.includes("return") || (activeProbeMappings.length === 0 && hygroTarget === "return"));
+                const hasSupplyProbe = hasAnyProbe && (activeProbeMappings.includes("supply") || (activeProbeMappings.length === 0 && hygroTarget === "supply"));
+                const hasOutdoorProbe = hasAnyProbe && (activeProbeMappings.includes("outdoor") || (activeProbeMappings.length === 0 && hygroTarget === "outdoor"));
+
+                const rtVal = form.watch("returnTemp");
+                const rrVal = form.watch("returnRh");
+                const stVal = form.watch("supplyTemp");
+                const srVal = form.watch("supplyRh");
+                const rt = typeof rtVal === "string" ? parseFloat(rtVal) : rtVal;
+                const rr = typeof rrVal === "string" ? parseFloat(rrVal) : rrVal;
+                const st = typeof stVal === "string" ? parseFloat(stVal) : stVal;
+                const sr = typeof srVal === "string" ? parseFloat(srVal) : srVal;
+
+                const toGrains = (w: number | null) => w != null ? Math.round(w * 7000 * 10) / 10 : null;
+                const returnPsych = (rt != null && rr != null && !isNaN(rt) && !isNaN(rr) && rr > 0) ? {
+                  wetBulb: calcWetBulb(rt, rr),
+                  dewPoint: calcDewPoint(rt, rr),
+                  enthalpy: calcEnthalpy(rt, rr),
+                  humidityRatio: toGrains(calcHumidityRatio(rt, rr)),
+                } : null;
+
+                const supplyPsych = (st != null && sr != null && !isNaN(st) && !isNaN(sr) && sr > 0) ? {
+                  wetBulb: calcWetBulb(st, sr),
+                  dewPoint: calcDewPoint(st, sr),
+                  enthalpy: calcEnthalpy(st, sr),
+                  humidityRatio: toGrains(calcHumidityRatio(st, sr)),
+                } : null;
+
+                const psychBox = (label: string, data: { wetBulb: number | null; dewPoint: number | null; enthalpy: number | null; humidityRatio: number | null }, color: string) => (
+                  <div className={`rounded-md border ${color} p-2 space-y-1`} data-testid={`psych-box-${label.toLowerCase()}`}>
+                    <p className="text-[10px] font-bold">{label} Psychrometrics</p>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+                      <div className="flex justify-between"><span className="text-[9px] text-muted-foreground">Wet Bulb</span><span className="text-[10px] font-mono font-semibold">{data.wetBulb != null ? `${data.wetBulb.toFixed(1)}°F` : "—"}</span></div>
+                      <div className="flex justify-between"><span className="text-[9px] text-muted-foreground">Dew Point</span><span className="text-[10px] font-mono font-semibold">{data.dewPoint != null ? `${data.dewPoint.toFixed(1)}°F` : "—"}</span></div>
+                      <div className="flex justify-between"><span className="text-[9px] text-muted-foreground">Enthalpy</span><span className="text-[10px] font-mono font-semibold">{data.enthalpy != null ? `${data.enthalpy.toFixed(1)} BTU/lb` : "—"}</span></div>
+                      <div className="flex justify-between"><span className="text-[9px] text-muted-foreground">Hum. Ratio</span><span className="text-[10px] font-mono font-semibold">{data.humidityRatio != null ? `${data.humidityRatio.toFixed(1)} gr/lb` : "—"}</span></div>
+                    </div>
+                  </div>
+                );
+
+                const tempSplit = (rt != null && st != null && !isNaN(rt) && !isNaN(st)) ? Math.round((rt - st) * 10) / 10 : null;
+                const enthalpyDiff = (returnPsych?.enthalpy != null && supplyPsych?.enthalpy != null) ? Math.round((returnPsych.enthalpy - supplyPsych.enthalpy) * 10) / 10 : null;
+
+                return (
+                  <>
+                    <div className={`rounded-lg border p-3 space-y-2 transition-colors ${hasReturnProbe ? "border-blue-400 bg-blue-50/30 dark:bg-blue-950/20" : "border-border"}`}>
+                      <p className="text-xs font-semibold flex items-center gap-1.5">
+                        {hasReturnProbe && <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />}
+                        Return Air
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        {numField("returnTemp", "Temp (°F)", "77", "°F")}
+                        {numField("returnRh", "%RH", "50", "%")}
+                      </div>
+                      {returnPsych && psychBox("Return", returnPsych, "border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30")}
+                    </div>
+
+                    <div className={`rounded-lg border p-3 space-y-2 transition-colors ${hasSupplyProbe ? "border-orange-400 bg-orange-50/30 dark:bg-orange-950/20" : "border-border"}`}>
+                      <p className="text-xs font-semibold flex items-center gap-1.5">
+                        {hasSupplyProbe && <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />}
+                        Supply Air
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        {numField("supplyTemp", "Temp (°F)", "57", "°F")}
+                        {numField("supplyRh", "%RH", "90", "%")}
+                      </div>
+                      {supplyPsych && psychBox("Supply", supplyPsych, "border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/30")}
+                    </div>
+
+                    {(tempSplit != null || enthalpyDiff != null) && (
+                      <div className="rounded-md border border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/30 p-2" data-testid="psych-box-performance">
+                        <p className="text-[10px] font-bold mb-1">Live Performance</p>
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+                          {tempSplit != null && (
+                            <div className="flex justify-between">
+                              <span className="text-[9px] text-muted-foreground">Temp Split</span>
+                              <span className={`text-[10px] font-mono font-semibold ${tempSplit < 14 || tempSplit > 22 ? "text-red-600" : tempSplit < 16 || tempSplit > 20 ? "text-amber-600" : "text-emerald-600"}`}>{tempSplit}°F</span>
+                            </div>
+                          )}
+                          {enthalpyDiff != null && (
+                            <div className="flex justify-between">
+                              <span className="text-[9px] text-muted-foreground">ΔEnthalpy</span>
+                              <span className="text-[10px] font-mono font-semibold">{enthalpyDiff} BTU/lb</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {(() => {
+                      const slt = parseFloat(form.getValues("suctionLineTemp") as any);
+                      const llt = parseFloat(form.getValues("liquidLineTemp") as any);
+                      const oat = parseFloat(form.getValues("outdoorAirTemp") as any) || parseFloat(form.getValues("weatherTemp") as any);
+                      const hasSuctionOrLiquid = (!isNaN(slt) || !isNaN(llt));
+                      if (!hasSuctionOrLiquid) return null;
+                      const refrigerant = selectedSession?.refrigerantType || "R-410A";
+                      let eEvap: number | null = null;
+                      if (supplyPsych?.dewPoint != null) eEvap = Math.round((supplyPsych.dewPoint - 2) * 10) / 10;
+                      else if (st != null && !isNaN(st)) eEvap = Math.round((st - 35) * 10) / 10;
+                      let eCond: number | null = null;
+                      if (!isNaN(oat)) eCond = Math.round((oat + 18) * 10) / 10;
+                      const eLowP = eEvap != null ? getSatPressure(eEvap, refrigerant) : null;
+                      const eHighP = eCond != null ? getSatPressure(eCond, refrigerant) : null;
+                      const eSH = (eEvap != null && !isNaN(slt)) ? Math.round((slt - eEvap) * 10) / 10 : null;
+                      const eSC = (eCond != null && !isNaN(llt)) ? Math.round((eCond - llt) * 10) / 10 : null;
+                      if (eEvap == null && eCond == null) return null;
+                      const estRow = (label: string, val: number | null, unit: string) => (
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-[9px] text-amber-700 dark:text-amber-300">{label}</span>
+                          <span className="text-[10px] font-mono font-semibold text-amber-600 dark:text-amber-400">{val != null ? `~${val.toFixed(1)} ${unit}` : `-- ${unit}`}</span>
+                        </div>
+                      );
+                      return (
+                        <div className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/20 p-2" data-testid="live-assumptive-diag">
+                          <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mb-0.5">Assumptive Diagnostics (No Gauges)</p>
+                          <p className="text-[8px] text-amber-600 dark:text-amber-400 mb-1">From psychrometrics & line temps — verify with gauges</p>
+                          {estRow("Est. Evap Temp", eEvap, "°F")}
+                          {estRow("Est. Suction Pressure", eLowP, "PSIG")}
+                          {eSH != null && estRow("Est. Superheat", eSH, "°F")}
+                          {estRow("Est. Condensing Temp", eCond, "°F")}
+                          {estRow("Est. Head Pressure", eHighP, "PSIG")}
+                          {eSC != null && estRow("Est. Subcooling", eSC, "°F")}
+                        </div>
+                      );
+                    })()}
+                  </>
+                );
+              })()}
+
               <Separator />
               <p className="text-xs font-semibold text-muted-foreground">Line Temps (clamp-on, no gauges)</p>
               <div className="grid grid-cols-2 gap-3">

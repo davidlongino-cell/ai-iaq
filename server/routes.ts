@@ -1377,6 +1377,35 @@ Example response:
         estimatedSuperheat,
         estimatedSubcooling,
         isQuickCheck,
+        psychrometrics: (() => {
+          const hasR = latestReading.returnTemp != null && latestReading.returnRh != null && latestReading.returnRh! > 0;
+          const hasS = latestReading.supplyTemp != null && latestReading.supplyRh != null && latestReading.supplyRh! > 0;
+          const rT = latestReading.returnTemp!, rH = latestReading.returnRh!;
+          const sT = latestReading.supplyTemp!, sH = latestReading.supplyRh!;
+          const rWB = hasR ? calcWetBulb(rT, rH) : null;
+          const rDP = hasR ? calcDewPoint(rT, rH) : null;
+          const rEnt = hasR ? calcEnthalpy(rT, rH) : null;
+          const rHR = hasR ? calcHumidityRatio(rT, rH) : null;
+          const rSV = hasR ? calcSpecificVolume(rT, rH) : null;
+          const sWB = hasS ? calcWetBulb(sT, sH) : null;
+          const sDP = hasS ? calcDewPoint(sT, sH) : null;
+          const sEnt = hasS ? calcEnthalpy(sT, sH) : null;
+          const sHR = hasS ? calcHumidityRatio(sT, sH) : null;
+          const sSV = hasS ? calcSpecificVolume(sT, sH) : null;
+          const airflow = latestReading.airflowEstimated ?? estimatedAirflow;
+          const tempSplit = (latestReading.returnTemp != null && latestReading.supplyTemp != null) ? Math.round((latestReading.returnTemp - latestReading.supplyTemp) * 10) / 10 : null;
+          const enthDiff = (rEnt != null && sEnt != null) ? Math.round((rEnt - sEnt) * 10) / 10 : null;
+          const grainsRemoved = (rHR != null && sHR != null) ? Math.round((rHR - sHR) * 7000 * 10) / 10 : null;
+          const sensibleBtu = (airflow != null && latestReading.returnTemp != null && latestReading.supplyTemp != null) ? Math.round(1.08 * airflow * (latestReading.returnTemp - latestReading.supplyTemp)) : null;
+          const totalBtu = (airflow != null && rEnt != null && sEnt != null) ? Math.round(4.5 * airflow * (rEnt - sEnt)) : null;
+          const latentBtu = (totalBtu != null && sensibleBtu != null) ? totalBtu - sensibleBtu : null;
+          const shr = (sensibleBtu != null && totalBtu != null && totalBtu !== 0) ? Math.round((sensibleBtu / totalBtu) * 100) / 100 : null;
+          return {
+            returnAir: hasR ? { wetBulb: rWB, dewPoint: rDP, enthalpy: rEnt, grainsOfMoisture: rHR != null ? Math.round(rHR * 7000 * 10) / 10 : null, humidityRatioGkg: rHR != null ? Math.round(rHR * 1000 * 100) / 100 : null, specificVolume: rSV } : null,
+            supplyAir: hasS ? { wetBulb: sWB, dewPoint: sDP, enthalpy: sEnt, grainsOfMoisture: sHR != null ? Math.round(sHR * 7000 * 10) / 10 : null, humidityRatioGkg: sHR != null ? Math.round(sHR * 1000 * 100) / 100 : null, specificVolume: sSV } : null,
+            performance: { tempSplit, enthalpyDiff: enthDiff, grainsRemoved, sensibleBtu, latentBtu, totalBtu, shr, airflow: airflow != null ? Math.round(airflow) : null },
+          };
+        })(),
       },
       recommendations,
       performanceCalcs: {
