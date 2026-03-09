@@ -159,10 +159,10 @@ function AnalogGauge({
           {satTemp != null ? satTemp.toFixed(1) : "--"}
         </text>
         <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
-        <text x={cx} y={size - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-semibold" fontSize={size * 0.08}>
+        <text x={cx} y={cy + size * 0.28} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.13}>
           {value != null ? value.toFixed(0) : "--"}
         </text>
-        <text x={cx} y={size - size * 0.01} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-medium" fontSize={size * 0.065}>{unit}</text>
+        <text x={cx} y={cy + size * 0.39} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.09}>{unit}</text>
       </svg>
     </div>
   );
