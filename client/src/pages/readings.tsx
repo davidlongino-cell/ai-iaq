@@ -106,10 +106,13 @@ export default function Readings() {
   const [dimSupplyH, setDimSupplyH] = useState("");
   const dimPromptedRef = useRef(false);
   const [probeMapping, setProbeMapping] = useState<Record<string, "return" | "supply" | "outdoor">>({});
+  const probeMappingRef = useRef<Record<string, "return" | "supply" | "outdoor">>({});
+  probeMappingRef.current = probeMapping;
   const [testoLivePolling, setTestoLivePolling] = useState(false);
   const [testoLiveProbes, setTestoLiveProbes] = useState<Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>>([]);
   const [testoLiveStatus, setTestoLiveStatus] = useState<"idle" | "checking" | "connected" | "unavailable">("idle");
   const testoLiveRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoApplyRef = useRef<((probes: Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>) => void) | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
@@ -927,6 +930,9 @@ export default function Readings() {
         setTestoLiveProbes(parsed.probes);
         setTestoLiveStatus("connected");
         testoFailCountRef.current = 0;
+        if (autoApplyRef.current && parsed.probes.length > 0) {
+          autoApplyRef.current(parsed.probes);
+        }
         if (testoActiveRef.current) {
           testoLiveRef.current = setTimeout(pollTestoLiveLoop, 2000) as any;
         }
@@ -968,6 +974,9 @@ export default function Readings() {
     setTestoLivePolling(true);
     testoActiveRef.current = true;
     testoFailCountRef.current = 0;
+    if (autoApplyRef.current && parsed.probes.length > 0) {
+      autoApplyRef.current(parsed.probes);
+    }
 
     if (testoLiveRef.current) clearTimeout(testoLiveRef.current as any);
     testoLiveRef.current = setTimeout(pollTestoLiveLoop, 2000) as any;
@@ -1059,6 +1068,71 @@ export default function Readings() {
       });
     }
   }, [toast, staticTarget, supplyStaticLocked, returnStaticLocked, hygroTarget, returnHygroLocked, supplyHygroLocked, form]);
+
+  autoApplyRef.current = (probes) => {
+    if (!applyImportToFormRef.current) return;
+    const mapping = probeMappingRef.current;
+    for (const probe of probes) {
+      const target = mapping[probe.serial];
+      if (!target) continue;
+      const mapped = mapTestoReadingsToFields(probe.readings, probe.model);
+      const isDiffPressure = probe.model.includes("510") || probe.model.includes("512") || mapped.totalExternalStaticPressure != null;
+      if (isDiffPressure && mapped.totalExternalStaticPressure != null) {
+        const inH2O = mapped.totalExternalStaticPressure;
+        delete mapped.totalExternalStaticPressure;
+        if (staticTarget === "supply" && !supplyStaticLocked) {
+          mapped.supplyStaticPressure = inH2O;
+        } else if (staticTarget === "return" && !returnStaticLocked) {
+          mapped.returnStaticPressure = inH2O;
+        }
+        const s = mapped.supplyStaticPressure ?? form.getValues("supplyStaticPressure");
+        const r = mapped.returnStaticPressure ?? form.getValues("returnStaticPressure");
+        if (s != null && r != null) {
+          mapped.totalExternalStaticPressure = Math.round((Math.abs(Number(s)) + Math.abs(Number(r))) * 1000) / 1000;
+        }
+      }
+      const isHygrometer = probe.model.includes("605") || probe.model.includes("610") || probe.model.includes("635");
+      const isAnemometer = probe.model.includes("405") || probe.model.includes("410") || probe.model.includes("416") || probe.model.includes("417") || probe.model.includes("440") || probe.model.includes("420");
+      if (isHygrometer || isAnemometer) {
+        const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp"
+          : mapped.returnTemp != null ? "returnTemp"
+          : mapped.supplyTemp != null ? "supplyTemp"
+          : mapped.suctionLineTemp != null ? "suctionLineTemp"
+          : mapped.liquidLineTemp != null ? "liquidLineTemp"
+          : null;
+        const rhKey = mapped.weatherHumidity != null ? "weatherHumidity"
+          : mapped.returnRh != null ? "returnRh"
+          : mapped.supplyRh != null ? "supplyRh"
+          : null;
+        const velKey = (mapped as any).airVelocityFpm != null ? "airVelocityFpm" : null;
+        if (target === "return" && !returnHygroLocked) {
+          if (tempKey) { mapped.returnTemp = mapped[tempKey]; if (tempKey !== "returnTemp") delete mapped[tempKey]; }
+          if (rhKey) { mapped.returnRh = mapped[rhKey] as number; if (rhKey !== "returnRh") delete mapped[rhKey]; }
+          if (velKey) {
+            mapped.returnVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
+            const w = Number(form.getValues("returnOpeningWidth") || 0);
+            const h = Number(form.getValues("returnOpeningHeight") || 0);
+            if (w > 0 && h > 0) mapped.returnCfm = Math.round(mapped.returnVelocityFpm * (w * h) / 144);
+          }
+          delete mapped.dewPoint;
+        } else if (target === "supply" && !supplyHygroLocked) {
+          if (tempKey) { mapped.supplyTemp = mapped[tempKey]; if (tempKey !== "supplyTemp") delete mapped[tempKey]; }
+          if (rhKey) { mapped.supplyRh = mapped[rhKey] as number; if (rhKey !== "supplyRh") delete mapped[rhKey]; }
+          if (velKey) {
+            mapped.supplyVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
+            const w = Number(form.getValues("supplyOpeningWidth") || 0);
+            const h = Number(form.getValues("supplyOpeningHeight") || 0);
+            if (w > 0 && h > 0) mapped.supplyCfm = Math.round(mapped.supplyVelocityFpm * (w * h) / 144);
+          }
+          delete mapped.dewPoint;
+        } else if (target === "outdoor") {
+          if (tempKey && tempKey !== "outdoorAirTemp") { mapped.outdoorAirTemp = mapped[tempKey]; delete mapped[tempKey]; }
+          if (velKey) delete (mapped as any)[velKey];
+        }
+      }
+      applyImportToFormRef.current(mapped);
+    }
+  };
 
   const startBleScan = useCallback(async () => {
     setBleScanning(true);
@@ -1171,6 +1245,11 @@ export default function Readings() {
   useEffect(() => {
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
+      testoActiveRef.current = false;
+      if (testoLiveRef.current) {
+        clearTimeout(testoLiveRef.current as any);
+        testoLiveRef.current = null;
+      }
     };
   }, []);
 
