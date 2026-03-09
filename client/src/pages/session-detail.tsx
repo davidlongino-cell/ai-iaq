@@ -139,7 +139,12 @@ export default function SessionDetail() {
     },
   });
 
-  const latestReading = readings && readings.length > 0 ? readings[readings.length - 1] : null;
+  const latestReading = readings && readings.length > 0
+    ? readings.slice().reverse().find(r => {
+        const skip = new Set(["id", "sessionId", "timestamp", "readingType"]);
+        return Object.entries(r).some(([k, v]) => !skip.has(k) && v != null);
+      }) ?? readings[readings.length - 1]
+    : null;
 
   const performance = latestReading && session
     ? calculatePerformance(latestReading, session.nominalTonnage, session.nominalAirflow)

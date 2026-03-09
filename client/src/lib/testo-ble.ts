@@ -531,8 +531,23 @@ export function mapTestoReadingsToFields(
 
   const allPressures = findAllReadings(readings, "pressure");
   const isManifold = ["549", "550", "557", "558", "552", "570"].some(m => model.includes(m));
+  const isDiffPressure = ["510", "512"].some(m => model.includes(m));
 
-  if (allPressures.length >= 2 && isManifold) {
+  if (isDiffPressure && allPressures.length >= 1) {
+    const pressure = allPressures[0];
+    const unit = getUnit(readings, pressure.unitKey);
+    let inH2O = pressure.value;
+    if (unit.toLowerCase().includes("hpa")) {
+      inH2O = Math.round(pressure.value * 100 * 0.00401865 * 1000) / 1000;
+    } else if (unit === "Pa" || unit.toLowerCase() === "pa") {
+      inH2O = Math.round(pressure.value * 0.00401865 * 1000) / 1000;
+    } else if (unit.toLowerCase().includes("mbar")) {
+      inH2O = Math.round(pressure.value * 0.401865 * 1000) / 1000;
+    } else {
+      inH2O = Math.round(pressure.value * 1000) / 1000;
+    }
+    mapped.totalExternalStaticPressure = inH2O;
+  } else if (allPressures.length >= 2 && isManifold) {
     const pressures = allPressures.map(p => {
       const unit = getUnit(readings, p.unitKey);
       let psi = p.value;
@@ -559,7 +574,7 @@ export function mapTestoReadingsToFields(
       if (!lowAssigned) mapped.lowPressure = sorted[0].psi;
       if (!highAssigned) mapped.highPressure = sorted[sorted.length - 1].psi;
     }
-  } else if (allPressures.length === 1) {
+  } else if (allPressures.length === 1 && isManifold) {
     const pressure = allPressures[0];
     const unit = getUnit(readings, pressure.unitKey);
     let psi = pressure.value;
