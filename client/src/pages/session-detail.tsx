@@ -11,7 +11,11 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getPotentialCauses, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, getSatPressure } from "@/lib/hvac-diagnostics";
 import type { PotentialCause } from "@/lib/hvac-diagnostics";
-import { useState } from "react";
+import { useState, useCallback } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import type { Customer } from "@shared/schema";
 import {
   ArrowLeft,
   Plus,
@@ -65,6 +69,25 @@ export default function SessionDetail() {
   const [afHeight, setAfHeight] = useState("");
   const [afFpm, setAfFpm] = useState("");
   const [afTemp, setAfTemp] = useState("");
+
+  const [showCompleteDialog, setShowCompleteDialog] = useState(false);
+  const [completeDialogCustomerId, setCompleteDialogCustomerId] = useState<string>("");
+
+  const { data: customers } = useQuery<Customer[]>({
+    queryKey: ["/api/customers"],
+  });
+
+  const linkCustomerAndComplete = useCallback(async () => {
+    if (completeDialogCustomerId) {
+      await apiRequest("PATCH", `/api/sessions/${id}`, { customerId: completeDialogCustomerId });
+    }
+    await apiRequest("PATCH", `/api/sessions/${id}`, { status: "completed" });
+    queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+    toast({ title: "Session Completed", description: "Session has been marked as completed." });
+    setShowCompleteDialog(false);
+    setCompleteDialogCustomerId("");
+  }, [id, completeDialogCustomerId, toast]);
 
   const addAirflowMutation = useMutation({
     mutationFn: async () => {
@@ -123,6 +146,16 @@ export default function SessionDetail() {
       toast({ title: "Session Completed", description: "Session has been marked as completed." });
     },
   });
+
+  const handleCompleteClick = useCallback(() => {
+    if (!session) return;
+    if (!session.customerId) {
+      setCompleteDialogCustomerId("");
+      setShowCompleteDialog(true);
+    } else {
+      completeMutation.mutate();
+    }
+  }, [session, completeMutation]);
 
   const generateReportMutation = useMutation({
     mutationFn: async () => {
@@ -221,7 +254,7 @@ export default function SessionDetail() {
             {(session.status === "active" || session.status === "completed") && (
               <Button
                 variant="outline"
-                onClick={() => completeMutation.mutate()}
+                onClick={handleCompleteClick}
                 disabled={completeMutation.isPending || session.status === "completed"}
                 data-testid="button-complete-session"
               >
@@ -1046,6 +1079,43 @@ export default function SessionDetail() {
           </TabsContent>
         </Tabs>
       </div>
+
+      <Dialog open={showCompleteDialog} onOpenChange={setShowCompleteDialog}>
+        <DialogContent className="sm:max-w-md" data-testid="dialog-complete-no-customer">
+          <DialogHeader>
+            <DialogTitle>No Customer Linked</DialogTitle>
+            <DialogDescription>
+              This session is not linked to a customer. You can assign a customer now or complete it without one.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="complete-customer-select" className="text-sm font-medium">Assign Customer (optional)</Label>
+            <Select value={completeDialogCustomerId} onValueChange={setCompleteDialogCustomerId}>
+              <SelectTrigger id="complete-customer-select" data-testid="select-complete-customer">
+                <SelectValue placeholder="Select a customer..." />
+              </SelectTrigger>
+              <SelectContent>
+                {customers?.map(c => (
+                  <SelectItem key={c.id} value={c.id} data-testid={`option-customer-${c.id}`}>
+                    {c.name}{c.address ? ` — ${c.address}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setShowCompleteDialog(false)} data-testid="button-cancel-complete">
+              Cancel
+            </Button>
+            <Button
+              onClick={linkCustomerAndComplete}
+              data-testid="button-confirm-complete"
+            >
+              {completeDialogCustomerId ? "Link & Complete" : "Complete Without Customer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
