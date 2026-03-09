@@ -1013,12 +1013,20 @@ export default function Readings() {
     }
     const effectiveTarget = targetOverride || hygroTarget;
     if (isHygrometer || isAnemometer) {
-      const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp" : mapped.returnTemp != null ? "returnTemp" : null;
-      const rhKey = mapped.weatherHumidity != null ? "weatherHumidity" : null;
+      const tempKey = mapped.outdoorAirTemp != null ? "outdoorAirTemp"
+        : mapped.returnTemp != null ? "returnTemp"
+        : mapped.supplyTemp != null ? "supplyTemp"
+        : mapped.suctionLineTemp != null ? "suctionLineTemp"
+        : mapped.liquidLineTemp != null ? "liquidLineTemp"
+        : null;
+      const rhKey = mapped.weatherHumidity != null ? "weatherHumidity"
+        : mapped.returnRh != null ? "returnRh"
+        : mapped.supplyRh != null ? "supplyRh"
+        : null;
       const velKey = (mapped as any).airVelocityFpm != null ? "airVelocityFpm" : null;
       if (effectiveTarget === "return" && !returnHygroLocked) {
         if (tempKey) { mapped.returnTemp = mapped[tempKey]; if (tempKey !== "returnTemp") delete mapped[tempKey]; }
-        if (rhKey) { mapped.returnRh = mapped[rhKey]; delete mapped[rhKey]; }
+        if (rhKey) { mapped.returnRh = mapped[rhKey] as number; if (rhKey !== "returnRh") delete mapped[rhKey]; }
         if (velKey) {
           mapped.returnVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
           const w = Number(form.getValues("returnOpeningWidth") || 0);
@@ -1028,7 +1036,7 @@ export default function Readings() {
         delete mapped.dewPoint;
       } else if (effectiveTarget === "supply" && !supplyHygroLocked) {
         if (tempKey) { mapped.supplyTemp = mapped[tempKey]; if (tempKey !== "supplyTemp") delete mapped[tempKey]; }
-        if (rhKey) { mapped.supplyRh = mapped[rhKey]; delete mapped[rhKey]; }
+        if (rhKey) { mapped.supplyRh = mapped[rhKey] as number; if (rhKey !== "supplyRh") delete mapped[rhKey]; }
         if (velKey) {
           mapped.supplyVelocityFpm = (mapped as any)[velKey]; delete (mapped as any)[velKey];
           const w = Number(form.getValues("supplyOpeningWidth") || 0);
@@ -1037,6 +1045,7 @@ export default function Readings() {
         }
         delete mapped.dewPoint;
       } else if (effectiveTarget === "outdoor") {
+        if (tempKey && tempKey !== "outdoorAirTemp") { mapped.outdoorAirTemp = mapped[tempKey]; delete mapped[tempKey]; }
         if (velKey) delete (mapped as any)[velKey];
       }
     }

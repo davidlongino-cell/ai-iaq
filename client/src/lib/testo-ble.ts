@@ -646,8 +646,12 @@ export function mapTestoReadingsToFields(
     if (unit.includes("°c") || unit === "c") fahrenheit = convertCtoF(tempReading.value);
     fahrenheit = Math.round(fahrenheit * 10) / 10;
 
+    const isHygro = ["605", "610", "635"].some(m => model.includes(m));
+    const isAnemo = ["405", "410", "416", "417", "440", "420"].some(m => model.includes(m));
     if (assignment && assignment !== "auto" && !assignment.includes("Pressure")) {
       mapped[assignment] = fahrenheit;
+    } else if (isHygro || isAnemo) {
+      mapped.returnTemp = fahrenheit;
     } else {
       const lk = tempReading.key.toLowerCase();
       if (lk.includes("suction")) mapped.suctionLineTemp = fahrenheit;
