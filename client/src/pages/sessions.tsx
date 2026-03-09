@@ -50,7 +50,7 @@ type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
 
 export default function Sessions() {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<"active" | "completed" | "all">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "full" | "quick">("all");
   const { toast } = useToast();
 
   const { data: sessions, isLoading } = useQuery<TestSession[]>({
@@ -444,17 +444,17 @@ export default function Sessions() {
           </Dialog>
         </div>
 
-        <div className="flex gap-1" data-testid="session-status-filter">
-          {(["all", "active", "completed"] as const).map(f => (
+        <div className="flex gap-1" data-testid="session-type-filter">
+          {(["all", "full", "quick"] as const).map(f => (
             <Button
               key={f}
               type="button"
-              variant={statusFilter === f ? "default" : "outline"}
+              variant={typeFilter === f ? "default" : "outline"}
               size="sm"
-              onClick={() => setStatusFilter(f)}
+              onClick={() => setTypeFilter(f)}
               data-testid={`button-filter-${f}`}
             >
-              {f === "all" ? "All" : f === "active" ? "Active" : "Completed"}
+              {f === "all" ? "All" : f === "full" ? "Full Test" : "Quick Check"}
             </Button>
           ))}
         </div>
@@ -465,9 +465,17 @@ export default function Sessions() {
               <Skeleton key={i} className="h-24 w-full" />
             ))}
           </div>
-        ) : sessions && sessions.filter(s => statusFilter === "all" || s.status === statusFilter).length > 0 ? (
+        ) : sessions && sessions.filter(s => {
+          if (typeFilter === "all") return true;
+          const isQuick = s.testTypes?.length === 1 && s.testTypes[0] === "temperature";
+          return typeFilter === "quick" ? isQuick : !isQuick;
+        }).length > 0 ? (
           <div className="space-y-3">
-            {sessions.filter(s => statusFilter === "all" || s.status === statusFilter).map((session) => (
+            {sessions.filter(s => {
+              if (typeFilter === "all") return true;
+              const isQuick = s.testTypes?.length === 1 && s.testTypes[0] === "temperature";
+              return typeFilter === "quick" ? isQuick : !isQuick;
+            }).map((session) => (
               <Link key={session.id} href={`/sessions/${session.id}`}>
                 <Card className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`}>
                   <CardContent className="p-4">
@@ -527,10 +535,10 @@ export default function Sessions() {
             <CardContent className="flex flex-col items-center justify-center py-16">
               <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
               <p className="text-lg font-medium text-muted-foreground">
-                {statusFilter === "active" ? "No active sessions" : statusFilter === "completed" ? "No completed sessions" : "No sessions"}
+                {typeFilter === "full" ? "No full test sessions" : typeFilter === "quick" ? "No quick check sessions" : "No sessions"}
               </p>
               <p className="text-sm text-muted-foreground/70 mt-1">
-                {statusFilter === "active" ? "Create a new session to start diagnostics." : "Create a new session to start diagnostics."}
+                Create a new session to start diagnostics.
               </p>
               <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
                 <Plus className="w-4 h-4 mr-2" />
