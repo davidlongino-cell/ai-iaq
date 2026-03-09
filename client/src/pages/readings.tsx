@@ -2255,7 +2255,8 @@ export default function Readings() {
                       const llt = parseFloat(form.getValues("liquidLineTemp") as any);
                       const oat = parseFloat(form.getValues("outdoorAirTemp") as any) || parseFloat(form.getValues("weatherTemp") as any);
                       const hasSuctionOrLiquid = (!isNaN(slt) || !isNaN(llt));
-                      if (!hasSuctionOrLiquid) return null;
+                      const hasRealPressures = !isNaN(parseFloat(form.getValues("lowPressure") as any)) || !isNaN(parseFloat(form.getValues("highPressure") as any));
+                      if (!hasSuctionOrLiquid || hasRealPressures) return null;
                       const refrigerant = selectedSession?.refrigerantType || "R-410A";
                       let eEvap: number | null = null;
                       if (supplyPsych?.dewPoint != null) eEvap = Math.round((supplyPsych.dewPoint - 2) * 10) / 10;
