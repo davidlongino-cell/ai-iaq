@@ -22,11 +22,13 @@ import {
   Activity,
   Users,
   Monitor,
+  Bell,
 } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Monitoring", url: "/monitoring", icon: Monitor },
+  { title: "Alerts", url: "/alerts", icon: Bell },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Test Sessions", url: "/sessions", icon: ClipboardList },
   { title: "Gauges", url: "/gauges", icon: Gauge },

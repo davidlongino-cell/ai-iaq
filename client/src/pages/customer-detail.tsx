@@ -40,8 +40,9 @@ import {
   Thermometer,
   Search,
   Layers,
+  AlertTriangle,
 } from "lucide-react";
-import type { Customer, Equipment, TestSession, Report, ShellyDevice } from "@shared/schema";
+import type { Customer, Equipment, TestSession, Report, ShellyDevice, PredictiveAlert } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -187,6 +188,26 @@ export default function CustomerDetail() {
     },
     enabled: !!params.id && (shellyDevicesList?.length ?? 0) > 0,
     refetchInterval: 60000,
+  });
+
+  const { data: customerAlerts } = useQuery<PredictiveAlert[]>({
+    queryKey: ["/api/predictive/alerts/customer", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/predictive/alerts/customer/${params.id}`);
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!params.id,
+    refetchInterval: 30000,
+  });
+
+  const resolveAlertMutation = useMutation({
+    mutationFn: async (alertId: string) => {
+      await apiRequest("PATCH", `/api/predictive/alerts/${alertId}/resolve`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/predictive/alerts/customer", params.id] });
+    },
   });
 
   const [addonStatus, setAddonStatus] = useState<Record<string, any>>({});
@@ -2250,6 +2271,84 @@ export default function CustomerDetail() {
           )}
         </CardContent>
       </Card>
+
+      {customerAlerts && customerAlerts.filter(a => a.resolved === "false").length > 0 && (
+        <Card data-testid="card-customer-alerts">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4" /> Predictive Alerts ({customerAlerts.filter(a => a.resolved === "false").length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap gap-2 mb-3">
+              {(() => {
+                const active = customerAlerts.filter(a => a.resolved === "false");
+                const critCount = active.filter(a => a.severity === "critical").length;
+                const highCount = active.filter(a => a.severity === "high").length;
+                const medCount = active.filter(a => a.severity === "medium").length;
+                const lowCount = active.filter(a => a.severity === "low").length;
+                return (
+                  <>
+                    {critCount > 0 && <Badge variant="outline" className="text-xs bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400">{critCount} Critical</Badge>}
+                    {highCount > 0 && <Badge variant="outline" className="text-xs bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400">{highCount} High</Badge>}
+                    {medCount > 0 && <Badge variant="outline" className="text-xs bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400">{medCount} Medium</Badge>}
+                    {lowCount > 0 && <Badge variant="outline" className="text-xs bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400">{lowCount} Low</Badge>}
+                  </>
+                );
+              })()}
+            </div>
+            <div className="space-y-2">
+              {customerAlerts.filter(a => a.resolved === "false").slice(0, 10).map(alert => {
+                const device = shellyDevicesList?.find(d => d.id === alert.deviceId);
+                const severityBg = alert.severity === "critical" ? "bg-red-500/10 border-red-500/30" :
+                  alert.severity === "high" ? "bg-orange-500/10 border-orange-500/30" :
+                  alert.severity === "medium" ? "bg-amber-500/10 border-amber-500/30" :
+                  "bg-blue-500/10 border-blue-500/30";
+                const severityText = alert.severity === "critical" ? "text-red-600 dark:text-red-400" :
+                  alert.severity === "high" ? "text-orange-600 dark:text-orange-400" :
+                  alert.severity === "medium" ? "text-amber-600 dark:text-amber-400" :
+                  "text-blue-600 dark:text-blue-400";
+                return (
+                  <div key={alert.id} className={`border rounded-md p-2.5 ${severityBg}`} data-testid={`alert-card-${alert.id}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge variant="outline" className={`text-[10px] ${severityText} border-current/30`}>
+                            {alert.severity}
+                          </Badge>
+                          <span className="text-[10px] text-muted-foreground">{alert.category}</span>
+                          {device && (
+                            <Link href={`/monitoring/${alert.deviceId}`}>
+                              <span className="text-[10px] text-primary underline cursor-pointer" data-testid={`link-device-${alert.deviceId}`}>
+                                {device.name}
+                              </span>
+                            </Link>
+                          )}
+                        </div>
+                        <p className="text-xs font-medium mt-1">{alert.title}</p>
+                        <p className="text-[11px] opacity-80 mt-0.5">{alert.message}</p>
+                        {alert.recommendedAction && (
+                          <p className="text-[10px] mt-1 italic opacity-70">{alert.recommendedAction}</p>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-[10px] shrink-0"
+                        onClick={() => resolveAlertMutation.mutate(alert.id)}
+                        disabled={resolveAlertMutation.isPending}
+                        data-testid={`button-resolve-alert-${alert.id}`}
+                      >
+                        Resolve
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="pb-2">

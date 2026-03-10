@@ -1,0 +1,614 @@
+import { db } from "./db";
+import { shellyDevices, predictiveBaselines, predictiveAlerts, predictiveSnapshots } from "@shared/schema";
+import { eq, and, desc, gte } from "drizzle-orm";
+import { calcDewPoint, calcEnthalpy } from "@shared/hvac-calculations";
+
+const DEFAULT_THRESHOLDS: Record<string, number> = {
+  heat_strip_on_threshold_a: 5,
+  heat_strip_stage1_min_a: 15,
+  heat_strip_stage2_min_a: 35,
+  cooling_delta_t_low_f: 10,
+  cooling_delta_t_normal_low_f: 16,
+  cooling_delta_t_normal_high_f: 22,
+  heating_delta_t_low_f: 20,
+  heating_delta_t_normal_low_f: 25,
+  heating_delta_t_normal_high_f: 60,
+  high_supply_temp_f: 140,
+  very_high_supply_temp_f: 160,
+  low_return_rh_pct: 20,
+  high_return_rh_pct: 65,
+  sensor_stuck_minutes: 30,
+  abnormal_runtime_minutes: 90,
+};
+
+const RECOMMENDED_ACTIONS: Record<string, string> = {
+  sensor_offline: "Check wiring, sensor power, addressing, and device connectivity.",
+  sensor_stuck: "Inspect sensor placement, attachment, and update frequency.",
+  aux_heat_not_energizing: "Check breaker, sequencer, relay, strip continuity, and control call.",
+  partial_heat_strip_failure: "Check staged strip relays, fuses, and one failed heater bank.",
+  heat_strip_stuck_on: "Inspect sequencer/relay for welded contacts or control fault.",
+  airflow_low_during_strip_heat: "Inspect filter, blower wheel, blower speed tap, evaporator cleanliness, and static pressure.",
+  heat_output_mismatch: "Verify airflow and compare strip current to expected output.",
+  poor_cooling_capacity: "Check airflow first, then refrigerant performance and compressor operation.",
+  degrading_cooling_trend: "Compare current performance to previous cycles and inspect coil/filter.",
+  poor_dehumidification: "Check blower speed, runtime behavior, and latent load conditions.",
+  possible_low_charge_or_capacity_loss: "Verify airflow, then check refrigerant charge and evaporator conditions.",
+  possible_restriction_or_high_head_behavior: "Inspect condenser airflow, metering device behavior, and liquid line conditions.",
+  very_high_supply_temp: "Check airflow immediately and inspect for overheating or control failure.",
+};
+
+const SEVERITY_PENALTY: Record<string, number> = {
+  critical: 30,
+  high: 20,
+  medium: 10,
+  low: 5,
+};
+
+interface RawValues {
+  return_air_temp_f: number | null;
+  supply_air_temp_f: number | null;
+  suction_line_temp_f: number | null;
+  liquid_line_temp_f: number | null;
+  return_air_rh: number | null;
+  heat_strip_current_a: number;
+  blower_call: boolean;
+  cool_call: boolean;
+  heat_call: boolean;
+  compressor_call: boolean;
+  outdoor_temp_f: number | null;
+  indoor_temp_f: number | null;
+  filter_runtime_hours: number | null;
+}
+
+interface DerivedValues {
+  operating_state: string;
+  delta_t_air_f: number | null;
+  delta_t_rate_of_change_f_per_min: number | null;
+  return_air_dewpoint_f: number | null;
+  return_air_enthalpy_est: number | null;
+  heat_strip_current_a: number;
+  heat_strip_kw_est: number;
+  heat_strip_btu_est: number;
+  heat_strip_stage_est: string;
+  cfm_est_heat_mode: number | null;
+  suction_line_vs_return_delta_f: number | null;
+  liquid_line_vs_supply_delta_f: number | null;
+  health_score: number;
+}
+
+interface AlertData {
+  alert_id: string;
+  severity: string;
+  category: string;
+  title: string;
+  message: string;
+  raw_values: Record<string, any>;
+  derived_values: Record<string, any>;
+  baseline_comparison: Record<string, any>;
+  recommended_action: string;
+}
+
+interface EquipmentConfig {
+  voltage_nominal?: number;
+  calibration?: {
+    heat_strip_current?: { volts_to_amps_multiplier: number; offset_amps: number };
+    temperature_offsets_f?: Record<string, number>;
+    humidity_offset_pct?: number;
+  };
+  thresholds?: Record<string, number>;
+  baseline?: {
+    cooling?: Record<string, number>;
+    aux_heat?: Record<string, number>;
+  };
+}
+
+const lastSnapshotTime = new Map<string, number>();
+const SNAPSHOT_THROTTLE_MS = 5 * 60 * 1000;
+const previousDeltaT = new Map<string, { value: number; time: number }>();
+const sensorHistory = new Map<string, Map<string, { value: number; since: number }>>();
+
+function getThreshold(config: EquipmentConfig, key: string): number {
+  return config.thresholds?.[key] ?? DEFAULT_THRESHOLDS[key] ?? 0;
+}
+
+function collectRawValues(
+  pushData: any,
+  sensorRoles: Record<string, string> | null,
+  config: EquipmentConfig
+): RawValues {
+  const sensors: Array<{ id: number; type: string; tC: number | null; tF: number | null; rh: number | null }> =
+    pushData.sensors || [];
+
+  const roleToSensor = new Map<string, any>();
+  if (sensorRoles) {
+    for (const [sensorKey, role] of Object.entries(sensorRoles)) {
+      const sensor = sensors.find((s) => `${s.type}:${s.id}` === sensorKey || `temperature:${s.id}` === sensorKey);
+      if (sensor) roleToSensor.set(role, sensor);
+    }
+  }
+
+  let return_air_temp_f = roleToSensor.get("return")?.tF ?? null;
+  let supply_air_temp_f = roleToSensor.get("supply")?.tF ?? null;
+  let suction_line_temp_f = roleToSensor.get("suction")?.tF ?? null;
+  let liquid_line_temp_f = roleToSensor.get("liquid")?.tF ?? null;
+  let return_air_rh = roleToSensor.get("humidity")?.rh ?? null;
+
+  const cal = config.calibration;
+  if (cal?.temperature_offsets_f) {
+    if (return_air_temp_f != null && cal.temperature_offsets_f.return_air_temp_f)
+      return_air_temp_f += cal.temperature_offsets_f.return_air_temp_f;
+    if (supply_air_temp_f != null && cal.temperature_offsets_f.supply_air_temp_f)
+      supply_air_temp_f += cal.temperature_offsets_f.supply_air_temp_f;
+    if (suction_line_temp_f != null && cal.temperature_offsets_f.suction_line_temp_f)
+      suction_line_temp_f += cal.temperature_offsets_f.suction_line_temp_f;
+    if (liquid_line_temp_f != null && cal.temperature_offsets_f.liquid_line_temp_f)
+      liquid_line_temp_f += cal.temperature_offsets_f.liquid_line_temp_f;
+  }
+  if (cal?.humidity_offset_pct && return_air_rh != null) {
+    return_air_rh += cal.humidity_offset_pct;
+  }
+
+  let heat_strip_current_a = 0;
+  if (cal?.heat_strip_current) {
+    const volts = pushData.heat_strip_current_signal_v ?? 0;
+    heat_strip_current_a =
+      volts * cal.heat_strip_current.volts_to_amps_multiplier + cal.heat_strip_current.offset_amps;
+  } else if (pushData.current != null) {
+    heat_strip_current_a = pushData.current;
+  } else if (pushData.apower != null) {
+    heat_strip_current_a = pushData.apower / (config.voltage_nominal || 240);
+  }
+
+  const relayOn = pushData.relayOn ?? false;
+  const apower = pushData.apower ?? 0;
+  const onThreshold = getThreshold(config, "heat_strip_on_threshold_a");
+
+  const cool_call = pushData.cool_call ?? false;
+  const compressor_call = pushData.compressor_call ?? cool_call;
+
+  const blower_call = relayOn || apower > 50 || cool_call || compressor_call;
+
+  const delta_t = (return_air_temp_f != null && supply_air_temp_f != null)
+    ? return_air_temp_f - supply_air_temp_f : null;
+  const inferCooling = !cool_call && !compressor_call && blower_call && delta_t != null && delta_t > 10 && heat_strip_current_a <= onThreshold;
+
+  return {
+    return_air_temp_f,
+    supply_air_temp_f,
+    suction_line_temp_f,
+    liquid_line_temp_f,
+    return_air_rh,
+    heat_strip_current_a: Math.max(0, heat_strip_current_a),
+    blower_call,
+    cool_call: cool_call || inferCooling,
+    heat_call: heat_strip_current_a > onThreshold || (pushData.heat_call ?? false),
+    compressor_call: compressor_call || inferCooling,
+    outdoor_temp_f: pushData.outdoor_temp_f ?? null,
+    indoor_temp_f: pushData.indoor_temp_f ?? null,
+    filter_runtime_hours: pushData.filter_runtime_hours ?? null,
+  };
+}
+
+function determineOperatingState(raw: RawValues, config: EquipmentConfig): string {
+  const heatCurrent = raw.heat_strip_current_a;
+  const onThreshold = getThreshold(config, "heat_strip_on_threshold_a");
+
+  const blower = raw.blower_call;
+  const cool = raw.cool_call;
+  const heat = raw.heat_call;
+  const compressor = raw.compressor_call;
+
+  if (!blower && !cool && !heat && !compressor) return "off";
+  if (blower && !cool && !heat && !compressor) return "fan_only";
+  if (blower && cool && compressor) return "cooling";
+  if (blower && heat && compressor && heatCurrent <= onThreshold) return "heatpump_heating";
+  if (blower && heat && heatCurrent > onThreshold && !compressor) return "aux_heat";
+  if (blower && compressor && heatCurrent > onThreshold) return "defrost_or_mixed_heat";
+  if (blower && heat && heatCurrent <= onThreshold) return "aux_heat_expected";
+  return "fault_unknown";
+}
+
+function calculateDerivedValues(
+  raw: RawValues,
+  config: EquipmentConfig,
+  deviceId: string
+): DerivedValues {
+  const state = determineOperatingState(raw, config);
+  const voltage = config.voltage_nominal ?? 240;
+  const heatCurrent = raw.heat_strip_current_a;
+
+  const delta_t_air_f =
+    raw.return_air_temp_f != null && raw.supply_air_temp_f != null
+      ? raw.supply_air_temp_f - raw.return_air_temp_f
+      : null;
+
+  const heat_strip_kw_est = (voltage * heatCurrent) / 1000;
+  const heat_strip_btu_est = heat_strip_kw_est * 3412;
+
+  let heat_strip_stage_est = "off";
+  if (heatCurrent >= getThreshold(config, "heat_strip_stage2_min_a")) {
+    heat_strip_stage_est = "stage_2";
+  } else if (heatCurrent >= getThreshold(config, "heat_strip_stage1_min_a")) {
+    heat_strip_stage_est = "stage_1";
+  }
+
+  let cfm_est_heat_mode: number | null = null;
+  if (state === "aux_heat" && delta_t_air_f && delta_t_air_f > 0) {
+    cfm_est_heat_mode = heat_strip_btu_est / (1.08 * delta_t_air_f);
+  }
+
+  let suction_line_vs_return_delta_f: number | null = null;
+  if (raw.suction_line_temp_f != null && raw.return_air_temp_f != null) {
+    suction_line_vs_return_delta_f = raw.return_air_temp_f - raw.suction_line_temp_f;
+  }
+
+  let liquid_line_vs_supply_delta_f: number | null = null;
+  if (raw.liquid_line_temp_f != null && raw.supply_air_temp_f != null) {
+    liquid_line_vs_supply_delta_f = raw.liquid_line_temp_f - raw.supply_air_temp_f;
+  }
+
+  let return_air_dewpoint_f: number | null = null;
+  if (raw.return_air_temp_f != null && raw.return_air_rh != null && raw.return_air_rh > 0) {
+    try { return_air_dewpoint_f = calcDewPoint(raw.return_air_temp_f, raw.return_air_rh); } catch {}
+  }
+
+  let return_air_enthalpy_est: number | null = null;
+  if (raw.return_air_temp_f != null && raw.return_air_rh != null && raw.return_air_rh > 0) {
+    try { return_air_enthalpy_est = calcEnthalpy(raw.return_air_temp_f, raw.return_air_rh); } catch {}
+  }
+
+  let delta_t_rate_of_change_f_per_min: number | null = null;
+  const now = Date.now();
+  const prev = previousDeltaT.get(deviceId);
+  if (prev && delta_t_air_f != null) {
+    const elapsedMin = (now - prev.time) / 60000;
+    if (elapsedMin > 0.5) {
+      delta_t_rate_of_change_f_per_min = (delta_t_air_f - prev.value) / elapsedMin;
+    }
+  }
+  if (delta_t_air_f != null) {
+    previousDeltaT.set(deviceId, { value: delta_t_air_f, time: now });
+  }
+
+  return {
+    operating_state: state,
+    delta_t_air_f,
+    delta_t_rate_of_change_f_per_min,
+    return_air_dewpoint_f,
+    return_air_enthalpy_est,
+    heat_strip_current_a: heatCurrent,
+    heat_strip_kw_est,
+    heat_strip_btu_est,
+    heat_strip_stage_est,
+    cfm_est_heat_mode,
+    suction_line_vs_return_delta_f,
+    liquid_line_vs_supply_delta_f,
+    health_score: 100,
+  };
+}
+
+function buildAlert(
+  alertId: string,
+  severity: string,
+  category: string,
+  title: string,
+  message: string,
+  raw: RawValues,
+  derived: DerivedValues,
+  baselineData?: Record<string, any>
+): AlertData {
+  return {
+    alert_id: alertId,
+    severity,
+    category,
+    title,
+    message,
+    raw_values: { ...raw },
+    derived_values: { ...derived },
+    baseline_comparison: baselineData || {},
+    recommended_action: RECOMMENDED_ACTIONS[alertId] || "Inspect system operation and compare against baseline.",
+  };
+}
+
+function evaluateSensorHealth(
+  raw: RawValues,
+  derived: DerivedValues,
+  deviceId: string,
+  config: EquipmentConfig
+): AlertData[] {
+  const alerts: AlertData[] = [];
+
+  const criticalKeys: (keyof RawValues)[] = ["return_air_temp_f", "supply_air_temp_f"];
+  for (const key of criticalKeys) {
+    if (raw[key] == null) {
+      alerts.push(buildAlert("sensor_offline", "high", "sensor", `Sensor offline: ${key}`, `No value available for ${key}.`, raw, derived));
+    }
+  }
+
+  const stuckMinutes = getThreshold(config, "sensor_stuck_minutes");
+  const stuckKeys = ["return_air_temp_f", "supply_air_temp_f", "suction_line_temp_f", "liquid_line_temp_f", "return_air_rh"] as const;
+  const now = Date.now();
+
+  if (!sensorHistory.has(deviceId)) sensorHistory.set(deviceId, new Map());
+  const deviceHistory = sensorHistory.get(deviceId)!;
+
+  if (derived.operating_state !== "off" && derived.operating_state !== "fan_only") {
+    for (const key of stuckKeys) {
+      const val = raw[key as keyof RawValues] as number | null;
+      if (val == null) continue;
+      const prev = deviceHistory.get(key);
+      if (prev) {
+        if (Math.abs(val - prev.value) < 0.3) {
+          const stuckDuration = (now - prev.since) / 60000;
+          if (stuckDuration >= stuckMinutes) {
+            alerts.push(buildAlert("sensor_stuck", "medium", "sensor", `Sensor may be stuck: ${key}`, `${key} has not changed meaningfully for ${Math.round(stuckDuration)} minutes during active operation.`, raw, derived));
+          }
+        } else {
+          deviceHistory.set(key, { value: val, since: now });
+        }
+      } else {
+        deviceHistory.set(key, { value: val, since: now });
+      }
+    }
+  }
+
+  return alerts;
+}
+
+function evaluateHardThresholds(raw: RawValues, derived: DerivedValues, config: EquipmentConfig): AlertData[] {
+  const alerts: AlertData[] = [];
+  const state = derived.operating_state;
+  const dt = derived.delta_t_air_f;
+  const amps = derived.heat_strip_current_a;
+
+  if (raw.heat_call && (state === "aux_heat_expected" || state === "aux_heat") && amps < getThreshold(config, "heat_strip_on_threshold_a")) {
+    alerts.push(buildAlert("aux_heat_not_energizing", "high", "electric_heat", "Auxiliary heat not energizing", "Heat call exists, but strip current is too low to indicate energizing.", raw, derived));
+  }
+
+  if (raw.heat_call && amps > getThreshold(config, "heat_strip_stage1_min_a") && amps < getThreshold(config, "heat_strip_stage2_min_a")) {
+    alerts.push(buildAlert("partial_heat_strip_failure", "high", "electric_heat", "Possible partial heat strip failure", "Current suggests only part of the expected strip load is active.", raw, derived));
+  }
+
+  if (state === "off" || state === "fan_only" || state === "cooling") {
+    if (amps > getThreshold(config, "heat_strip_on_threshold_a")) {
+      alerts.push(buildAlert("heat_strip_stuck_on", "critical", "electric_heat", "Heat strips may be stuck on", "Strip current is present without a heat call.", raw, derived));
+    }
+  }
+
+  if (state === "aux_heat" && dt != null && dt > getThreshold(config, "heating_delta_t_normal_high_f")) {
+    alerts.push(buildAlert("airflow_low_during_strip_heat", "high", "airflow", "Low airflow suspected during strip heat", "Temperature rise is too high for normal strip heat operation.", raw, derived));
+  }
+
+  if (state === "cooling" && dt != null && dt < getThreshold(config, "cooling_delta_t_low_f")) {
+    alerts.push(buildAlert("poor_cooling_capacity", "high", "cooling", "Poor cooling capacity", "Cooling delta-T is below acceptable threshold.", raw, derived));
+  }
+
+  if (state === "cooling" && raw.return_air_rh != null && raw.return_air_rh > getThreshold(config, "high_return_rh_pct")) {
+    alerts.push(buildAlert("poor_dehumidification", "medium", "humidity", "Poor dehumidification suspected", "Cooling is active, but return humidity remains elevated.", raw, derived));
+  }
+
+  if (raw.supply_air_temp_f != null && raw.supply_air_temp_f > getThreshold(config, "very_high_supply_temp_f")) {
+    alerts.push(buildAlert("very_high_supply_temp", "critical", "airflow", "Supply temperature extremely high", "Supply air temperature exceeds a critical threshold.", raw, derived));
+  }
+
+  return alerts;
+}
+
+function evaluateBaselineDrift(
+  raw: RawValues,
+  derived: DerivedValues,
+  config: EquipmentConfig
+): AlertData[] {
+  const alerts: AlertData[] = [];
+  const baseline = config.baseline;
+  if (!baseline) return alerts;
+  const state = derived.operating_state;
+
+  if (state === "cooling" && baseline.cooling) {
+    const avg = baseline.cooling.delta_t_air_f_avg;
+    const std = baseline.cooling.delta_t_air_f_stddev;
+    const current = derived.delta_t_air_f;
+
+    if (avg != null && std != null && current != null && current < avg - 2 * std) {
+      alerts.push(buildAlert("degrading_cooling_trend", "medium", "cooling", "Cooling performance drifting below baseline", "Cooling delta-T is trending below normal learned performance.", raw, derived, { baseline_avg: avg, baseline_stddev: std }));
+    }
+
+    const suctionAvg = baseline.cooling.suction_line_temp_f_avg;
+    const suction = raw.suction_line_temp_f;
+    if (suctionAvg != null && suction != null && suction > suctionAvg + 8) {
+      alerts.push(buildAlert("possible_low_charge_or_capacity_loss", "medium", "refrigeration", "Possible low charge or capacity loss", "Suction line temperature is warmer than normal baseline during cooling.", raw, derived, { baseline_suction_line_temp_f: suctionAvg }));
+    }
+
+    const liquidAvg = baseline.cooling.liquid_line_temp_f_avg;
+    const liquid = raw.liquid_line_temp_f;
+    if (liquidAvg != null && liquid != null && liquid > liquidAvg + 10) {
+      alerts.push(buildAlert("possible_restriction_or_high_head_behavior", "medium", "refrigeration", "Possible restriction or elevated head behavior", "Liquid line temperature is significantly above baseline.", raw, derived, { baseline_liquid_line_temp_f: liquidAvg }));
+    }
+  }
+
+  if (state === "aux_heat" && baseline.aux_heat) {
+    const avg = baseline.aux_heat.delta_t_air_f_avg;
+    const std = baseline.aux_heat.delta_t_air_f_stddev;
+    const current = derived.delta_t_air_f;
+
+    if (avg != null && std != null && current != null && current > avg + 2 * std) {
+      alerts.push(buildAlert("heat_output_mismatch", "high", "airflow", "Aux heat temperature rise above baseline", "Temperature rise is much higher than established baseline, indicating likely airflow loss.", raw, derived, { baseline_avg: avg, baseline_stddev: std }));
+    }
+  }
+
+  return alerts;
+}
+
+function calculateHealthScore(alerts: AlertData[]): number {
+  let score = 100;
+  for (const alert of alerts) {
+    score -= SEVERITY_PENALTY[alert.severity] ?? 0;
+  }
+  return Math.max(score, 0);
+}
+
+async function maybeUpdateBaselines(
+  deviceId: string,
+  derived: DerivedValues,
+  alerts: AlertData[]
+): Promise<void> {
+  if (derived.operating_state !== "cooling" && derived.operating_state !== "aux_heat") return;
+
+  const hasHighSeverity = alerts.some((a) => a.severity === "critical" || a.severity === "high");
+  if (hasHighSeverity) return;
+
+  const mode = derived.operating_state;
+  const [existing] = await db.select().from(predictiveBaselines).where(and(eq(predictiveBaselines.deviceId, deviceId), eq(predictiveBaselines.mode, mode)));
+
+  if (!existing) {
+    if (derived.delta_t_air_f != null) {
+      await db.insert(predictiveBaselines).values({
+        deviceId,
+        mode,
+        deltaTAirFAvg: derived.delta_t_air_f,
+        deltaTAirFStddev: 0,
+        suctionLineTempFAvg: null,
+        liquidLineTempFAvg: null,
+        runtimeToSatisfyAvgMin: null,
+        returnAirRhAvg: null,
+        heatStripCurrentAAvg: mode === "aux_heat" ? derived.heat_strip_current_a : null,
+        cfmEstHeatModeAvg: derived.cfm_est_heat_mode,
+        sampleCount: 1,
+      });
+    }
+    return;
+  }
+
+  const n = (existing.sampleCount ?? 0) + 1;
+  const updates: Record<string, any> = { sampleCount: n, updatedAt: new Date() };
+
+  if (derived.delta_t_air_f != null && existing.deltaTAirFAvg != null) {
+    const oldAvg = existing.deltaTAirFAvg;
+    const newAvg = oldAvg + (derived.delta_t_air_f - oldAvg) / n;
+    updates.deltaTAirFAvg = newAvg;
+    if (n >= 5) {
+      const oldStd = existing.deltaTAirFStddev ?? 0;
+      const diff = Math.abs(derived.delta_t_air_f - newAvg);
+      updates.deltaTAirFStddev = oldStd + (diff - oldStd) / n;
+    }
+  }
+
+  if (mode === "aux_heat") {
+    if (derived.cfm_est_heat_mode != null && existing.cfmEstHeatModeAvg != null) {
+      updates.cfmEstHeatModeAvg = existing.cfmEstHeatModeAvg + (derived.cfm_est_heat_mode - existing.cfmEstHeatModeAvg) / n;
+    }
+    if (existing.heatStripCurrentAAvg != null) {
+      updates.heatStripCurrentAAvg = existing.heatStripCurrentAAvg + (derived.heat_strip_current_a - existing.heatStripCurrentAAvg) / n;
+    }
+  }
+
+  await db.update(predictiveBaselines).set(updates).where(eq(predictiveBaselines.id, existing.id));
+}
+
+async function deduplicateAndStoreAlerts(
+  deviceId: string,
+  customerId: string | null,
+  alerts: AlertData[]
+): Promise<void> {
+  if (alerts.length === 0) return;
+
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const recent = await db.select({ alertName: predictiveAlerts.alertName })
+    .from(predictiveAlerts)
+    .where(and(
+      eq(predictiveAlerts.deviceId, deviceId),
+      eq(predictiveAlerts.resolved, "false"),
+      gte(predictiveAlerts.createdAt, oneHourAgo)
+    ));
+
+  const recentNames = new Set(recent.map((r) => r.alertName));
+
+  for (const alert of alerts) {
+    if (recentNames.has(alert.alert_id)) continue;
+    await db.insert(predictiveAlerts).values({
+      deviceId,
+      customerId,
+      severity: alert.severity,
+      category: alert.category,
+      alertName: alert.alert_id,
+      title: alert.title,
+      message: alert.message,
+      rawValues: alert.raw_values,
+      derivedValues: alert.derived_values,
+      baselineComparison: alert.baseline_comparison,
+      recommendedAction: alert.recommended_action,
+    });
+  }
+}
+
+async function logSnapshot(deviceId: string, derived: DerivedValues, alertCount: number): Promise<void> {
+  const now = Date.now();
+  const last = lastSnapshotTime.get(deviceId) || 0;
+  if (now - last < SNAPSHOT_THROTTLE_MS) return;
+  lastSnapshotTime.set(deviceId, now);
+
+  await db.insert(predictiveSnapshots).values({
+    deviceId,
+    systemMode: derived.operating_state,
+    deltaTAirF: derived.delta_t_air_f,
+    deltaTRateOfChange: derived.delta_t_rate_of_change_f_per_min,
+    returnAirDewpointF: derived.return_air_dewpoint_f,
+    returnAirEnthalpyEst: derived.return_air_enthalpy_est,
+    heatStripKwEst: derived.heat_strip_kw_est,
+    heatStripBtuEst: derived.heat_strip_btu_est,
+    heatStripStageEst: derived.heat_strip_stage_est,
+    cfmEstHeatMode: derived.cfm_est_heat_mode,
+    suctionReturnDeltaF: derived.suction_line_vs_return_delta_f,
+    liquidSupplyDeltaF: derived.liquid_line_vs_supply_delta_f,
+    healthScore: derived.health_score,
+    activeAlertCount: alertCount,
+  });
+}
+
+export async function runPredictiveAnalysis(
+  deviceId: string,
+  pushData: any,
+  sensorRoles: Record<string, string> | null,
+  equipmentConfig: EquipmentConfig | null,
+  customerId: string | null
+): Promise<void> {
+  const config: EquipmentConfig = equipmentConfig || {};
+
+  if (config.baseline == null) {
+    const baselines = await db.select().from(predictiveBaselines).where(eq(predictiveBaselines.deviceId, deviceId));
+    if (baselines.length > 0) {
+      config.baseline = {};
+      for (const b of baselines) {
+        const data: Record<string, number> = {};
+        if (b.deltaTAirFAvg != null) data.delta_t_air_f_avg = b.deltaTAirFAvg;
+        if (b.deltaTAirFStddev != null) data.delta_t_air_f_stddev = b.deltaTAirFStddev;
+        if (b.suctionLineTempFAvg != null) data.suction_line_temp_f_avg = b.suctionLineTempFAvg;
+        if (b.liquidLineTempFAvg != null) data.liquid_line_temp_f_avg = b.liquidLineTempFAvg;
+        if (b.runtimeToSatisfyAvgMin != null) data.runtime_to_satisfy_avg_min = b.runtimeToSatisfyAvgMin;
+        if (b.returnAirRhAvg != null) data.return_air_rh_avg = b.returnAirRhAvg;
+        if (b.heatStripCurrentAAvg != null) data.heat_strip_current_a_avg = b.heatStripCurrentAAvg;
+        if (b.cfmEstHeatModeAvg != null) data.cfm_est_heat_mode_avg = b.cfmEstHeatModeAvg;
+        if (b.mode === "cooling") config.baseline.cooling = data;
+        if (b.mode === "aux_heat") config.baseline.aux_heat = data;
+      }
+    }
+  }
+
+  const raw = collectRawValues(pushData, sensorRoles, config);
+  const derived = calculateDerivedValues(raw, config, deviceId);
+
+  const alerts: AlertData[] = [];
+  alerts.push(...evaluateSensorHealth(raw, derived, deviceId, config));
+  alerts.push(...evaluateHardThresholds(raw, derived, config));
+  alerts.push(...evaluateBaselineDrift(raw, derived, config));
+
+  const healthScore = calculateHealthScore(alerts);
+  derived.health_score = healthScore;
+
+  await db.update(shellyDevices).set({ healthScore }).where(eq(shellyDevices.id, deviceId));
+  await deduplicateAndStoreAlerts(deviceId, customerId, alerts);
+  await logSnapshot(deviceId, derived, alerts.length);
+  await maybeUpdateBaselines(deviceId, derived, alerts).catch((err) => {
+    console.error(`[predictive] baseline update error for ${deviceId}:`, err.message);
+  });
+}

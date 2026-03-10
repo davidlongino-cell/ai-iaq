@@ -15,6 +15,7 @@ import {
   Wifi,
   WifiOff,
   Thermometer,
+  ShieldAlert,
 } from "lucide-react";
 
 interface GradeBreakdown {
@@ -71,6 +72,7 @@ interface MonitoringEntry {
     online: boolean;
     apower: number | null;
     voltage: number | null;
+    healthScore?: number | null;
   }>;
 }
 
@@ -135,6 +137,34 @@ function GradeRing({ grade, size = 64 }: { grade: number | null; size?: number }
         </span>
       </div>
     </div>
+  );
+}
+
+function getHealthScoreColor(score: number): string {
+  if (score >= 80) return "text-emerald-500";
+  if (score >= 60) return "text-amber-500";
+  if (score >= 40) return "text-orange-500";
+  return "text-red-500";
+}
+
+function getHealthScoreStroke(score: number): string {
+  if (score >= 80) return "#10b981";
+  if (score >= 60) return "#f59e0b";
+  if (score >= 40) return "#f97316";
+  return "#ef4444";
+}
+
+function HealthScoreBadge({ score }: { score: number }) {
+  const label = score >= 80 ? "Healthy" : score >= 60 ? "Fair" : score >= 40 ? "Degraded" : "Critical";
+  const bg = score >= 80 ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400" :
+    score >= 60 ? "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400" :
+    score >= 40 ? "bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400" :
+    "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400";
+  return (
+    <Badge variant="outline" className={`text-[10px] ${bg}`} data-testid="badge-health-score">
+      <ShieldAlert className="w-3 h-3 mr-0.5" />
+      {score} — {label}
+    </Badge>
   );
 }
 
@@ -366,6 +396,14 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
                   <CheckCircle2 className="w-3 h-3" />
                   All parameters within normal range
                 </div>
+              </div>
+            )}
+
+            {entry.shellyDevices && entry.shellyDevices.some(d => d.healthScore != null) && (
+              <div className="mt-1 flex flex-wrap gap-1.5" data-testid={`health-scores-${customer.id}`}>
+                {entry.shellyDevices.filter(d => d.healthScore != null).map(d => (
+                  <HealthScoreBadge key={d.deviceId} score={d.healthScore!} />
+                ))}
               </div>
             )}
 

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema, predictiveAlerts, predictiveBaselines, predictiveSnapshots } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -13,7 +13,7 @@ import {
   calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume,
   isPrivateIp, isPrivateSubnet, SUPPORTED_REFRIGERANTS,
 } from "@shared/hvac-calculations";
-import { eq } from "drizzle-orm";
+import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus } from "./shelly";
 
@@ -954,6 +954,7 @@ Example response:
             online: ls?.online === true,
             apower: ls?.apower ?? null,
             voltage: ls?.voltage ?? null,
+            healthScore: dev.healthScore ?? 100,
           };
         });
 
@@ -2978,6 +2979,139 @@ Example response:
     try {
       const result = await getServerDeviceStatus(req.params.id);
       res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/alerts/summary", async (_req, res) => {
+    try {
+      const alerts = await db.select({
+        severity: predictiveAlerts.severity,
+      }).from(predictiveAlerts).where(eq(predictiveAlerts.resolved, "false"));
+      const counts = { critical: 0, high: 0, medium: 0, low: 0, total: 0 };
+      for (const a of alerts) {
+        counts[a.severity as keyof typeof counts] = (counts[a.severity as keyof typeof counts] || 0) + 1;
+        counts.total++;
+      }
+      res.json(counts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/alerts/device/:deviceId", async (req, res) => {
+    try {
+      const alerts = await db.select().from(predictiveAlerts)
+        .where(eq(predictiveAlerts.deviceId, req.params.deviceId))
+        .orderBy(desc(predictiveAlerts.createdAt));
+      res.json(alerts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/alerts/customer/:customerId", async (req, res) => {
+    try {
+      const alerts = await db.select().from(predictiveAlerts)
+        .where(eq(predictiveAlerts.customerId, req.params.customerId))
+        .orderBy(desc(predictiveAlerts.createdAt));
+      res.json(alerts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/alerts", async (_req, res) => {
+    try {
+      const alerts = await db.select().from(predictiveAlerts)
+        .orderBy(desc(predictiveAlerts.createdAt))
+        .limit(500);
+      res.json(alerts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/predictive/alerts/:alertId/resolve", async (req, res) => {
+    try {
+      const [updated] = await db.update(predictiveAlerts)
+        .set({ resolved: "true", resolvedAt: new Date() })
+        .where(eq(predictiveAlerts.id, req.params.alertId))
+        .returning();
+      if (!updated) return res.status(404).json({ message: "Alert not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/baselines/:deviceId", async (req, res) => {
+    try {
+      const baselines = await db.select().from(predictiveBaselines)
+        .where(eq(predictiveBaselines.deviceId, req.params.deviceId));
+      res.json(baselines);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/snapshots/:deviceId", async (req, res) => {
+    try {
+      const hours = parseInt(req.query.hours as string) || 24;
+      const since = new Date();
+      since.setHours(since.getHours() - hours);
+      const snapshots = await db.select().from(predictiveSnapshots)
+        .where(and(
+          eq(predictiveSnapshots.deviceId, req.params.deviceId),
+          gte(predictiveSnapshots.createdAt, since)
+        ))
+        .orderBy(desc(predictiveSnapshots.createdAt));
+      res.json(snapshots);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/predictive/health/:deviceId", async (req, res) => {
+    try {
+      const [device] = await db.select({
+        healthScore: shellyDevices.healthScore,
+        name: shellyDevices.name,
+      }).from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      const activeAlerts = await db.select().from(predictiveAlerts)
+        .where(and(
+          eq(predictiveAlerts.deviceId, req.params.deviceId),
+          eq(predictiveAlerts.resolved, "false")
+        ))
+        .orderBy(desc(predictiveAlerts.createdAt));
+
+      res.json({
+        healthScore: device.healthScore ?? 100,
+        deviceName: device.name,
+        activeAlerts,
+        alertCounts: {
+          critical: activeAlerts.filter(a => a.severity === "critical").length,
+          high: activeAlerts.filter(a => a.severity === "high").length,
+          medium: activeAlerts.filter(a => a.severity === "medium").length,
+          low: activeAlerts.filter(a => a.severity === "low").length,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/shelly/devices/:id/equipment-config", async (req, res) => {
+    try {
+      const [updated] = await db.update(shellyDevices)
+        .set({ equipmentConfig: req.body })
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      if (!updated) return res.status(404).json({ message: "Device not found" });
+      res.json(updated);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

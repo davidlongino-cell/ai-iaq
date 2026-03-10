@@ -1,6 +1,7 @@
 import { db } from "./db";
-import { shellyDevices, shellyReadings, shellyCommands } from "@shared/schema";
+import { shellyDevices, shellyReadings, shellyCommands, predictiveSnapshots, predictiveAlerts } from "@shared/schema";
 import { eq, and, lt, desc, gte } from "drizzle-orm";
+import { runPredictiveAnalysis } from "./predictive-engine";
 
 const lastReadingInsert = new Map<string, number>();
 const READING_THROTTLE_MS = 5 * 60 * 1000;
@@ -651,8 +652,11 @@ export async function processStatusPush(
   const nowMs = Date.now();
   if (nowMs - lastInsert >= READING_THROTTLE_MS) {
     lastReadingInsert.set(deviceDbId, nowMs);
-    const [device] = await db.select({ customerId: shellyDevices.customerId })
-      .from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+    const [device] = await db.select({
+      customerId: shellyDevices.customerId,
+      sensorRoles: shellyDevices.sensorRoles,
+      equipmentConfig: shellyDevices.equipmentConfig,
+    }).from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
     await db.insert(shellyReadings).values({
       deviceId: deviceDbId,
       customerId: device?.customerId ?? null,
@@ -664,6 +668,14 @@ export async function processStatusPush(
       sensorData: sensors.length > 0 ? sensors : null,
       online: "true",
     });
+
+    runPredictiveAnalysis(
+      deviceDbId,
+      { ...pushData, sensors },
+      device?.sensorRoles ?? null,
+      device?.equipmentConfig ?? null,
+      device?.customerId ?? null
+    ).catch((err) => console.error(`[predictive] analysis error for ${deviceDbId}:`, err.message));
   }
 
   return result;
@@ -678,7 +690,7 @@ export async function getServerDeviceStatus(deviceDbId: string): Promise<ShellyP
   return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
 }
 
-export async function cleanupOldReadings(): Promise<{ readingsDeleted: number; commandsDeleted: number }> {
+export async function cleanupOldReadings(): Promise<{ readingsDeleted: number; commandsDeleted: number; snapshotsDeleted: number; alertsDeleted: number }> {
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   const readingsResult = await db.delete(shellyReadings).where(lt(shellyReadings.createdAt, thirtyDaysAgo));
@@ -698,9 +710,22 @@ export async function cleanupOldReadings(): Promise<{ readingsDeleted: number; c
     )
   );
 
+  const snapshotsResult = await db.delete(predictiveSnapshots).where(lt(predictiveSnapshots.createdAt, thirtyDaysAgo));
+
+  const ninetyDaysAgo = new Date();
+  ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+  const alertsResult = await db.delete(predictiveAlerts).where(
+    and(
+      eq(predictiveAlerts.resolved, "true"),
+      lt(predictiveAlerts.createdAt, ninetyDaysAgo)
+    )
+  );
+
   return {
     readingsDeleted: readingsResult.rowCount ?? 0,
     commandsDeleted: (cmdsResult.rowCount ?? 0) + (staleCmds.rowCount ?? 0),
+    snapshotsDeleted: snapshotsResult.rowCount ?? 0,
+    alertsDeleted: alertsResult.rowCount ?? 0,
   };
 }
 

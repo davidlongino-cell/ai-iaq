@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
 import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,12 @@ import {
   BarChart3,
   Activity,
   Clock,
+  ShieldAlert,
+  ShieldCheck,
+  AlertTriangle,
+  Wind,
+  Flame,
+  Gauge,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -29,7 +35,58 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import type { ShellyDevice } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { ShellyDevice, PredictiveAlert, PredictiveBaseline, PredictiveSnapshot } from "@shared/schema";
+
+interface HealthData {
+  healthScore: number;
+  deviceName: string;
+  activeAlerts: PredictiveAlert[];
+  alertCounts: { critical: number; high: number; medium: number; low: number };
+}
+
+function HealthScoreRing({ score, size = 80 }: { score: number; size?: number }) {
+  const radius = (size - 8) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const progress = (score / 100) * circumference;
+  const strokeColor = score >= 80 ? "#10b981" : score >= 60 ? "#f59e0b" : score >= 40 ? "#f97316" : "#ef4444";
+  const label = score >= 80 ? "Healthy" : score >= 60 ? "Fair" : score >= 40 ? "Degraded" : "Critical";
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="transform -rotate-90">
+          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="currentColor" className="text-muted/30" strokeWidth={5} />
+          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={strokeColor} strokeWidth={5} strokeDasharray={`${progress} ${circumference - progress}`} strokeLinecap="round" />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-bold" style={{ color: strokeColor }}>{score}</span>
+        </div>
+      </div>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+function getSeverityColor(severity: string) {
+  switch (severity) {
+    case "critical": return "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400";
+    case "high": return "bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400";
+    case "medium": return "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400";
+    case "low": return "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400";
+    default: return "bg-muted text-muted-foreground";
+  }
+}
+
+function getSeverityBadgeVariant(severity: string) {
+  switch (severity) {
+    case "critical": return "bg-red-500/15 border-red-500/40 text-red-700 dark:text-red-300";
+    case "high": return "bg-orange-500/15 border-orange-500/40 text-orange-700 dark:text-orange-300";
+    case "medium": return "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300";
+    case "low": return "bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300";
+    default: return "bg-muted text-muted-foreground";
+  }
+}
 
 type TimeRange = "1h" | "6h" | "24h" | "7d" | "30d";
 
@@ -63,6 +120,47 @@ export default function DeviceMonitor() {
     },
     refetchInterval: 30000,
     enabled: !!device,
+  });
+
+  const { data: healthData } = useQuery<HealthData>({
+    queryKey: ["/api/predictive/health", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/predictive/health/${params.id}`);
+      if (!res.ok) return null;
+      return res.json();
+    },
+    refetchInterval: 30000,
+    enabled: !!device,
+  });
+
+  const { data: baselines } = useQuery<PredictiveBaseline[]>({
+    queryKey: ["/api/predictive/baselines", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/predictive/baselines/${params.id}`);
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!device,
+  });
+
+  const { data: snapshots } = useQuery<PredictiveSnapshot[]>({
+    queryKey: ["/api/predictive/snapshots", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/predictive/snapshots/${params.id}?hours=24`);
+      if (!res.ok) return [];
+      return res.json();
+    },
+    refetchInterval: 60000,
+    enabled: !!device,
+  });
+
+  const resolveMutation = useMutation({
+    mutationFn: async (alertId: string) => {
+      await apiRequest("PATCH", `/api/predictive/alerts/${alertId}/resolve`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/predictive/health", params.id] });
+    },
   });
 
   const lastStatus = device?.lastStatus as any;
@@ -255,6 +353,211 @@ export default function DeviceMonitor() {
           </Card>
         );
       })()}
+
+      {healthData && (
+        <Card data-testid="card-predictive-health">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4" /> Predictive Health
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-start gap-6">
+              <HealthScoreRing score={healthData.healthScore} />
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap gap-2 mb-3" data-testid="alert-counts">
+                  {healthData.alertCounts.critical > 0 && (
+                    <Badge variant="outline" className="text-xs bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400">
+                      {healthData.alertCounts.critical} Critical
+                    </Badge>
+                  )}
+                  {healthData.alertCounts.high > 0 && (
+                    <Badge variant="outline" className="text-xs bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400">
+                      {healthData.alertCounts.high} High
+                    </Badge>
+                  )}
+                  {healthData.alertCounts.medium > 0 && (
+                    <Badge variant="outline" className="text-xs bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400">
+                      {healthData.alertCounts.medium} Medium
+                    </Badge>
+                  )}
+                  {healthData.alertCounts.low > 0 && (
+                    <Badge variant="outline" className="text-xs bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400">
+                      {healthData.alertCounts.low} Low
+                    </Badge>
+                  )}
+                  {healthData.activeAlerts.length === 0 && (
+                    <div className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+                      <ShieldCheck className="w-3.5 h-3.5" /> No active alerts
+                    </div>
+                  )}
+                </div>
+
+                {healthData.activeAlerts.length > 0 && (
+                  <div className="space-y-2" data-testid="active-alerts-list">
+                    {healthData.activeAlerts.slice(0, 5).map(alert => (
+                      <div key={alert.id} className={`border rounded-md p-2.5 ${getSeverityColor(alert.severity)}`} data-testid={`alert-card-${alert.id}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge variant="outline" className={`text-[10px] ${getSeverityBadgeVariant(alert.severity)}`}>
+                                {alert.severity}
+                              </Badge>
+                              <span className="text-[10px] text-muted-foreground">{alert.category}</span>
+                            </div>
+                            <p className="text-xs font-medium mt-1">{alert.title}</p>
+                            <p className="text-[11px] opacity-80 mt-0.5">{alert.message}</p>
+                            {alert.recommendedAction && (
+                              <p className="text-[10px] mt-1 italic opacity-70">{alert.recommendedAction}</p>
+                            )}
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-[10px] shrink-0"
+                            onClick={() => resolveMutation.mutate(alert.id)}
+                            disabled={resolveMutation.isPending}
+                            data-testid={`button-resolve-alert-${alert.id}`}
+                          >
+                            Resolve
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {snapshots && snapshots.length > 0 && (
+        <Card data-testid="card-derived-values">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Gauge className="w-4 h-4" /> Derived Values
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {snapshots[0].systemMode && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Operating State</div>
+                  <div className="text-sm font-bold capitalize">{snapshots[0].systemMode.replace(/_/g, " ")}</div>
+                </div>
+              )}
+              {snapshots[0].deltaTAirF != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Delta-T</div>
+                  <div className="text-sm font-bold">{snapshots[0].deltaTAirF.toFixed(1)}°F</div>
+                </div>
+              )}
+              {snapshots[0].cfmEstHeatMode != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground flex items-center justify-center gap-0.5">
+                    <Wind className="w-3 h-3" /> Est. CFM
+                  </div>
+                  <div className="text-sm font-bold">{snapshots[0].cfmEstHeatMode.toFixed(0)}</div>
+                </div>
+              )}
+              {snapshots[0].heatStripKwEst != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground flex items-center justify-center gap-0.5">
+                    <Flame className="w-3 h-3" /> Heat Strip
+                  </div>
+                  <div className="text-sm font-bold">{snapshots[0].heatStripKwEst.toFixed(1)} kW</div>
+                </div>
+              )}
+              {snapshots[0].heatStripBtuEst != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Heat Strip BTU</div>
+                  <div className="text-sm font-bold">{(snapshots[0].heatStripBtuEst / 1000).toFixed(1)}k</div>
+                </div>
+              )}
+              {snapshots[0].heatStripStageEst && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Heat Stage</div>
+                  <div className="text-sm font-bold">{snapshots[0].heatStripStageEst}</div>
+                </div>
+              )}
+              {snapshots[0].suctionReturnDeltaF != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Suct-Return Delta</div>
+                  <div className="text-sm font-bold">{snapshots[0].suctionReturnDeltaF.toFixed(1)}°F</div>
+                </div>
+              )}
+              {snapshots[0].liquidSupplyDeltaF != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Liq-Supply Delta</div>
+                  <div className="text-sm font-bold">{snapshots[0].liquidSupplyDeltaF.toFixed(1)}°F</div>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {baselines && baselines.length > 0 && (
+        <Card data-testid="card-baselines">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <TrendingUp className="w-4 h-4" /> Learned Baselines
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {baselines.map(b => (
+                <div key={b.id} className="border rounded-lg p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Badge variant="outline" className="text-[10px] capitalize">{b.mode.replace(/_/g, " ")}</Badge>
+                    <span className="text-[10px] text-muted-foreground">{b.sampleCount} samples</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    {b.deltaTAirFAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">Delta-T Avg:</span>{" "}
+                        <span className="font-medium">{b.deltaTAirFAvg.toFixed(1)}°F</span>
+                        {b.deltaTAirFStddev != null && <span className="text-muted-foreground/60"> (±{b.deltaTAirFStddev.toFixed(1)})</span>}
+                      </div>
+                    )}
+                    {b.cfmEstHeatModeAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">CFM Avg:</span>{" "}
+                        <span className="font-medium">{b.cfmEstHeatModeAvg.toFixed(0)}</span>
+                      </div>
+                    )}
+                    {b.heatStripCurrentAAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">Heat Amps Avg:</span>{" "}
+                        <span className="font-medium">{b.heatStripCurrentAAvg.toFixed(1)}A</span>
+                      </div>
+                    )}
+                    {b.returnAirRhAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">Return RH Avg:</span>{" "}
+                        <span className="font-medium">{b.returnAirRhAvg.toFixed(0)}%</span>
+                      </div>
+                    )}
+                    {b.suctionLineTempFAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">Suction Avg:</span>{" "}
+                        <span className="font-medium">{b.suctionLineTempFAvg.toFixed(1)}°F</span>
+                      </div>
+                    )}
+                    {b.liquidLineTempFAvg != null && (
+                      <div>
+                        <span className="text-muted-foreground">Liquid Avg:</span>{" "}
+                        <span className="font-medium">{b.liquidLineTempFAvg.toFixed(1)}°F</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {stats.dataPoints > 0 && (
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">

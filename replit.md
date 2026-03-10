@@ -36,5 +36,18 @@ The application follows a client-server architecture.
 - **STUN Server**: `stun.l.google.com:19302` for WebRTC live camera functionality.
 - **recharts**: React charting library for Shelly monitoring trend charts (power, voltage, current, temperature).
 
+## Predictive Maintenance Engine
+- **Engine**: `server/predictive-engine.ts` — 8-step analysis pipeline triggered on each Shelly push (fire-and-forget, throttled to 5-min intervals). Steps: collect raw values → apply calibration → determine operating state → calculate derived values → evaluate sensor health → evaluate hard thresholds → evaluate baseline drift → calculate health score.
+- **Operating States**: off, fan_only, cooling, heatpump_heating, aux_heat, aux_heat_expected, defrost_or_mixed_heat, fault_unknown. Infers cooling from delta-T when no explicit cool_call/compressor_call signals are available.
+- **Fault Categories**: sensor, airflow, electric_heat, cooling, humidity, refrigeration. Health score: starts 100, deducts critical=-30, high=-20, medium=-10, low=-5, floor 0.
+- **DB Tables**: `predictive_baselines` (learned normals per mode), `predictive_alerts` (generated alerts with deduplication), `predictive_snapshots` (derived values per cycle).
+- **Equipment Config**: Per-device JSONB on `shelly_devices` — voltage_nominal, heat_strip_stages, CT calibration (volts_to_amps_multiplier + offset_amps), temperature offsets, humidity offset, custom thresholds.
+- **Baseline Learning**: Rolling average updates during clean cooling/aux_heat operation. Safety guard: no baseline updates when recent high-severity alerts exist.
+- **API Routes**: `/api/predictive/alerts/*`, `/api/predictive/baselines/:deviceId`, `/api/predictive/snapshots/:deviceId`, `/api/predictive/health/:deviceId`, `PATCH /api/shelly/devices/:id/equipment-config`.
+- **Cleanup**: Old snapshots (>30 days) and resolved alerts (>90 days) cleaned up alongside readings every 6h.
+
 ## Key Pages
-- `/monitoring/:deviceId` — Device Monitor Detail page with 1h/6h/24h/7d/30d trend charts for power, voltage, current, device temp, and external sensors. Mini 24h sparkline charts also appear on the customer profile Comfort Monitor cards.
+- `/alerts` — Predictive Maintenance Alerts Dashboard with severity/category filters, sort by severity or time, resolve buttons.
+- `/monitoring` — Customer monitoring cards with health score badges from connected Shelly devices.
+- `/monitoring/:deviceId` — Device Monitor Detail page with predictive health section (health score ring, active alerts, derived values, learned baselines), plus 1h/6h/24h/7d/30d trend charts for power, voltage, current, device temp, and external sensors. Mini 24h sparkline charts also appear on the customer profile Comfort Monitor cards.
+- Customer Detail pages show a Predictive Alerts section with active alerts for all customer devices.

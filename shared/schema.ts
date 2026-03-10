@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, real, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, real, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -318,6 +318,23 @@ export const shellyDevices = pgTable("shelly_devices", {
     }>;
     lastPollAt?: string;
   }>(),
+  equipmentConfig: jsonb("equipment_config").$type<{
+    equipment_type?: string;
+    voltage_nominal?: number;
+    heat_strip_kw_nominal?: number;
+    heat_strip_stages?: Array<{ stage_name: string; kw: number; expected_amps: number }>;
+    calibration?: {
+      heat_strip_current?: { method: string; volts_to_amps_multiplier: number; offset_amps: number };
+      temperature_offsets_f?: Record<string, number>;
+      humidity_offset_pct?: number;
+    };
+    thresholds?: Record<string, number>;
+    baseline?: {
+      cooling?: Record<string, number>;
+      aux_heat?: Record<string, number>;
+    };
+  }>(),
+  healthScore: integer("health_score").default(100),
   isActive: text("is_active").notNull().default("true"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -325,6 +342,8 @@ export const shellyDevices = pgTable("shelly_devices", {
 export const insertShellyDeviceSchema = createInsertSchema(shellyDevices).omit({
   id: true,
   lastStatus: true,
+  equipmentConfig: true,
+  healthScore: true,
   createdAt: true,
 });
 
@@ -387,3 +406,81 @@ export const shellyReadings = pgTable("shelly_readings", {
 });
 
 export type ShellyReading = typeof shellyReadings.$inferSelect;
+
+export const predictiveBaselines = pgTable("predictive_baselines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deviceId: varchar("device_id").notNull().references(() => shellyDevices.id, { onDelete: "cascade" }),
+  mode: text("mode").notNull(),
+  deltaTAirFAvg: real("delta_t_air_f_avg"),
+  deltaTAirFStddev: real("delta_t_air_f_stddev"),
+  suctionLineTempFAvg: real("suction_line_temp_f_avg"),
+  liquidLineTempFAvg: real("liquid_line_temp_f_avg"),
+  runtimeToSatisfyAvgMin: real("runtime_to_satisfy_avg_min"),
+  returnAirRhAvg: real("return_air_rh_avg"),
+  heatStripCurrentAAvg: real("heat_strip_current_a_avg"),
+  cfmEstHeatModeAvg: real("cfm_est_heat_mode_avg"),
+  sampleCount: integer("sample_count").default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPredictiveBaselineSchema = createInsertSchema(predictiveBaselines).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertPredictiveBaseline = z.infer<typeof insertPredictiveBaselineSchema>;
+export type PredictiveBaseline = typeof predictiveBaselines.$inferSelect;
+
+export const predictiveAlerts = pgTable("predictive_alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deviceId: varchar("device_id").notNull().references(() => shellyDevices.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").references(() => customers.id),
+  severity: text("severity").notNull(),
+  category: text("category").notNull(),
+  alertName: text("alert_name").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  rawValues: jsonb("raw_values"),
+  derivedValues: jsonb("derived_values"),
+  baselineComparison: jsonb("baseline_comparison"),
+  recommendedAction: text("recommended_action"),
+  resolved: text("resolved").notNull().default("false"),
+  resolvedAt: timestamp("resolved_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPredictiveAlertSchema = createInsertSchema(predictiveAlerts).omit({
+  id: true,
+  resolvedAt: true,
+  createdAt: true,
+});
+
+export type InsertPredictiveAlert = z.infer<typeof insertPredictiveAlertSchema>;
+export type PredictiveAlert = typeof predictiveAlerts.$inferSelect;
+
+export const predictiveSnapshots = pgTable("predictive_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deviceId: varchar("device_id").notNull().references(() => shellyDevices.id, { onDelete: "cascade" }),
+  systemMode: text("system_mode"),
+  deltaTAirF: real("delta_t_air_f"),
+  deltaTRateOfChange: real("delta_t_rate_of_change"),
+  returnAirDewpointF: real("return_air_dewpoint_f"),
+  returnAirEnthalpyEst: real("return_air_enthalpy_est"),
+  heatStripKwEst: real("heat_strip_kw_est"),
+  heatStripBtuEst: real("heat_strip_btu_est"),
+  heatStripStageEst: text("heat_strip_stage_est"),
+  cfmEstHeatMode: real("cfm_est_heat_mode"),
+  suctionReturnDeltaF: real("suction_return_delta_f"),
+  liquidSupplyDeltaF: real("liquid_supply_delta_f"),
+  healthScore: integer("health_score"),
+  activeAlertCount: integer("active_alert_count"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPredictiveSnapshotSchema = createInsertSchema(predictiveSnapshots).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPredictiveSnapshot = z.infer<typeof insertPredictiveSnapshotSchema>;
+export type PredictiveSnapshot = typeof predictiveSnapshots.$inferSelect;
