@@ -116,6 +116,76 @@ export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollR
   return result;
 }
 
+export interface ShellyScanResult {
+  ip: string;
+  deviceType: string;
+  name: string;
+  mac: string;
+  apower?: number;
+  sensorCount: number;
+}
+
+export async function scanNetworkForShelly(subnet?: string): Promise<ShellyScanResult[]> {
+  const subnets = subnet
+    ? [subnet]
+    : ["192.168.1", "192.168.0", "192.168.4", "10.0.0", "10.0.1", "172.16.0"];
+
+  const found: ShellyScanResult[] = [];
+  const scanned = new Set<string>();
+
+  for (const sub of subnets) {
+    const promises: Promise<void>[] = [];
+    for (let i = 1; i <= 254; i++) {
+      const ip = `${sub}.${i}`;
+      if (scanned.has(ip)) continue;
+      scanned.add(ip);
+
+      promises.push(
+        (async () => {
+          try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 1500);
+            const res = await fetch(`http://${ip}/shelly`, {
+              signal: controller.signal,
+            });
+            clearTimeout(timeout);
+            if (res.ok) {
+              const info = await res.json() as Record<string, any>;
+              if (info.type || info.app || info.model) {
+                let sensorCount = 0;
+                try {
+                  const statusCtrl = new AbortController();
+                  const statusTimeout = setTimeout(() => statusCtrl.abort(), 2000);
+                  const statusRes = await fetch(`http://${ip}/rpc/Shelly.GetStatus`, { signal: statusCtrl.signal });
+                  clearTimeout(statusTimeout);
+                  if (statusRes.ok) {
+                    const statusData = await statusRes.json() as Record<string, any>;
+                    for (const key of Object.keys(statusData)) {
+                      if (key.startsWith("temperature:") || key.startsWith("humidity:")) sensorCount++;
+                    }
+                  }
+                } catch {}
+                found.push({
+                  ip,
+                  deviceType: info.app || info.type || info.model || "Shelly",
+                  name: info.name || info.id || `Shelly @ ${ip}`,
+                  mac: info.mac || "",
+                  apower: undefined,
+                  sensorCount,
+                });
+              }
+            }
+          } catch {}
+        })()
+      );
+    }
+    await Promise.allSettled(promises);
+    if (found.length > 0 && !subnet) break;
+  }
+
+  return found;
+}
+
 export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResult>> {
   const devices = await db.select().from(shellyDevices).where(eq(shellyDevices.isActive, "true"));
   const results = new Map<string, ShellyPollResult>();

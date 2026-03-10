@@ -183,6 +183,33 @@ export default function CustomerDetail() {
   const [testResult, setTestResult] = useState<any>(null);
   const [testing, setTesting] = useState(false);
   const [pollingDeviceId, setPollingDeviceId] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanResults, setScanResults] = useState<Array<{ ip: string; deviceType: string; name: string; mac: string; sensorCount: number }>>([]);
+  const [scanSubnet, setScanSubnet] = useState("");
+
+  const scanNetworkMutation = useMutation({
+    mutationFn: async () => {
+      setScanning(true);
+      setScanResults([]);
+      const res = await apiRequest("POST", "/api/shelly/scan", {
+        subnet: scanSubnet || undefined,
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setScanResults(data);
+      setScanning(false);
+      if (data.length === 0) {
+        toast({ title: "No Devices Found", description: "No Shelly devices found on common subnets. Try entering the subnet manually (e.g. 192.168.1).", variant: "destructive" });
+      } else {
+        toast({ title: `Found ${data.length} Device${data.length > 1 ? "s" : ""}` });
+      }
+    },
+    onError: () => {
+      setScanning(false);
+      toast({ title: "Scan Failed", variant: "destructive" });
+    },
+  });
 
   const testGatewayMutation = useMutation({
     mutationFn: async () => {
@@ -516,6 +543,65 @@ export default function CustomerDetail() {
                   <DialogTitle>Add Comfort Monitor</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-3">
+                  <div className="border rounded-lg p-3 space-y-2">
+                    <label className="text-xs font-medium">Scan Network for Shelly Devices</label>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Subnet (auto-detect or e.g. 192.168.1)"
+                        value={scanSubnet}
+                        onChange={(e) => setScanSubnet(e.target.value)}
+                        data-testid="input-scan-subnet"
+                        className="text-xs"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => scanNetworkMutation.mutate()}
+                        disabled={scanning}
+                        data-testid="button-scan-network"
+                      >
+                        {scanning ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Wifi className="w-3 h-3 mr-1" />}
+                        {scanning ? "Scanning..." : "Scan"}
+                      </Button>
+                    </div>
+                    {scanning && (
+                      <p className="text-[10px] text-muted-foreground">Scanning common subnets... this may take 10-30 seconds.</p>
+                    )}
+                    {scanResults.length > 0 && (
+                      <div className="space-y-1 mt-1">
+                        {scanResults.map((device) => (
+                          <button
+                            key={device.ip}
+                            className="w-full text-left border rounded-md p-2 hover:bg-accent transition-colors cursor-pointer"
+                            onClick={() => {
+                              setGatewayIp(device.ip);
+                              setGatewayName(device.name !== `Shelly @ ${device.ip}` ? device.name : "");
+                              setTestResult(null);
+                              toast({ title: `Selected ${device.ip}`, description: "Click Test to verify connection." });
+                            }}
+                            data-testid={`scan-result-${device.ip}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <Wifi className="w-3 h-3 text-emerald-500" />
+                                <span className="text-xs font-medium">{device.ip}</span>
+                                <Badge variant="outline" className="text-[10px]">{device.deviceType}</Badge>
+                              </div>
+                              {device.sensorCount > 0 && (
+                                <Badge variant="secondary" className="text-[10px]">{device.sensorCount} sensors</Badge>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-muted-foreground mt-0.5">{device.name}{device.mac ? ` · ${device.mac}` : ""}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="relative flex items-center">
+                    <div className="flex-1 border-t" />
+                    <span className="px-2 text-[10px] text-muted-foreground">or enter IP manually</span>
+                    <div className="flex-1 border-t" />
+                  </div>
                   <div>
                     <label className="text-xs font-medium">Device IP Address</label>
                     <div className="flex gap-2 mt-1">
@@ -533,7 +619,7 @@ export default function CustomerDetail() {
                         data-testid="button-test-gateway"
                       >
                         {testing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 mr-1" />}
-                        {testing ? "Scanning..." : "Scan"}
+                        {testing ? "Testing..." : "Test"}
                       </Button>
                     </div>
                   </div>

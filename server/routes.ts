@@ -15,7 +15,7 @@ import {
 } from "@shared/hvac-calculations";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices } from "./shelly";
+import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly } from "./shelly";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2633,6 +2633,16 @@ Example response:
   });
 
   // ===== Shelly Device Management =====
+
+  app.post("/api/shelly/scan", async (req, res) => {
+    try {
+      const { subnet } = req.body;
+      const results = await scanNetworkForShelly(subnet || undefined);
+      res.json(results);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
 
   app.get("/api/shelly/devices", async (_req, res) => {
     try {
