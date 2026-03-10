@@ -943,6 +943,20 @@ Example response:
           }
         }
 
+        const custDevices = await db.select().from(shellyDevices).where(eq(shellyDevices.customerId, customer.id));
+        const shellyLive = custDevices.map(dev => {
+          const ls = dev.lastStatus as any;
+          return {
+            deviceId: dev.id,
+            name: dev.name,
+            sensorRoles: dev.sensorRoles || {},
+            sensors: ls?.sensors || [],
+            online: ls?.online === true,
+            apower: ls?.apower ?? null,
+            voltage: ls?.voltage ?? null,
+          };
+        });
+
         return {
           customer,
           equipment: custEquipment,
@@ -959,6 +973,7 @@ Example response:
           lastReadingAge,
           latestDiagnostics: latestReport ? (latestReport.diagnosticData as any[]) || [] : [],
           latestRecommendations: latestReport ? (latestReport.recommendations as string[]) || [] : [],
+          shellyDevices: shellyLive,
         };
       }));
 

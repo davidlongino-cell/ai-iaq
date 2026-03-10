@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Wifi,
   WifiOff,
+  Thermometer,
 } from "lucide-react";
 
 interface GradeBreakdown {
@@ -62,6 +63,15 @@ interface MonitoringEntry {
     targetMax?: number;
   }>;
   latestRecommendations: string[];
+  shellyDevices?: Array<{
+    deviceId: string;
+    name: string;
+    sensorRoles: Record<string, string>;
+    sensors: Array<{ id: number; type: string; label: string; tF?: number; tC?: number; rh?: number }>;
+    online: boolean;
+    apower: number | null;
+    voltage: number | null;
+  }>;
 }
 
 function getGradeColor(grade: number): string {
@@ -214,6 +224,70 @@ function getProblems(entry: MonitoringEntry): Problem[] {
   return problems;
 }
 
+function ShellyLiveSensors({ devices }: { devices: MonitoringEntry["shellyDevices"] }) {
+  if (!devices || devices.length === 0) return null;
+  const roleLabels: Record<string, string> = {
+    supply: "Supply", return: "Return", suction: "Suction", liquid: "Liquid", humidity: "Humidity",
+  };
+  const roleColors: Record<string, string> = {
+    supply: "text-orange-600", return: "text-blue-600", suction: "text-purple-600", liquid: "text-cyan-600", humidity: "text-teal-600",
+  };
+
+  const allSensors: { role: string; label: string; value: string; colorClass: string }[] = [];
+  for (const dev of devices) {
+    if (!dev.online || dev.sensors.length === 0) continue;
+    const roles = dev.sensorRoles || {};
+    for (const s of dev.sensors) {
+      const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+      const role = roles[sensorKey];
+      const label = role ? roleLabels[role] || s.label : s.label;
+      const value = s.type === "temperature"
+        ? `${s.tF?.toFixed(1) ?? (s.tC != null ? ((s.tC * 9/5) + 32).toFixed(1) : "—")}°F`
+        : `${s.rh ?? "—"}%`;
+      const colorClass = role ? roleColors[role] || "text-foreground" : "text-muted-foreground";
+      allSensors.push({ role: role || "", label, value, colorClass });
+    }
+  }
+  if (allSensors.length === 0) return null;
+
+  const assigned = allSensors.filter(s => s.role);
+  const unassigned = allSensors.filter(s => !s.role);
+  const display = [...assigned, ...unassigned];
+
+  const supplyTemp = assigned.find(s => s.role === "supply");
+  const returnTemp = assigned.find(s => s.role === "return");
+  let deltaT: number | null = null;
+  if (supplyTemp && returnTemp) {
+    const sv = parseFloat(supplyTemp.value);
+    const rv = parseFloat(returnTemp.value);
+    if (!isNaN(sv) && !isNaN(rv)) deltaT = rv - sv;
+  }
+
+  return (
+    <div className="mt-2 pt-2 border-t border-muted/50">
+      <div className="flex items-center gap-1 mb-1">
+        <Thermometer className="w-3 h-3 text-muted-foreground" />
+        <span className="text-[9px] uppercase tracking-wider text-muted-foreground font-medium">Live Temps</span>
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+        {display.map((s, i) => (
+          <span key={i} className={`text-xs font-medium ${s.colorClass}`} data-testid={`live-temp-${i}`}>
+            {s.label}: <span className="font-bold">{s.value}</span>
+          </span>
+        ))}
+      </div>
+      {deltaT != null && (
+        <div className={`text-[10px] mt-1 font-medium ${
+          deltaT >= 14 && deltaT <= 22 ? "text-emerald-600" : deltaT >= 10 && deltaT <= 25 ? "text-amber-600" : "text-red-600"
+        }`}>
+          Delta-T: {deltaT.toFixed(1)}°F
+          {deltaT < 14 ? " — Low split (airflow/charge issue)" : deltaT > 22 ? " — High split (low airflow)" : " — Normal"}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
   const { customer, operatingGrade, activeSessions, connectionStatus } = entry;
 
@@ -294,6 +368,8 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
                 </div>
               </div>
             )}
+
+            <ShellyLiveSensors devices={entry.shellyDevices} />
           </div>
         </div>
       </CardContent>
