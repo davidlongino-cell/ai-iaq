@@ -208,10 +208,10 @@ export default function CustomerDetail() {
               const allKeys = Object.keys(data);
               for (const [key, value] of Object.entries(data as Record<string, any>)) {
                 if (key.startsWith("temperature:")) {
-                  sensors.push({ key, type: "temperature", name: key, value: { tC: (value as any)?.tC, tF: (value as any)?.tF } });
+                  sensors.push({ key, type: "temperature", name: key, value: { tC: (value as any)?.tC, tF: (value as any)?.tF }, raw: value });
                 }
                 if (key.startsWith("humidity:")) {
-                  sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh } });
+                  sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh }, raw: value });
                 }
               }
               let sysConfigData: any = null;
@@ -455,34 +455,44 @@ export default function CustomerDetail() {
 
       const addresses: string[] = scanResult?.addrs || scanResult?.result?.addrs || [];
       if (addresses.length === 0) {
-        let dhtResult: any = null;
-        try {
-          await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "dht22" });
-          toast({ title: "Trying DHT22 registration...", description: "Rebooting to check..." });
+        if (existingPeripherals.length > 0) {
+          toast({ title: "Removing old peripherals...", description: "Clearing incorrectly registered sensors before retrying." });
+          for (const p of existingPeripherals) {
+            try {
+              await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: p.key || `${p.type}:${p.attrs?.cid || 100}` });
+            } catch {}
+          }
           try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
           await new Promise(r => setTimeout(r, 12000));
+        }
+
+        toast({ title: "Retrying scan after reboot...", description: "Attempting OneWire scan again." });
+        let retryScan: any = null;
+        try {
+          retryScan = await doShellyRpc(device, "SensorAddon.OneWireScan");
+        } catch {}
+        const retryAddrs: string[] = retryScan?.addrs || retryScan?.result?.addrs || [];
+
+        if (retryAddrs.length === 0) {
+          setAddonStatus(prev => ({
+            ...prev,
+            [device.id]: {
+              ...prev[device.id],
+              scanResult: `OneWire scan: 0 addresses found after retry. DS18B20 not detected on bus. Check wiring: Red→3.3V, Yellow→Data (with 4.7kΩ pullup to 3.3V), Black→GND. FW: ${fwVersion}`,
+              peripherals: existingPeripherals,
+              peripheralsRaw,
+              firmware: fwVersion,
+            },
+          }));
+          toast({ title: "No DS18B20 found on bus", description: "Wire check: Red→3.3V, Yellow/White→Data (needs 4.7kΩ pullup resistor to 3.3V), Black→GND. Some DS18B20 probes need the pullup resistor.", variant: "destructive" });
           await checkAddonStatus(device);
           await pollDeviceLocally(device);
-          dhtResult = "tried";
-        } catch (dhtErr: any) {
-          dhtResult = dhtErr.message;
+          return;
         }
 
-        setAddonStatus(prev => ({
-          ...prev,
-          [device.id]: {
-            ...prev[device.id],
-            scanResult: `OneWire scan: 0 addresses found.${dhtResult === "tried" ? " Tried DHT22 registration — check if sensor appeared." : ""}`,
-            peripherals: existingPeripherals,
-            peripheralsRaw,
-            firmware: fwVersion,
-          },
-        }));
-
-        if (dhtResult !== "tried") {
-          toast({ title: "No sensors found on OneWire bus", description: `Peripherals registered: ${existingPeripherals.length}. FW: ${fwVersion || "unknown"}. Try swapping Data & VCC wires.`, variant: "destructive" });
-        }
-        return;
+        addresses.push(...retryAddrs);
+        toast({ title: `Found ${retryAddrs.length} sensor(s) on retry!`, description: `Addresses: ${retryAddrs.join(", ")}` });
+        existingPeripherals = [];
       }
 
       toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
@@ -1706,6 +1716,7 @@ export default function CustomerDetail() {
                                         <div className="text-xs font-bold">
                                           {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
                                         </div>
+                                        {s.raw && <div className="text-[7px] text-muted-foreground mt-0.5 break-all">{JSON.stringify(s.raw)}</div>}
                                       </div>
                                     ))}
                                   </div>
