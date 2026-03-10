@@ -2834,6 +2834,24 @@ Example response:
         sensorData: sensorData || null,
         online: "true",
       });
+      const lastStatus: any = {
+        online: true,
+        apower: apower ?? 0,
+        voltage: voltage ?? 0,
+        current: current ?? 0,
+        energyTotal: energyTotal ?? null,
+        deviceTempC: deviceTempC ?? null,
+        sensors: (sensorData || []).map((s: any) => ({
+          id: s.id,
+          type: s.type,
+          label: s.label,
+          tC: s.tC ?? null,
+          tF: s.tF ?? null,
+          rh: s.rh ?? null,
+        })),
+        lastUpdated: new Date().toISOString(),
+      };
+      await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, deviceId));
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
