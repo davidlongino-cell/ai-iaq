@@ -98,6 +98,126 @@ export async function pollShellyDevice(
   }
 }
 
+async function shellyRpc(
+  deviceIp: string,
+  method: string,
+  params?: any,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<any> {
+  const url = `http://${deviceIp}/rpc`;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (authUser && authPass) {
+    const creds = Buffer.from(`${authUser}:${authPass}`).toString("base64");
+    headers["Authorization"] = `Basic ${creds}`;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id: 1, method, params: params || {} }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || JSON.stringify(json.error));
+    return json.result;
+  } catch (err) {
+    clearTimeout(timeout);
+    throw err;
+  }
+}
+
+export async function getShellyAddonStatus(
+  deviceIp: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{
+  reachable: boolean;
+  addonSupported: boolean;
+  addonEnabled: boolean;
+  sensors: Array<{ key: string; type: string; name: string; value?: any }>;
+  rawComponents?: any;
+}> {
+  try {
+    const config = await shellyRpc(deviceIp, "Sys.GetConfig", {}, authUser, authPass);
+    const addonEnabled = config?.device?.addon_type === "sensor" || config?.device?.addon_type != null;
+
+    let sensors: Array<{ key: string; type: string; name: string; value?: any }> = [];
+    let rawComponents: any = null;
+
+    try {
+      const status = await shellyRpc(deviceIp, "Shelly.GetStatus", {}, authUser, authPass);
+      for (const [key, value] of Object.entries(status as Record<string, any>)) {
+        if (key.startsWith("temperature:")) {
+          sensors.push({
+            key,
+            type: "temperature",
+            name: (value as any)?.id?.toString() || key,
+            value: { tC: (value as any)?.tC, tF: (value as any)?.tF },
+          });
+        }
+        if (key.startsWith("humidity:")) {
+          sensors.push({
+            key,
+            type: "humidity",
+            name: (value as any)?.id?.toString() || key,
+            value: { rh: (value as any)?.rh },
+          });
+        }
+      }
+
+      const components = await shellyRpc(deviceIp, "Shelly.GetComponents", {}, authUser, authPass);
+      rawComponents = components;
+    } catch {}
+
+    return {
+      reachable: true,
+      addonSupported: true,
+      addonEnabled: addonEnabled || sensors.length > 0,
+      sensors,
+      rawComponents,
+    };
+  } catch (err: any) {
+    if (err.message?.includes("abort")) {
+      return { reachable: false, addonSupported: false, addonEnabled: false, sensors: [] };
+    }
+    return { reachable: true, addonSupported: false, addonEnabled: false, sensors: [] };
+  }
+}
+
+export async function enableShellyAddon(
+  deviceIp: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ success: boolean; message: string; needsReboot: boolean }> {
+  try {
+    await shellyRpc(deviceIp, "Sys.SetConfig", {
+      config: { device: { addon_type: "sensor" } },
+    }, authUser, authPass);
+
+    return { success: true, message: "Add-On enabled. Device needs a reboot to detect sensors.", needsReboot: true };
+  } catch (err: any) {
+    return { success: false, message: err.message || "Failed to enable Add-On", needsReboot: false };
+  }
+}
+
+export async function rebootShellyDevice(
+  deviceIp: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ success: boolean; message: string }> {
+  try {
+    await shellyRpc(deviceIp, "Shelly.Reboot", {}, authUser, authPass);
+    return { success: true, message: "Device is rebooting. Sensors should appear in ~10 seconds." };
+  } catch (err: any) {
+    return { success: false, message: err.message || "Failed to reboot" };
+  }
+}
+
 export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollResult> {
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
   if (!device) throw new Error("Shelly device not found");

@@ -45,7 +45,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power } from "lucide-react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -186,6 +186,165 @@ export default function CustomerDetail() {
     enabled: !!params.id && (shellyDevicesList?.length ?? 0) > 0,
     refetchInterval: 60000,
   });
+
+  const [addonStatus, setAddonStatus] = useState<Record<string, any>>({});
+  const [addonLoading, setAddonLoading] = useState<Record<string, boolean>>({});
+
+  const checkAddonStatus = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const tryLocal = async () => {
+        try {
+          const cap = (window as any).Capacitor;
+          if (cap?.Plugins?.CapacitorHttp) {
+            const resp = await cap.Plugins.CapacitorHttp.get({
+              url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
+              connectTimeout: 5000,
+              readTimeout: 5000,
+            });
+            if (resp.status === 200) {
+              const data = resp.data;
+              const sensors: any[] = [];
+              for (const [key, value] of Object.entries(data as Record<string, any>)) {
+                if (key.startsWith("temperature:")) {
+                  sensors.push({ key, type: "temperature", name: key, value: { tC: (value as any)?.tC, tF: (value as any)?.tF } });
+                }
+                if (key.startsWith("humidity:")) {
+                  sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh } });
+                }
+              }
+              const sysConfig = await cap.Plugins.CapacitorHttp.get({
+                url: `http://${device.deviceIp}/rpc/Sys.GetConfig`,
+                connectTimeout: 5000,
+                readTimeout: 5000,
+              });
+              const addonEnabled = sysConfig.status === 200 && (sysConfig.data?.device?.addon_type === "sensor" || sysConfig.data?.device?.addon_type != null);
+              return { reachable: true, addonSupported: true, addonEnabled: addonEnabled || sensors.length > 0, sensors, source: "local" };
+            }
+          }
+        } catch {}
+        try {
+          const resp = await fetch(`http://${device.deviceIp}/rpc/Shelly.GetStatus`, { signal: AbortSignal.timeout(5000) });
+          if (resp.ok) {
+            const data = await resp.json();
+            const sensors: any[] = [];
+            for (const [key, value] of Object.entries(data as Record<string, any>)) {
+              if (key.startsWith("temperature:")) {
+                sensors.push({ key, type: "temperature", name: key, value: { tC: (value as any)?.tC, tF: (value as any)?.tF } });
+              }
+              if (key.startsWith("humidity:")) {
+                sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh } });
+              }
+            }
+            return { reachable: true, addonSupported: true, addonEnabled: sensors.length > 0, sensors, source: "local" };
+          }
+        } catch {}
+        return null;
+      };
+      const localResult = await tryLocal();
+      if (localResult) {
+        setAddonStatus(prev => ({ ...prev, [device.id]: localResult }));
+        return;
+      }
+      const res = await fetch(`/api/shelly/devices/${device.id}/addon`);
+      const result = await res.json();
+      setAddonStatus(prev => ({ ...prev, [device.id]: { ...result, source: "server" } }));
+    } catch (err: any) {
+      setAddonStatus(prev => ({ ...prev, [device.id]: { reachable: false, addonSupported: false, addonEnabled: false, sensors: [], error: err.message } }));
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, []);
+
+  const enableAddonLocally = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const doRpc = async (method: string, body?: any) => {
+        const cap = (window as any).Capacitor;
+        if (cap?.Plugins?.CapacitorHttp) {
+          const resp = await cap.Plugins.CapacitorHttp.post({
+            url: `http://${device.deviceIp}/rpc`,
+            headers: { "Content-Type": "application/json" },
+            data: { id: 1, method, params: body || {} },
+            connectTimeout: 8000,
+            readTimeout: 8000,
+          });
+          if (resp.status === 200) return resp.data?.result;
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const resp = await fetch(`http://${device.deviceIp}/rpc`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: 1, method, params: body || {} }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        return json.result;
+      };
+      await doRpc("Sys.SetConfig", { config: { device: { addon_type: "sensor" } } });
+      toast({ title: "Add-On enabled", description: "Rebooting device to detect sensors..." });
+      await doRpc("Shelly.Reboot");
+      await new Promise(r => setTimeout(r, 12000));
+      await checkAddonStatus(device);
+      await pollDeviceLocally(device);
+      toast({ title: "Device rebooted", description: "Check if sensors are now detected." });
+    } catch (err: any) {
+      try {
+        await fetch(`/api/shelly/devices/${device.id}/addon/enable`, { method: "POST" });
+        toast({ title: "Add-On enabled via server", description: "Rebooting..." });
+        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+        await new Promise(r => setTimeout(r, 12000));
+        await checkAddonStatus(device);
+      } catch (e2: any) {
+        toast({ title: "Failed to enable Add-On", description: e2.message, variant: "destructive" });
+      }
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, [toast, checkAddonStatus, pollDeviceLocally]);
+
+  const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const cap = (window as any).Capacitor;
+      let rebooted = false;
+      if (cap?.Plugins?.CapacitorHttp) {
+        try {
+          await cap.Plugins.CapacitorHttp.post({
+            url: `http://${device.deviceIp}/rpc`,
+            headers: { "Content-Type": "application/json" },
+            data: { id: 1, method: "Shelly.Reboot", params: {} },
+            connectTimeout: 5000,
+            readTimeout: 5000,
+          });
+          rebooted = true;
+        } catch {}
+      }
+      if (!rebooted) {
+        try {
+          await fetch(`http://${device.deviceIp}/rpc`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: 1, method: "Shelly.Reboot", params: {} }),
+            signal: AbortSignal.timeout(5000),
+          });
+          rebooted = true;
+        } catch {}
+      }
+      if (!rebooted) {
+        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+      }
+      toast({ title: "Rebooting", description: "Device will restart in ~10 seconds..." });
+      await new Promise(r => setTimeout(r, 12000));
+      await checkAddonStatus(device);
+      await pollDeviceLocally(device);
+    } catch (err: any) {
+      toast({ title: "Reboot failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, [toast, checkAddonStatus, pollDeviceLocally]);
 
   const [addGatewayOpen, setAddGatewayOpen] = useState(false);
   const [gatewayIp, setGatewayIp] = useState("");
@@ -1393,6 +1552,87 @@ export default function CustomerDetail() {
                             </div>
                           </div>
                         )}
+                        <div className="border-t pt-2">
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium flex items-center gap-1">
+                              <Settings className="w-3 h-3" /> Sensor Add-On
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 text-[10px] px-2"
+                              onClick={() => checkAddonStatus(device)}
+                              disabled={addonLoading[device.id]}
+                              data-testid={`button-check-addon-${device.id}`}
+                            >
+                              {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Search className="w-3 h-3 mr-1" />}
+                              Detect Sensors
+                            </Button>
+                          </div>
+                          {addonStatus[device.id] && (() => {
+                            const status = addonStatus[device.id];
+                            if (!status.reachable) {
+                              return <p className="text-[11px] text-red-500">Cannot reach device — make sure you're on the same network.</p>;
+                            }
+                            return (
+                              <div className="space-y-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Badge variant="outline" className={`text-[10px] ${status.addonEnabled ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600' : 'bg-amber-500/10 border-amber-500/30 text-amber-600'}`}>
+                                    Add-On: {status.addonEnabled ? "Enabled" : "Not Enabled"}
+                                  </Badge>
+                                  <Badge variant="outline" className={`text-[10px] ${status.sensors.length > 0 ? 'bg-blue-500/10 border-blue-500/30 text-blue-600' : 'bg-muted text-muted-foreground'}`}>
+                                    {status.sensors.length} Sensor{status.sensors.length !== 1 ? "s" : ""} Found
+                                  </Badge>
+                                  {status.source && (
+                                    <Badge variant="outline" className="text-[9px] text-muted-foreground">
+                                      via {status.source}
+                                    </Badge>
+                                  )}
+                                </div>
+                                {status.sensors.length > 0 && (
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {status.sensors.map((s: any, i: number) => (
+                                      <div key={i} className="bg-blue-500/5 border border-blue-500/20 rounded p-1.5 text-center">
+                                        <div className="text-[9px] text-muted-foreground">{s.key}</div>
+                                        <div className="text-xs font-bold">
+                                          {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                                {!status.addonEnabled && (
+                                  <Button
+                                    size="sm"
+                                    className="w-full h-7 text-xs"
+                                    onClick={() => enableAddonLocally(device)}
+                                    disabled={addonLoading[device.id]}
+                                    data-testid={`button-enable-addon-${device.id}`}
+                                  >
+                                    {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Power className="w-3 h-3 mr-1" />}
+                                    Enable Add-On & Reboot
+                                  </Button>
+                                )}
+                                {status.addonEnabled && status.sensors.length === 0 && (
+                                  <div className="space-y-1.5">
+                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors detected. Try rebooting the device.</p>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="w-full h-7 text-xs"
+                                      onClick={() => rebootDeviceLocally(device)}
+                                      disabled={addonLoading[device.id]}
+                                      data-testid={`button-reboot-${device.id}`}
+                                    >
+                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
+                                      Reboot Device
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
                       </div>
                     )}
                     {isOnline && (() => {
