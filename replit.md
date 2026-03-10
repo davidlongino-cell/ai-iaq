@@ -34,3 +34,7 @@ The application follows a client-server architecture.
 - **jsPDF**: Server-side library for generating professional PDF reports.
 - **Google Maps (Static API)**: Used for displaying customer locations on detail pages (API key required, accessed server-side).
 - **STUN Server**: `stun.l.google.com:19302` for WebRTC live camera functionality.
+- **recharts**: React charting library for Shelly monitoring trend charts (power, voltage, current, temperature).
+
+## Key Pages
+- `/monitoring/:deviceId` — Device Monitor Detail page with 1h/6h/24h/7d/30d trend charts for power, voltage, current, device temp, and external sensors. Mini 24h sparkline charts also appear on the customer profile Comfort Monitor cards.

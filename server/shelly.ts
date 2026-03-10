@@ -1,6 +1,6 @@
 import { db } from "./db";
-import { shellyDevices } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { shellyDevices, shellyReadings } from "@shared/schema";
+import { eq, and, lt, desc, gte } from "drizzle-orm";
 
 export interface ShellyPollResult {
   online: boolean;
@@ -113,6 +113,20 @@ export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollR
     .set({ lastStatus: result })
     .where(eq(shellyDevices.id, deviceId));
 
+  if (result.online) {
+    await db.insert(shellyReadings).values({
+      deviceId,
+      customerId: device.customerId,
+      apower: result.apower ?? null,
+      voltage: result.voltage ?? null,
+      current: result.current ?? null,
+      energyTotal: result.energyTotal ?? null,
+      deviceTempC: result.deviceTempC ?? null,
+      sensorData: result.sensors.length > 0 ? result.sensors : null,
+      online: "true",
+    });
+  }
+
   return result;
 }
 
@@ -202,6 +216,19 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
         await db.update(shellyDevices)
           .set({ lastStatus: result })
           .where(eq(shellyDevices.id, device.id));
+        if (result.online) {
+          await db.insert(shellyReadings).values({
+            deviceId: device.id,
+            customerId: device.customerId,
+            apower: result.apower ?? null,
+            voltage: result.voltage ?? null,
+            current: result.current ?? null,
+            energyTotal: result.energyTotal ?? null,
+            deviceTempC: result.deviceTempC ?? null,
+            sensorData: result.sensors.length > 0 ? result.sensors : null,
+            online: "true",
+          });
+        }
         results.set(device.id, result);
       } catch {
         results.set(device.id, { online: false, sensors: [], lastPollAt: new Date().toISOString() });
@@ -210,4 +237,27 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
   );
 
   return results;
+}
+
+export async function cleanupOldReadings(): Promise<number> {
+  const oneYearAgo = new Date();
+  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+  const deleted = await db.delete(shellyReadings).where(lt(shellyReadings.createdAt, oneYearAgo));
+  return deleted.rowCount ?? 0;
+}
+
+export async function getDeviceReadings(deviceId: string, hours: number = 24): Promise<any[]> {
+  const since = new Date();
+  since.setHours(since.getHours() - hours);
+  return db.select().from(shellyReadings)
+    .where(and(eq(shellyReadings.deviceId, deviceId), gte(shellyReadings.createdAt, since)))
+    .orderBy(shellyReadings.createdAt);
+}
+
+export async function getCustomerReadings(customerId: string, hours: number = 24): Promise<any[]> {
+  const since = new Date();
+  since.setHours(since.getHours() - hours);
+  return db.select().from(shellyReadings)
+    .where(and(eq(shellyReadings.customerId, customerId), gte(shellyReadings.createdAt, since)))
+    .orderBy(shellyReadings.createdAt);
 }

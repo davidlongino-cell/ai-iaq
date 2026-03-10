@@ -359,3 +359,26 @@ export const insertAirflowReadingSchema = createInsertSchema(airflowReadings).om
 
 export type InsertAirflowReading = z.infer<typeof insertAirflowReadingSchema>;
 export type AirflowReading = typeof airflowReadings.$inferSelect;
+
+export const shellyReadings = pgTable("shelly_readings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deviceId: varchar("device_id").notNull().references(() => shellyDevices.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").references(() => customers.id),
+  apower: real("apower"),
+  voltage: real("voltage"),
+  current: real("current_draw"),
+  energyTotal: real("energy_total"),
+  deviceTempC: real("device_temp_c"),
+  sensorData: jsonb("sensor_data").$type<Array<{
+    id: number;
+    type: string;
+    label: string;
+    tC: number | null;
+    tF: number | null;
+    rh: number | null;
+  }>>(),
+  online: text("online").notNull().default("true"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ShellyReading = typeof shellyReadings.$inferSelect;

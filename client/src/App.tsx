@@ -25,6 +25,7 @@ import LiveView from "@/pages/live-view";
 import Customers from "@/pages/customers";
 import CustomerDetail from "@/pages/customer-detail";
 import Monitoring from "@/pages/monitoring";
+import DeviceMonitor from "@/pages/device-monitor";
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: ReactNode }) {
@@ -73,6 +74,7 @@ function Router() {
       <Route path="/sessions" component={Sessions} />
       <Route path="/sessions/:id" component={SessionDetail} />
       <Route path="/monitoring" component={Monitoring} />
+      <Route path="/monitoring/:id" component={DeviceMonitor} />
       <Route path="/customers" component={Customers} />
       <Route path="/customers/:id" component={CustomerDetail} />
       <Route path="/readings" component={Readings} />

@@ -44,6 +44,8 @@ import type { Customer, Equipment, TestSession, Report, ShellyDevice } from "@sh
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
+import { BarChart3, TrendingUp, ExternalLink } from "lucide-react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -175,6 +177,16 @@ export default function CustomerDetail() {
     enabled: !!params.id,
   });
 
+  const { data: shellyHistory } = useQuery<any[]>({
+    queryKey: ["/api/shelly/readings/customer", params.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/shelly/readings/customer/${params.id}?hours=24`);
+      return res.json();
+    },
+    enabled: !!params.id && (shellyDevicesList?.length ?? 0) > 0,
+    refetchInterval: 60000,
+  });
+
   const [addGatewayOpen, setAddGatewayOpen] = useState(false);
   const [gatewayIp, setGatewayIp] = useState("");
   const [testedIp, setTestedIp] = useState("");
@@ -251,20 +263,30 @@ export default function CustomerDetail() {
               sensors.push({ id: sId, type: "humidity", label: `Humidity ${sId}`, rh: (value as any)?.rh ?? null });
             }
           }
-          setLiveMonitorData(prev => ({
-            ...prev,
-            [device.id]: {
-              online: true,
-              apower: sw.apower ?? 0,
-              voltage: sw.voltage ?? 0,
-              current: sw.current ?? 0,
-              deviceTempC: sw.temperature?.tC ?? null,
-              deviceTempF: sw.temperature?.tF ?? null,
-              totalEnergy: sw.aenergy?.total ?? null,
-              sensors,
-              lastPollAt: new Date().toISOString(),
-            },
-          }));
+          const localResult = {
+            online: true,
+            apower: sw.apower ?? 0,
+            voltage: sw.voltage ?? 0,
+            current: sw.current ?? 0,
+            deviceTempC: sw.temperature?.tC ?? null,
+            deviceTempF: sw.temperature?.tF ?? null,
+            totalEnergy: sw.aenergy?.total ?? null,
+            sensors,
+            lastPollAt: new Date().toISOString(),
+          };
+          setLiveMonitorData(prev => ({ ...prev, [device.id]: localResult }));
+          try {
+            await apiRequest("POST", "/api/shelly/readings/log", {
+              deviceId: device.id,
+              customerId: device.customerId,
+              apower: localResult.apower,
+              voltage: localResult.voltage,
+              current: localResult.current,
+              energyTotal: localResult.totalEnergy,
+              deviceTempC: localResult.deviceTempC,
+              sensorData: sensors.length > 0 ? sensors : null,
+            });
+          } catch {}
         }
       } else {
         setLiveMonitorData(prev => ({ ...prev, [device.id]: { online: false, lastPollAt: new Date().toISOString() } }));
@@ -1373,6 +1395,47 @@ export default function CustomerDetail() {
                         )}
                       </div>
                     )}
+                    {isOnline && (() => {
+                      const deviceHistory = (shellyHistory || []).filter((r: any) => r.deviceId === device.id);
+                      if (deviceHistory.length < 2) return null;
+                      const chartData = deviceHistory.map((r: any) => ({
+                        time: new Date(r.createdAt).getTime(),
+                        power: r.apower ?? 0,
+                        voltage: r.voltage ?? 0,
+                      }));
+                      return (
+                        <div className="p-3 border-t space-y-2">
+                          <div className="flex items-center justify-between">
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium flex items-center gap-1">
+                              <TrendingUp className="w-3 h-3" /> 24h Power Trend
+                            </div>
+                            <Link href={`/monitoring/${device.id}`}>
+                              <span className="text-[10px] text-blue-500 flex items-center gap-0.5 cursor-pointer" data-testid={`link-full-history-${device.id}`}>
+                                Full History <ExternalLink className="w-2.5 h-2.5" />
+                              </span>
+                            </Link>
+                          </div>
+                          <div className="h-16">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <AreaChart data={chartData}>
+                                <defs>
+                                  <linearGradient id={`powerGrad-${device.id}`} x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                                  </linearGradient>
+                                </defs>
+                                <Area type="monotone" dataKey="power" stroke="#10b981" fill={`url(#powerGrad-${device.id})`} strokeWidth={1.5} dot={false} />
+                                <Tooltip
+                                  contentStyle={{ fontSize: 10, padding: "4px 8px", borderRadius: 6 }}
+                                  labelFormatter={(v: number) => new Date(v).toLocaleTimeString()}
+                                  formatter={(v: number) => [`${v}W`, "Power"]}
+                                />
+                              </AreaChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {!isOnline && !isPolling && (
                       <div className="p-3 text-center">
                         <p className="text-xs text-muted-foreground">Device offline or unreachable</p>

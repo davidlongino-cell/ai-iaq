@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, insertShellyDeviceSchema } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, insertShellyDeviceSchema } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -15,7 +15,7 @@ import {
 } from "@shared/hvac-calculations";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly } from "./shelly";
+import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings } from "./shelly";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2745,6 +2745,56 @@ Example response:
       const devices = await db.select().from(shellyDevices)
         .where(eq(shellyDevices.customerId, req.params.customerId));
       res.json(devices);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/devices/:id/readings", async (req, res) => {
+    try {
+      const hours = parseInt(req.query.hours as string) || 24;
+      const readings = await getDeviceReadings(req.params.id, hours);
+      res.json(readings);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/readings/customer/:customerId", async (req, res) => {
+    try {
+      const hours = parseInt(req.query.hours as string) || 24;
+      const readings = await getCustomerReadings(req.params.customerId, hours);
+      res.json(readings);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/readings/log", async (req, res) => {
+    try {
+      const { deviceId, customerId, apower, voltage, current, energyTotal, deviceTempC, sensorData } = req.body;
+      if (!deviceId) return res.status(400).json({ message: "deviceId required" });
+      await db.insert(shellyReadings).values({
+        deviceId,
+        customerId: customerId || null,
+        apower: apower ?? null,
+        voltage: voltage ?? null,
+        current: current ?? null,
+        energyTotal: energyTotal ?? null,
+        deviceTempC: deviceTempC ?? null,
+        sensorData: sensorData || null,
+        online: "true",
+      });
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/readings/cleanup", async (_req, res) => {
+    try {
+      const deleted = await cleanupOldReadings();
+      res.json({ deleted });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
