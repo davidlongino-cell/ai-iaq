@@ -431,100 +431,66 @@ export default function CustomerDetail() {
   const scanAndAddSensors = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
     try {
-      toast({ title: "Scanning for sensors...", description: "Running OneWire scan on Add-On" });
-      let scanResult: any;
-      try {
-        scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
-      } catch {
-        toast({ title: "OneWire scan not available", description: "Your firmware may not support sensor scanning. Try updating firmware.", variant: "destructive" });
-        return;
-      }
-
       let existingPeripherals: any[] = [];
-      let peripheralsRaw: any = null;
       try {
-        peripheralsRaw = await doShellyRpc(device, "SensorAddon.GetPeripherals");
+        const peripheralsRaw = await doShellyRpc(device, "SensorAddon.GetPeripherals");
         existingPeripherals = peripheralsRaw?.peripherals || [];
       } catch {}
 
-      let fwVersion = "";
+      if (existingPeripherals.length > 0) {
+        toast({ title: "Sensors already registered", description: `${existingPeripherals.length} peripheral(s) found. Rebooting to refresh...` });
+        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+        await new Promise(r => setTimeout(r, 12000));
+        await checkAddonStatus(device);
+        await pollDeviceLocally(device);
+        toast({ title: "Refresh complete", description: "Check sensor readings above." });
+        return;
+      }
+
+      toast({ title: "Scanning for sensors...", description: "Running OneWire scan on Add-On" });
+      let addresses: string[] = [];
       try {
-        const sysStatus = await doShellyRpc(device, "Shelly.GetDeviceInfo");
-        fwVersion = sysStatus?.fw_id || sysStatus?.ver || "";
+        const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
+        addresses = scanResult?.addrs || scanResult?.result?.addrs || scanResult?.result?.devices?.map((d: any) => d.addr) || [];
       } catch {}
 
-      const addresses: string[] = scanResult?.addrs || scanResult?.result?.addrs || [];
-      if (addresses.length === 0) {
-        if (existingPeripherals.length > 0) {
-          toast({ title: "Removing old peripherals...", description: "Clearing incorrectly registered sensors before retrying." });
-          for (const p of existingPeripherals) {
-            try {
-              await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: p.key || `${p.type}:${p.attrs?.cid || 100}` });
-            } catch {}
+      if (addresses.length > 0) {
+        toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
+        let addedCount = 0;
+        for (const addr of addresses) {
+          try {
+            await doShellyRpc(device, "SensorAddon.AddPeripheral", {
+              type: "ds18b20",
+              attrs: { cid: 100 + addedCount, addr },
+            });
+            addedCount++;
+          } catch (e: any) {
+            console.warn("Failed to add sensor", addr, e);
           }
-          try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-          await new Promise(r => setTimeout(r, 12000));
         }
-
-        toast({ title: "Retrying scan after reboot...", description: "Attempting OneWire scan again." });
-        let retryScan: any = null;
+        if (addedCount > 0) {
+          toast({ title: `Added ${addedCount} sensor(s)`, description: "Rebooting to activate..." });
+        }
+      } else {
+        toast({ title: "Auto-registering DS18B20...", description: "OneWire scan returned no addresses. Registering sensor directly (auto-detect)." });
         try {
-          retryScan = await doShellyRpc(device, "SensorAddon.OneWireScan");
-        } catch {}
-        const retryAddrs: string[] = retryScan?.addrs || retryScan?.result?.addrs || [];
-
-        if (retryAddrs.length === 0) {
-          setAddonStatus(prev => ({
-            ...prev,
-            [device.id]: {
-              ...prev[device.id],
-              scanResult: `OneWire scan: 0 addresses. Try a full power cycle (unplug 10sec), re-seat the Add-On board, and check screw terminals. FW: ${fwVersion}`,
-              peripherals: existingPeripherals,
-              peripheralsRaw,
-              firmware: fwVersion,
-            },
-          }));
-          toast({ title: "No DS18B20 found on bus", description: "Try: 1) Full power cycle (unplug Shelly from power 10sec). 2) Re-seat Add-On board. 3) Check screw terminals are tight. 4) Try Shelly app → Peripherals → Add.", variant: "destructive" });
+          await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20" });
+          toast({ title: "DS18B20 registered", description: "Rebooting to activate sensor..." });
+        } catch (e: any) {
+          toast({ title: "Registration failed", description: e.message, variant: "destructive" });
           await checkAddonStatus(device);
           await pollDeviceLocally(device);
           return;
         }
-
-        addresses.push(...retryAddrs);
-        toast({ title: `Found ${retryAddrs.length} sensor(s) on retry!`, description: `Addresses: ${retryAddrs.join(", ")}` });
-        existingPeripherals = [];
       }
 
-      toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
-
-      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr));
-
-      let addedCount = 0;
-      for (const addr of addresses) {
-        if (existingAddrs.has(addr)) continue;
-        try {
-          const cid = 100 + addedCount + existingPeripherals.length;
-          await doShellyRpc(device, "SensorAddon.AddPeripheral", {
-            type: "ds18b20",
-            attrs: { cid, addr },
-          });
-          addedCount++;
-        } catch (e: any) {
-          console.warn("Failed to add sensor", addr, e);
-        }
-      }
-
-      if (addedCount > 0) {
-        toast({ title: `Added ${addedCount} sensor(s)`, description: "Rebooting to activate..." });
-      } else {
-        toast({ title: "Sensors already registered", description: "Rebooting to refresh..." });
-      }
       try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-      await new Promise(r => setTimeout(r, 12000));
+      toast({ title: "Rebooting device...", description: "Waiting 15 seconds for sensor to initialize..." });
+      await new Promise(r => setTimeout(r, 15000));
 
       await checkAddonStatus(device);
       await pollDeviceLocally(device);
-      toast({ title: "Scan complete", description: "Check if sensors are now showing." });
+      toast({ title: "Scan complete", description: "Check if sensor readings are now showing." });
     } catch (err: any) {
       toast({ title: "Sensor scan failed", description: err.message, variant: "destructive" });
     } finally {
@@ -1727,7 +1693,7 @@ export default function CustomerDetail() {
                                     {status.sensors.some((s: any) => s.raw?.errors?.length > 0) && (
                                       <div className="space-y-1.5">
                                         <p className="text-[11px] text-red-500 font-medium">
-                                          Sensor read errors detected. If you have a DS18B20 probe (metal cylinder), tap "Remove & Rescan" to clear the wrong DHT22 registration and retry OneWire detection.
+                                          Sensor read errors — wrong sensor type may be registered. Tap below to remove and re-register correctly.
                                         </p>
                                         <Button
                                           size="sm"
@@ -1736,9 +1702,7 @@ export default function CustomerDetail() {
                                           onClick={async () => {
                                             setAddonLoading(prev => ({ ...prev, [device.id]: true }));
                                             try {
-                                              toast({ title: "Removing all peripherals...", description: "Clearing sensor registrations and rebooting." });
-                                              try { await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: "humidity:100" }); } catch {}
-                                              try { await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: "temperature:100" }); } catch {}
+                                              toast({ title: "Removing all peripherals...", description: "Clearing sensor registrations." });
                                               try {
                                                 const peripherals = await doShellyRpc(device, "SensorAddon.GetPeripherals");
                                                 for (const p of (peripherals?.peripherals || [])) {
@@ -1746,7 +1710,7 @@ export default function CustomerDetail() {
                                                 }
                                               } catch {}
                                               try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-                                              toast({ title: "Rebooting...", description: "Waiting 15 seconds for reboot, then scanning OneWire bus." });
+                                              toast({ title: "Rebooting...", description: "Waiting 15 seconds, then re-registering sensor." });
                                               await new Promise(r => setTimeout(r, 15000));
                                               await scanAndAddSensors(device);
                                             } catch (err: any) {
@@ -1759,7 +1723,7 @@ export default function CustomerDetail() {
                                           data-testid={`button-remove-rescan-${device.id}`}
                                         >
                                           {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
-                                          Remove & Rescan (DS18B20)
+                                          Remove & Re-register Sensor
                                         </Button>
                                       </div>
                                     )}
