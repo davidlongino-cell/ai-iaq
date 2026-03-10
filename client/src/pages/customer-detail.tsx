@@ -293,6 +293,7 @@ export default function CustomerDetail() {
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const pollFailCountRef = useRef<Record<string, number>>({});
+  const lastPollResultRef = useRef<Record<string, boolean>>({});
 
   const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
     const useNative = typeof (window as any).Capacitor !== "undefined";
@@ -345,6 +346,7 @@ export default function CustomerDetail() {
       const statusData = await attemptPoll(0);
       if (statusData) {
         pollFailCountRef.current[device.id] = 0;
+        lastPollResultRef.current[device.id] = true;
         if (statusData._fromServer) {
           setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...statusData, online: true, lastPollAt: new Date().toISOString() } }));
         } else {
@@ -387,6 +389,7 @@ export default function CustomerDetail() {
           } catch {}
         }
       } else {
+        lastPollResultRef.current[device.id] = false;
         const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
         pollFailCountRef.current[device.id] = failCount;
         if (failCount >= 3) {
@@ -394,6 +397,7 @@ export default function CustomerDetail() {
         }
       }
     } catch {
+      lastPollResultRef.current[device.id] = false;
       const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
       pollFailCountRef.current[device.id] = failCount;
       if (failCount >= 3) {
@@ -2162,7 +2166,26 @@ export default function CustomerDetail() {
                     {!isOnline && !isPolling && (
                       <div className="p-3 text-center">
                         <p className="text-xs text-muted-foreground">Device offline or unreachable</p>
-                        <Button size="sm" variant="outline" className="mt-2 text-xs" onClick={() => pollDeviceLocally(device)} data-testid={`button-retry-${device.id}`}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-2 text-xs"
+                          disabled={addonLoading[device.id]}
+                          onClick={async () => {
+                            setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+                            pollFailCountRef.current[device.id] = 0;
+                            toast({ title: "Connecting...", description: `Reaching ${device.deviceIp}` });
+                            await pollDeviceLocally(device);
+                            if (!lastPollResultRef.current[device.id]) {
+                              toast({ title: "Connection Failed", description: "Could not reach device. Check WiFi and IP address.", variant: "destructive" });
+                            } else {
+                              toast({ title: "Connected!", description: "Device is online and responding." });
+                            }
+                            setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+                          }}
+                          data-testid={`button-retry-${device.id}`}
+                        >
+                          {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
                           Retry Connection
                         </Button>
                       </div>
