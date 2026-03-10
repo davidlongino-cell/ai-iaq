@@ -436,61 +436,71 @@ export default function CustomerDetail() {
         const peripheralsRaw = await doShellyRpc(device, "SensorAddon.GetPeripherals");
         existingPeripherals = peripheralsRaw?.peripherals || [];
       } catch {}
+      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr).filter(Boolean));
+      const nextCid = existingPeripherals.length > 0
+        ? Math.max(...existingPeripherals.map((p: any) => p.attrs?.cid || 100)) + 1
+        : 100;
 
-      if (existingPeripherals.length > 0) {
-        toast({ title: "Sensors already registered", description: `${existingPeripherals.length} peripheral(s) found. Rebooting to refresh...` });
-        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-        await new Promise(r => setTimeout(r, 12000));
-        await checkAddonStatus(device);
-        await pollDeviceLocally(device);
-        toast({ title: "Refresh complete", description: "Check sensor readings above." });
-        return;
-      }
-
-      toast({ title: "Scanning for sensors...", description: "Running OneWire scan on Add-On" });
+      toast({ title: "Scanning for sensors...", description: `Running OneWire scan (${existingPeripherals.length} already registered)` });
       let addresses: string[] = [];
       try {
         const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
         addresses = scanResult?.addrs || scanResult?.result?.addrs || scanResult?.result?.devices?.map((d: any) => d.addr) || [];
       } catch {}
 
+      let addedCount = 0;
       if (addresses.length > 0) {
-        toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
-        let addedCount = 0;
-        for (const addr of addresses) {
-          try {
-            await doShellyRpc(device, "SensorAddon.AddPeripheral", {
-              type: "ds18b20",
-              attrs: { cid: 100 + addedCount, addr },
-            });
-            addedCount++;
-          } catch (e: any) {
-            console.warn("Failed to add sensor", addr, e);
+        const newAddrs = addresses.filter(a => !existingAddrs.has(a));
+        if (newAddrs.length > 0) {
+          toast({ title: `Found ${newAddrs.length} new sensor(s)!`, description: `Addresses: ${newAddrs.join(", ")}` });
+          for (const addr of newAddrs) {
+            try {
+              await doShellyRpc(device, "SensorAddon.AddPeripheral", {
+                type: "ds18b20",
+                attrs: { cid: nextCid + addedCount, addr },
+              });
+              addedCount++;
+            } catch (e: any) {
+              console.warn("Failed to add sensor", addr, e);
+            }
           }
-        }
-        if (addedCount > 0) {
-          toast({ title: `Added ${addedCount} sensor(s)`, description: "Rebooting to activate..." });
+        } else {
+          toast({ title: "All sensors already registered", description: `${addresses.length} sensor(s) on bus, all already added.` });
         }
       } else {
-        toast({ title: "Auto-registering DS18B20...", description: "OneWire scan returned no addresses. Registering sensor directly (auto-detect)." });
-        try {
-          await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20" });
-          toast({ title: "DS18B20 registered", description: "Rebooting to activate sensor..." });
-        } catch (e: any) {
-          toast({ title: "Registration failed", description: e.message, variant: "destructive" });
-          await checkAddonStatus(device);
-          await pollDeviceLocally(device);
-          return;
+        if (existingPeripherals.length === 0) {
+          toast({ title: "Auto-registering DS18B20...", description: "OneWire scan returned no addresses. Registering sensor directly (auto-detect)." });
+          try {
+            await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20" });
+            addedCount++;
+            toast({ title: "DS18B20 registered", description: "Rebooting to activate sensor..." });
+          } catch (e: any) {
+            toast({ title: "Registration failed", description: e.message, variant: "destructive" });
+            await checkAddonStatus(device);
+            await pollDeviceLocally(device);
+            return;
+          }
+        } else {
+          toast({ title: "Trying to add another sensor...", description: "Registering additional DS18B20 (auto-detect)." });
+          try {
+            await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: nextCid } });
+            addedCount++;
+            toast({ title: "Sensor registered", description: "Rebooting to activate..." });
+          } catch (e: any) {
+            toast({ title: "No additional sensors found", description: "Could not register another sensor. Make sure it's wired to the Add-On.", variant: "destructive" });
+          }
         }
       }
 
-      try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-      toast({ title: "Rebooting device...", description: "Waiting 15 seconds for sensor to initialize..." });
-      await new Promise(r => setTimeout(r, 15000));
+      if (addedCount > 0) {
+        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+        toast({ title: "Rebooting device...", description: "Waiting 15 seconds for sensors to initialize..." });
+        await new Promise(r => setTimeout(r, 15000));
+      }
 
       await checkAddonStatus(device);
       await pollDeviceLocally(device);
-      toast({ title: "Scan complete", description: "Check if sensor readings are now showing." });
+      toast({ title: "Scan complete", description: `${addedCount > 0 ? `Added ${addedCount} sensor(s).` : "Check sensor readings above."}` });
     } catch (err: any) {
       toast({ title: "Sensor scan failed", description: err.message, variant: "destructive" });
     } finally {
