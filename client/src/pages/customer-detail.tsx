@@ -43,7 +43,7 @@ import {
 import type { Customer, Equipment, TestSession, Report, ShellyDevice } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -192,6 +192,103 @@ export default function CustomerDetail() {
   const [shellyDetected, setShellyDetected] = useState(false);
   const [shellyInfo, setShellyInfo] = useState<any>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [liveMonitorData, setLiveMonitorData] = useState<Record<string, any>>({});
+  const [monitoringActive, setMonitoringActive] = useState(true);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
+    const useNative = typeof (window as any).Capacitor !== "undefined";
+    try {
+      let statusData: any = null;
+      if (useNative) {
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const headers: Record<string, string> = {};
+        if (device.authUser && device.authPass) {
+          headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
+        }
+        const res = await CapacitorHttp.get({
+          url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
+          headers,
+          connectTimeout: 5000,
+          readTimeout: 5000,
+        });
+        if (res.status === 200 && res.data) {
+          statusData = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+        }
+      } else {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const headers: Record<string, string> = {};
+        if (device.authUser && device.authPass) {
+          headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
+        }
+        try {
+          const res = await fetch(`http://${device.deviceIp}/rpc/Shelly.GetStatus`, { signal: controller.signal, headers });
+          clearTimeout(timeout);
+          if (res.ok) statusData = await res.json();
+        } catch {
+          clearTimeout(timeout);
+          const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/poll`);
+          const serverData = await res.json();
+          if (serverData.online) {
+            statusData = { _fromServer: true, ...serverData };
+          }
+        }
+      }
+      if (statusData) {
+        if (statusData._fromServer) {
+          setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...statusData, online: true, lastPollAt: new Date().toISOString() } }));
+        } else {
+          const sw = statusData["switch:0"] || {};
+          const sensors: any[] = [];
+          for (const [key, value] of Object.entries(statusData)) {
+            if (key.startsWith("temperature:")) {
+              const sId = parseInt(key.split(":")[1]);
+              sensors.push({ id: sId, type: "temperature", label: `Sensor ${sId}`, tC: (value as any)?.tC ?? null, tF: (value as any)?.tF ?? null });
+            }
+            if (key.startsWith("humidity:")) {
+              const sId = parseInt(key.split(":")[1]);
+              sensors.push({ id: sId, type: "humidity", label: `Humidity ${sId}`, rh: (value as any)?.rh ?? null });
+            }
+          }
+          setLiveMonitorData(prev => ({
+            ...prev,
+            [device.id]: {
+              online: true,
+              apower: sw.apower ?? 0,
+              voltage: sw.voltage ?? 0,
+              current: sw.current ?? 0,
+              deviceTempC: sw.temperature?.tC ?? null,
+              deviceTempF: sw.temperature?.tF ?? null,
+              totalEnergy: sw.aenergy?.total ?? null,
+              sensors,
+              lastPollAt: new Date().toISOString(),
+            },
+          }));
+        }
+      } else {
+        setLiveMonitorData(prev => ({ ...prev, [device.id]: { online: false, lastPollAt: new Date().toISOString() } }));
+      }
+    } catch {
+      setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!shellyDevicesList?.length || !monitoringActive) return;
+
+    const pollAll = () => {
+      shellyDevicesList.forEach(device => pollDeviceLocally(device));
+    };
+
+    pollAll();
+
+    pollIntervalRef.current = setInterval(pollAll, 30000);
+
+    return () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    };
+  }, [shellyDevicesList, monitoringActive, pollDeviceLocally]);
 
   const checkShellyHotspot = async () => {
     const useNative = typeof (window as any).Capacitor !== "undefined";
@@ -1183,18 +1280,30 @@ export default function CustomerDetail() {
         </CardHeader>
         <CardContent>
           {(!shellyDevicesList || shellyDevicesList.length === 0) ? (
-            <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-gateways">No gateways attached. Add a Shelly device to enable remote monitoring.</p>
+            <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-gateways">No monitors attached. Add a Shelly device to enable live monitoring.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {shellyDevicesList.map(device => {
-                const status = device.lastStatus as any;
-                const isOnline = status?.online === true;
-                const lastPoll = status?.lastPollAt ? new Date(status.lastPollAt) : null;
+                const live = liveMonitorData[device.id];
+                const saved = device.lastStatus as any;
+                const data = live || saved;
+                const isOnline = data?.online === true;
+                const lastPoll = data?.lastPollAt ? new Date(data.lastPollAt) : null;
+                const isPolling = !live && monitoringActive;
                 return (
-                  <div key={device.id} className="border rounded-lg p-3 space-y-2" data-testid={`card-gateway-${device.id}`}>
-                    <div className="flex items-center justify-between">
+                  <div key={device.id} className={`border rounded-lg overflow-hidden ${isOnline ? 'border-emerald-500/30' : 'border-red-400/30'}`} data-testid={`card-gateway-${device.id}`}>
+                    <div className={`px-3 py-2 flex items-center justify-between ${isOnline ? 'bg-emerald-500/5' : 'bg-red-500/5'}`}>
                       <div className="flex items-center gap-2">
-                        {isOnline ? <Wifi className="w-4 h-4 text-emerald-500" /> : <WifiOff className="w-4 h-4 text-red-400" />}
+                        {isPolling ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                        ) : isOnline ? (
+                          <div className="relative">
+                            <Wifi className="w-4 h-4 text-emerald-500" />
+                            <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                          </div>
+                        ) : (
+                          <WifiOff className="w-4 h-4 text-red-400" />
+                        )}
                         <span className="font-medium text-sm">{device.name}</span>
                         <Badge variant="outline" className="text-[10px]">{device.deviceIp}</Badge>
                       </div>
@@ -1202,16 +1311,16 @@ export default function CustomerDetail() {
                         <Button
                           size="icon"
                           variant="ghost"
-                          onClick={() => pollGatewayMutation.mutate(device.id)}
-                          disabled={pollingDeviceId === device.id}
+                          className="h-7 w-7"
+                          onClick={() => pollDeviceLocally(device)}
                           data-testid={`button-poll-gateway-${device.id}`}
                         >
-                          {pollingDeviceId === device.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radio className="w-3 h-3" />}
+                          <Radio className="w-3 h-3" />
                         </Button>
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="text-red-500 hover:text-red-600"
+                          className="h-7 w-7 text-red-500 hover:text-red-600"
                           onClick={() => deleteGatewayMutation.mutate(device.id)}
                           data-testid={`button-delete-gateway-${device.id}`}
                         >
@@ -1219,28 +1328,63 @@ export default function CustomerDetail() {
                         </Button>
                       </div>
                     </div>
-                    {status && isOnline && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {status.apower ?? 0}W</div>
-                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {status.voltage ?? 0}V</div>
-                        <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> {(status.current ?? 0).toFixed(2)}A</div>
-                        <div className="flex items-center gap-1"><Thermometer className="w-3 h-3" /> {status.deviceTempC ?? "—"}°C</div>
+                    {isOnline && data && (
+                      <div className="p-3 space-y-3">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-power-${device.id}`}>
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Power</div>
+                            <div className="text-lg font-bold text-foreground">{data.apower ?? 0}<span className="text-xs font-normal text-muted-foreground ml-0.5">W</span></div>
+                          </div>
+                          <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-voltage-${device.id}`}>
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Voltage</div>
+                            <div className="text-lg font-bold text-foreground">{(data.voltage ?? 0).toFixed(1)}<span className="text-xs font-normal text-muted-foreground ml-0.5">V</span></div>
+                          </div>
+                          <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-current-${device.id}`}>
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Current</div>
+                            <div className="text-lg font-bold text-foreground">{(data.current ?? 0).toFixed(2)}<span className="text-xs font-normal text-muted-foreground ml-0.5">A</span></div>
+                          </div>
+                          <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-temp-${device.id}`}>
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Device Temp</div>
+                            <div className="text-lg font-bold text-foreground">
+                              {data.deviceTempF ? `${data.deviceTempF.toFixed(0)}` : data.deviceTempC ? `${((data.deviceTempC * 9/5) + 32).toFixed(0)}` : "—"}
+                              <span className="text-xs font-normal text-muted-foreground ml-0.5">°F</span>
+                            </div>
+                          </div>
+                        </div>
+                        {data.totalEnergy != null && (
+                          <div className="text-xs text-muted-foreground text-center">
+                            Total Energy: {(data.totalEnergy / 1000).toFixed(2)} kWh
+                          </div>
+                        )}
+                        {data.sensors && data.sensors.length > 0 && (
+                          <div className="border-t pt-2">
+                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">External Sensors</div>
+                            <div className="grid grid-cols-2 gap-2">
+                              {data.sensors.map((s: any, i: number) => (
+                                <div key={i} className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-2 text-center">
+                                  <div className="text-[10px] text-muted-foreground">{s.label}</div>
+                                  <div className="text-sm font-bold">
+                                    {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
-                    {status?.sensors && status.sensors.length > 0 && (
-                      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                        {status.sensors.map((s: any, i: number) => (
-                          <div key={i} className="flex items-center gap-1">
-                            <Thermometer className="w-3 h-3" />
-                            <span className="font-medium">{s.label}:</span>
-                            {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
-                          </div>
-                        ))}
+                    {!isOnline && !isPolling && (
+                      <div className="p-3 text-center">
+                        <p className="text-xs text-muted-foreground">Device offline or unreachable</p>
+                        <Button size="sm" variant="outline" className="mt-2 text-xs" onClick={() => pollDeviceLocally(device)} data-testid={`button-retry-${device.id}`}>
+                          Retry Connection
+                        </Button>
                       </div>
                     )}
                     {lastPoll && (
-                      <div className="text-[10px] text-muted-foreground/60">
-                        Last polled: {lastPoll.toLocaleString()}
+                      <div className="px-3 py-1.5 bg-muted/30 text-[10px] text-muted-foreground/60 flex items-center justify-between">
+                        <span>Updated: {lastPoll.toLocaleTimeString()}</span>
+                        {monitoringActive && isOnline && <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" /> Auto-refreshing</span>}
                       </div>
                     )}
                   </div>
