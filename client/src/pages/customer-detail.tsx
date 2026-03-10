@@ -194,38 +194,41 @@ export default function CustomerDetail() {
   const [configError, setConfigError] = useState<string | null>(null);
 
   const checkShellyHotspot = async () => {
-    try {
-      const useNative = typeof (window as any).Capacitor !== "undefined";
-      if (useNative) {
-        const { CapacitorHttp } = await import("@capacitor/core");
-        const res = await CapacitorHttp.get({
-          url: "http://192.168.33.1/shelly",
-          connectTimeout: 3000,
-          readTimeout: 3000,
-        });
-        if (res.status === 200 && res.data) {
-          const info = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-          if (info.type || info.app || info.model) {
-            setShellyDetected(true);
-            setShellyInfo(info);
-            return true;
+    const useNative = typeof (window as any).Capacitor !== "undefined";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (useNative) {
+          const { CapacitorHttp } = await import("@capacitor/core");
+          const res = await CapacitorHttp.get({
+            url: "http://192.168.33.1/shelly",
+            connectTimeout: 5000,
+            readTimeout: 5000,
+          });
+          if (res.status === 200 && res.data) {
+            const info = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+            if (info.type || info.app || info.model) {
+              setShellyDetected(true);
+              setShellyInfo(info);
+              return true;
+            }
+          }
+        } else {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 5000);
+          const res = await fetch("http://192.168.33.1/shelly", { signal: controller.signal });
+          clearTimeout(timeout);
+          if (res.ok) {
+            const info = await res.json();
+            if (info.type || info.app || info.model) {
+              setShellyDetected(true);
+              setShellyInfo(info);
+              return true;
+            }
           }
         }
-      } else {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
-        const res = await fetch("http://192.168.33.1/shelly", { signal: controller.signal });
-        clearTimeout(timeout);
-        if (res.ok) {
-          const info = await res.json();
-          if (info.type || info.app || info.model) {
-            setShellyDetected(true);
-            setShellyInfo(info);
-            return true;
-          }
-        }
-      }
-    } catch {}
+      } catch {}
+      if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
+    }
     setShellyDetected(false);
     setShellyInfo(null);
     return false;
@@ -893,17 +896,23 @@ export default function CustomerDetail() {
                       <Button variant="outline" className="flex-1" onClick={() => setSetupStep("new-power")} data-testid="button-back">Back</Button>
                       <Button
                         className="flex-1"
+                        disabled={testing}
                         onClick={async () => {
-                          const found = await checkShellyHotspot();
-                          if (found) {
-                            setSetupStep("new-wifi");
-                          } else {
-                            toast({ title: "Shelly Not Found", description: "Make sure you're connected to the ShellyPlus1PM WiFi hotspot, then try again.", variant: "destructive" });
+                          setTesting(true);
+                          try {
+                            const found = await checkShellyHotspot();
+                            if (found) {
+                              setSetupStep("new-wifi");
+                            } else {
+                              toast({ title: "Shelly Not Found", description: "Make sure you're connected to the ShellyPlus1PM WiFi hotspot, then try again. If iOS asked about local network access, tap Allow and retry.", variant: "destructive" });
+                            }
+                          } finally {
+                            setTesting(false);
                           }
                         }}
                         data-testid="button-check-hotspot"
                       >
-                        I'm Connected — Check
+                        {testing ? <><Loader2 className="w-4 h-4 animate-spin mr-1" />Checking...</> : "I'm Connected — Check"}
                       </Button>
                     </div>
                   </div>

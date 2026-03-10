@@ -144,7 +144,25 @@
         <dict>
                 <key>NSAllowsLocalNetworking</key>
                 <true/>
+                <key>NSAllowsArbitraryLoadsInWebContent</key>
+                <true/>
+                <key>NSExceptionDomains</key>
+                <dict>
+                        <key>192.168.33.1</key>
+                        <dict>
+                                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                                <true/>
+                                <key>NSIncludesSubdomains</key>
+                                <true/>
+                        </dict>
+                </dict>
         </dict>
+        <key>NSLocalNetworkUsageDescription</key>
+        <string>HVAC Pro needs local network access to communicate with Shelly energy monitoring devices on your WiFi network.</string>
+        <key>NSBonjourServices</key>
+        <array>
+                <string>_http._tcp</string>
+        </array>
         <key>NSCameraUsageDescription</key>
         <string>HVAC Pro uses the camera to share a live video feed with your service manager during diagnostics.</string>
         <key>NSMicrophoneUsageDescription</key>
