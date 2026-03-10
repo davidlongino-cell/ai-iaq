@@ -256,96 +256,6 @@ export default function CustomerDetail() {
     }
   }, []);
 
-  const enableAddonLocally = useCallback(async (device: ShellyDevice) => {
-    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
-    try {
-      const doRpc = async (method: string, body?: any) => {
-        const cap = (window as any).Capacitor;
-        if (cap?.Plugins?.CapacitorHttp) {
-          const resp = await cap.Plugins.CapacitorHttp.post({
-            url: `http://${device.deviceIp}/rpc`,
-            headers: { "Content-Type": "application/json" },
-            data: { id: 1, method, params: body || {} },
-            connectTimeout: 8000,
-            readTimeout: 8000,
-          });
-          if (resp.status === 200) return resp.data?.result;
-          throw new Error(`HTTP ${resp.status}`);
-        }
-        const resp = await fetch(`http://${device.deviceIp}/rpc`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: 1, method, params: body || {} }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const json = await resp.json();
-        return json.result;
-      };
-      await doRpc("Sys.SetConfig", { config: { device: { addon_type: "sensor" } } });
-      toast({ title: "Add-On enabled", description: "Rebooting device to detect sensors..." });
-      await doRpc("Shelly.Reboot");
-      await new Promise(r => setTimeout(r, 12000));
-      await checkAddonStatus(device);
-      await pollDeviceLocally(device);
-      toast({ title: "Device rebooted", description: "Check if sensors are now detected." });
-    } catch (err: any) {
-      try {
-        await fetch(`/api/shelly/devices/${device.id}/addon/enable`, { method: "POST" });
-        toast({ title: "Add-On enabled via server", description: "Rebooting..." });
-        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
-        await new Promise(r => setTimeout(r, 12000));
-        await checkAddonStatus(device);
-      } catch (e2: any) {
-        toast({ title: "Failed to enable Add-On", description: e2.message, variant: "destructive" });
-      }
-    } finally {
-      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
-    }
-  }, [toast, checkAddonStatus, pollDeviceLocally]);
-
-  const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
-    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
-    try {
-      const cap = (window as any).Capacitor;
-      let rebooted = false;
-      if (cap?.Plugins?.CapacitorHttp) {
-        try {
-          await cap.Plugins.CapacitorHttp.post({
-            url: `http://${device.deviceIp}/rpc`,
-            headers: { "Content-Type": "application/json" },
-            data: { id: 1, method: "Shelly.Reboot", params: {} },
-            connectTimeout: 5000,
-            readTimeout: 5000,
-          });
-          rebooted = true;
-        } catch {}
-      }
-      if (!rebooted) {
-        try {
-          await fetch(`http://${device.deviceIp}/rpc`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: 1, method: "Shelly.Reboot", params: {} }),
-            signal: AbortSignal.timeout(5000),
-          });
-          rebooted = true;
-        } catch {}
-      }
-      if (!rebooted) {
-        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
-      }
-      toast({ title: "Rebooting", description: "Device will restart in ~10 seconds..." });
-      await new Promise(r => setTimeout(r, 12000));
-      await checkAddonStatus(device);
-      await pollDeviceLocally(device);
-    } catch (err: any) {
-      toast({ title: "Reboot failed", description: err.message, variant: "destructive" });
-    } finally {
-      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
-    }
-  }, [toast, checkAddonStatus, pollDeviceLocally]);
-
   const [addGatewayOpen, setAddGatewayOpen] = useState(false);
   const [gatewayIp, setGatewayIp] = useState("");
   const [testedIp, setTestedIp] = useState("");
@@ -454,6 +364,96 @@ export default function CustomerDetail() {
       setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
     }
   }, []);
+
+  const enableAddonLocally = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const doRpc = async (method: string, body?: any) => {
+        const cap = (window as any).Capacitor;
+        if (cap?.Plugins?.CapacitorHttp) {
+          const resp = await cap.Plugins.CapacitorHttp.post({
+            url: `http://${device.deviceIp}/rpc`,
+            headers: { "Content-Type": "application/json" },
+            data: { id: 1, method, params: body || {} },
+            connectTimeout: 8000,
+            readTimeout: 8000,
+          });
+          if (resp.status === 200) return resp.data?.result;
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const resp = await fetch(`http://${device.deviceIp}/rpc`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: 1, method, params: body || {} }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        return json.result;
+      };
+      await doRpc("Sys.SetConfig", { config: { device: { addon_type: "sensor" } } });
+      toast({ title: "Add-On enabled", description: "Rebooting device to detect sensors..." });
+      await doRpc("Shelly.Reboot");
+      await new Promise(r => setTimeout(r, 12000));
+      await checkAddonStatus(device);
+      await pollDeviceLocally(device);
+      toast({ title: "Device rebooted", description: "Check if sensors are now detected." });
+    } catch (err: any) {
+      try {
+        await fetch(`/api/shelly/devices/${device.id}/addon/enable`, { method: "POST" });
+        toast({ title: "Add-On enabled via server", description: "Rebooting..." });
+        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+        await new Promise(r => setTimeout(r, 12000));
+        await checkAddonStatus(device);
+      } catch (e2: any) {
+        toast({ title: "Failed to enable Add-On", description: e2.message, variant: "destructive" });
+      }
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, [toast, checkAddonStatus, pollDeviceLocally]);
+
+  const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const cap = (window as any).Capacitor;
+      let rebooted = false;
+      if (cap?.Plugins?.CapacitorHttp) {
+        try {
+          await cap.Plugins.CapacitorHttp.post({
+            url: `http://${device.deviceIp}/rpc`,
+            headers: { "Content-Type": "application/json" },
+            data: { id: 1, method: "Shelly.Reboot", params: {} },
+            connectTimeout: 5000,
+            readTimeout: 5000,
+          });
+          rebooted = true;
+        } catch {}
+      }
+      if (!rebooted) {
+        try {
+          await fetch(`http://${device.deviceIp}/rpc`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: 1, method: "Shelly.Reboot", params: {} }),
+            signal: AbortSignal.timeout(5000),
+          });
+          rebooted = true;
+        } catch {}
+      }
+      if (!rebooted) {
+        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+      }
+      toast({ title: "Rebooting", description: "Device will restart in ~10 seconds..." });
+      await new Promise(r => setTimeout(r, 12000));
+      await checkAddonStatus(device);
+      await pollDeviceLocally(device);
+    } catch (err: any) {
+      toast({ title: "Reboot failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, [toast, checkAddonStatus, pollDeviceLocally]);
 
   useEffect(() => {
     if (!shellyDevicesList?.length || !monitoringActive) return;
