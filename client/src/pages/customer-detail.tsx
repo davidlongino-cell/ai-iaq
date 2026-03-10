@@ -1709,16 +1709,60 @@ export default function CustomerDetail() {
                                   )}
                                 </div>
                                 {status.sensors.length > 0 && (
-                                  <div className="grid grid-cols-2 gap-1.5">
-                                    {status.sensors.map((s: any, i: number) => (
-                                      <div key={i} className="bg-blue-500/5 border border-blue-500/20 rounded p-1.5 text-center">
-                                        <div className="text-[9px] text-muted-foreground">{s.key}</div>
-                                        <div className="text-xs font-bold">
-                                          {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
-                                        </div>
-                                        {s.raw && <div className="text-[7px] text-muted-foreground mt-0.5 break-all">{JSON.stringify(s.raw)}</div>}
+                                  <div className="space-y-1.5">
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                      {status.sensors.map((s: any, i: number) => {
+                                        const hasError = s.raw?.errors && s.raw.errors.length > 0;
+                                        return (
+                                          <div key={i} className={`border rounded p-1.5 text-center ${hasError ? 'bg-red-500/5 border-red-500/20' : 'bg-blue-500/5 border-blue-500/20'}`}>
+                                            <div className="text-[9px] text-muted-foreground">{s.key}</div>
+                                            <div className="text-xs font-bold">
+                                              {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
+                                            </div>
+                                            {hasError && <div className="text-[8px] text-red-500 mt-0.5">Error: {s.raw.errors.join(", ")}</div>}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                    {status.sensors.some((s: any) => s.raw?.errors?.length > 0) && (
+                                      <div className="space-y-1.5">
+                                        <p className="text-[11px] text-red-500 font-medium">
+                                          Sensor read errors detected. If you have a DS18B20 probe (metal cylinder), tap "Remove & Rescan" to clear the wrong DHT22 registration and retry OneWire detection.
+                                        </p>
+                                        <Button
+                                          size="sm"
+                                          className="w-full h-7 text-xs bg-red-500/10 text-red-600 border border-red-500/30 hover:bg-red-500/20"
+                                          variant="outline"
+                                          onClick={async () => {
+                                            setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+                                            try {
+                                              toast({ title: "Removing all peripherals...", description: "Clearing sensor registrations and rebooting." });
+                                              try { await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: "humidity:100" }); } catch {}
+                                              try { await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: "temperature:100" }); } catch {}
+                                              try {
+                                                const peripherals = await doShellyRpc(device, "SensorAddon.GetPeripherals");
+                                                for (const p of (peripherals?.peripherals || [])) {
+                                                  try { await doShellyRpc(device, "SensorAddon.RemovePeripheral", { key: p.key }); } catch {}
+                                                }
+                                              } catch {}
+                                              try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+                                              toast({ title: "Rebooting...", description: "Waiting 15 seconds for reboot, then scanning OneWire bus." });
+                                              await new Promise(r => setTimeout(r, 15000));
+                                              await scanAndAddSensors(device);
+                                            } catch (err: any) {
+                                              toast({ title: "Error", description: err.message, variant: "destructive" });
+                                            } finally {
+                                              setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+                                            }
+                                          }}
+                                          disabled={addonLoading[device.id]}
+                                          data-testid={`button-remove-rescan-${device.id}`}
+                                        >
+                                          {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
+                                          Remove & Rescan (DS18B20)
+                                        </Button>
                                       </div>
-                                    ))}
+                                    )}
                                   </div>
                                 )}
                                 {!status.addonEnabled && (
