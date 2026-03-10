@@ -483,19 +483,19 @@ export default function CustomerDetail() {
 
       let addedCount = 0;
       const alreadyRegistered = new Set<string>();
+      const allKnownCids: number[] = [...existingCids];
       for (const sd of scanDevices) {
         if (sd.component) {
           alreadyRegistered.add(sd.addr);
-          const cidMatch = sd.component.match(/:(\d+)$/);
+          const cidMatch = String(sd.component).match(/:(\d+)$/);
           if (cidMatch) {
-            const scanCid = parseInt(cidMatch[1]);
-            if (!existingCids.includes(scanCid)) existingCids.push(scanCid);
+            allKnownCids.push(parseInt(cidMatch[1]));
           }
         }
       }
       for (const a of existingAddrs) alreadyRegistered.add(a);
-      const actualNextCid = existingCids.length > 0 ? Math.max(...existingCids) + 1 : 100;
-      log.push(`CIDs from scan components: ${existingCids.join(", ") || "none"}, Actual next CID: ${actualNextCid}`);
+      const actualNextCid = allKnownCids.length > 0 ? Math.max(...allKnownCids) + 1 : 100;
+      log.push(`Known CIDs: ${allKnownCids.join(", ") || "none"}, Actual next CID: ${actualNextCid}`);
 
       if (addresses.length > 0) {
         const newAddrs = addresses.filter(a => !alreadyRegistered.has(a));
