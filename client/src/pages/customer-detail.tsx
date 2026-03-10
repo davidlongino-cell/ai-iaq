@@ -186,6 +186,132 @@ export default function CustomerDetail() {
   const [scanning, setScanning] = useState(false);
   const [scanResults, setScanResults] = useState<Array<{ ip: string; deviceType: string; name: string; mac: string; sensorCount: number }>>([]);
   const [scanSubnet, setScanSubnet] = useState("");
+  const [setupStep, setSetupStep] = useState<"choose" | "new-power" | "new-connect" | "new-wifi" | "new-configuring" | "new-reconnect" | "new-scanning" | "existing-scan" | "manual">("choose");
+  const [customerWifiSsid, setCustomerWifiSsid] = useState("");
+  const [customerWifiPass, setCustomerWifiPass] = useState("");
+  const [shellyDetected, setShellyDetected] = useState(false);
+  const [shellyInfo, setShellyInfo] = useState<any>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+
+  const checkShellyHotspot = async () => {
+    try {
+      const useNative = typeof (window as any).Capacitor !== "undefined";
+      if (useNative) {
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const res = await CapacitorHttp.get({
+          url: "http://192.168.33.1/shelly",
+          connectTimeout: 3000,
+          readTimeout: 3000,
+        });
+        if (res.status === 200 && res.data) {
+          const info = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+          if (info.type || info.app || info.model) {
+            setShellyDetected(true);
+            setShellyInfo(info);
+            return true;
+          }
+        }
+      } else {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+        const res = await fetch("http://192.168.33.1/shelly", { signal: controller.signal });
+        clearTimeout(timeout);
+        if (res.ok) {
+          const info = await res.json();
+          if (info.type || info.app || info.model) {
+            setShellyDetected(true);
+            setShellyInfo(info);
+            return true;
+          }
+        }
+      }
+    } catch {}
+    setShellyDetected(false);
+    setShellyInfo(null);
+    return false;
+  };
+
+  const configureShellyWifi = async () => {
+    setConfigError(null);
+    setSetupStep("new-configuring");
+    try {
+      const useNative = typeof (window as any).Capacitor !== "undefined";
+      const payload = {
+        config: {
+          sta: {
+            ssid: customerWifiSsid,
+            pass: customerWifiPass,
+            enable: true,
+          },
+          ap: {
+            enable: false,
+          },
+        },
+      };
+
+      if (useNative) {
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const res = await CapacitorHttp.post({
+          url: "http://192.168.33.1/rpc/WiFi.SetConfig",
+          headers: { "Content-Type": "application/json" },
+          data: payload,
+          connectTimeout: 5000,
+          readTimeout: 5000,
+        });
+        if (res.status !== 200) {
+          setConfigError("Failed to send WiFi config to Shelly. Make sure you're still connected to its hotspot.");
+          setSetupStep("new-wifi");
+          return;
+        }
+        try {
+          await CapacitorHttp.get({
+            url: "http://192.168.33.1/rpc/Shelly.Reboot",
+            connectTimeout: 2000,
+            readTimeout: 2000,
+          });
+        } catch {}
+      } else {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch("http://192.168.33.1/rpc/WiFi.SetConfig", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        if (!res.ok) {
+          setConfigError("Failed to send WiFi config. Make sure you're connected to the Shelly hotspot.");
+          setSetupStep("new-wifi");
+          return;
+        }
+        try {
+          const rebootCtrl = new AbortController();
+          setTimeout(() => rebootCtrl.abort(), 2000);
+          await fetch("http://192.168.33.1/rpc/Shelly.Reboot", { signal: rebootCtrl.signal });
+        } catch {}
+      }
+
+      setSetupStep("new-reconnect");
+    } catch (err) {
+      setConfigError("Could not reach Shelly. Make sure you're connected to the ShellyPlus1PM hotspot.");
+      setSetupStep("new-wifi");
+    }
+  };
+
+  const resetSetup = () => {
+    setSetupStep("choose");
+    setShellyDetected(false);
+    setShellyInfo(null);
+    setCustomerWifiSsid("");
+    setCustomerWifiPass("");
+    setConfigError(null);
+    setScanResults([]);
+    setGatewayIp("");
+    setGatewayName("");
+    setTestResult(null);
+    setTestedIp("");
+  };
 
   const startLocalScan = async () => {
     setScanning(true);
@@ -587,7 +713,7 @@ export default function CustomerDetail() {
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-sm flex items-center gap-2"><Radio className="w-4 h-4" /> Comfort Monitors ({shellyDevicesList?.length || 0})</CardTitle>
-            <Dialog open={addGatewayOpen} onOpenChange={setAddGatewayOpen}>
+            <Dialog open={addGatewayOpen} onOpenChange={(open) => { setAddGatewayOpen(open); if (!open) resetSetup(); }}>
               <DialogTrigger asChild>
                 <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="button-add-gateway">
                   <Plus className="w-3 h-3 mr-1" /> Add Monitor
@@ -595,14 +721,225 @@ export default function CustomerDetail() {
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Add Comfort Monitor</DialogTitle>
+                  <DialogTitle>
+                    {setupStep === "choose" && "Add Comfort Monitor"}
+                    {setupStep.startsWith("new-") && "New Shelly Setup"}
+                    {setupStep === "existing-scan" && "Find Existing Shelly"}
+                    {setupStep === "manual" && "Manual Setup"}
+                  </DialogTitle>
                 </DialogHeader>
-                <div className="space-y-3">
-                  <div className="border rounded-lg p-3 space-y-2">
-                    <label className="text-xs font-medium">Scan Network for Shelly Devices</label>
+
+                {setupStep === "choose" && (
+                  <div className="space-y-3">
+                    <button
+                      className="w-full text-left border rounded-lg p-4 hover:bg-accent transition-colors cursor-pointer"
+                      onClick={() => setSetupStep("new-power")}
+                      data-testid="button-setup-new"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                          <Plus className="w-5 h-5 text-primary" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Brand New Shelly</div>
+                          <div className="text-xs text-muted-foreground">Set up a fresh Shelly Plus 1PM from scratch</div>
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      className="w-full text-left border rounded-lg p-4 hover:bg-accent transition-colors cursor-pointer"
+                      onClick={() => { setSetupStep("existing-scan"); startLocalScan(); }}
+                      data-testid="button-setup-existing"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
+                          <Wifi className="w-5 h-5 text-emerald-500" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Already on WiFi</div>
+                          <div className="text-xs text-muted-foreground">Scan network to find an existing Shelly</div>
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      className="w-full text-left border rounded-lg p-4 hover:bg-accent transition-colors cursor-pointer"
+                      onClick={() => setSetupStep("manual")}
+                      data-testid="button-setup-manual"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
+                          <Search className="w-5 h-5 text-muted-foreground" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Enter IP Manually</div>
+                          <div className="text-xs text-muted-foreground">I already know the device IP address</div>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+
+                {setupStep === "new-power" && (
+                  <div className="space-y-4">
+                    <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-4 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-blue-500 text-white">Step 1</Badge>
+                        <span className="font-medium text-sm">Power On the Shelly</span>
+                      </div>
+                      <ol className="text-xs text-muted-foreground space-y-1 ml-6 list-decimal">
+                        <li>Wire the Shelly Plus 1PM into the equipment circuit</li>
+                        <li>Apply power — the LED will start blinking</li>
+                        <li>Wait 15-20 seconds for it to boot up</li>
+                        <li>It will create a WiFi hotspot named <strong>ShellyPlus1PM-XXXX</strong></li>
+                      </ol>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("choose")} data-testid="button-back">Back</Button>
+                      <Button className="flex-1" onClick={() => setSetupStep("new-connect")} data-testid="button-next-connect">
+                        It's Powered On
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "new-connect" && (
+                  <div className="space-y-4">
+                    <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-4 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-blue-500 text-white">Step 2</Badge>
+                        <span className="font-medium text-sm">Connect to Shelly Hotspot</span>
+                      </div>
+                      <ol className="text-xs text-muted-foreground space-y-1 ml-6 list-decimal">
+                        <li>Go to your phone's <strong>Settings → WiFi</strong></li>
+                        <li>Find and connect to <strong>ShellyPlus1PM-XXXX</strong></li>
+                        <li>No password needed — it's an open network</li>
+                        <li>Come back here once connected</li>
+                      </ol>
+                    </div>
+                    {shellyDetected && shellyInfo && (
+                      <div className="border border-emerald-500/30 bg-emerald-500/5 rounded-lg p-3">
+                        <div className="flex items-center gap-2 text-sm font-medium text-emerald-600">
+                          <Wifi className="w-4 h-4" />
+                          Shelly Detected!
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                          {shellyInfo.app || shellyInfo.type || "Shelly"} · MAC: {shellyInfo.mac || "—"}
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("new-power")} data-testid="button-back">Back</Button>
+                      <Button
+                        className="flex-1"
+                        onClick={async () => {
+                          const found = await checkShellyHotspot();
+                          if (found) {
+                            setSetupStep("new-wifi");
+                          } else {
+                            toast({ title: "Shelly Not Found", description: "Make sure you're connected to the ShellyPlus1PM WiFi hotspot, then try again.", variant: "destructive" });
+                          }
+                        }}
+                        data-testid="button-check-hotspot"
+                      >
+                        I'm Connected — Check
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "new-wifi" && (
+                  <div className="space-y-4">
+                    <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-4 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-blue-500 text-white">Step 3</Badge>
+                        <span className="font-medium text-sm">Enter Customer's WiFi</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">Enter the WiFi network the Shelly should connect to at this location.</p>
+                    </div>
+                    {configError && (
+                      <div className="border border-red-500/30 bg-red-500/5 rounded-lg p-3 text-xs text-red-600">{configError}</div>
+                    )}
+                    <div>
+                      <label className="text-xs font-medium">WiFi Network Name (SSID)</label>
+                      <Input
+                        placeholder="CustomerWiFi"
+                        value={customerWifiSsid}
+                        onChange={(e) => setCustomerWifiSsid(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-wifi-ssid"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium">WiFi Password</label>
+                      <Input
+                        type="password"
+                        placeholder="password"
+                        value={customerWifiPass}
+                        onChange={(e) => setCustomerWifiPass(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-wifi-pass"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("new-connect")} data-testid="button-back">Back</Button>
+                      <Button
+                        className="flex-1"
+                        disabled={!customerWifiSsid}
+                        onClick={() => configureShellyWifi()}
+                        data-testid="button-send-wifi"
+                      >
+                        Send WiFi Config
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "new-configuring" && (
+                  <div className="space-y-4 py-8 text-center">
+                    <Loader2 className="w-10 h-10 animate-spin mx-auto text-primary" />
+                    <div>
+                      <p className="font-medium">Configuring Shelly...</p>
+                      <p className="text-xs text-muted-foreground mt-1">Sending WiFi settings and rebooting the device</p>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "new-reconnect" && (
+                  <div className="space-y-4">
+                    <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg p-4 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Badge className="bg-emerald-500 text-white">Step 4</Badge>
+                        <span className="font-medium text-sm">Reconnect to Customer WiFi</span>
+                      </div>
+                      <ol className="text-xs text-muted-foreground space-y-1 ml-6 list-decimal">
+                        <li>The Shelly is now rebooting and joining <strong>{customerWifiSsid}</strong></li>
+                        <li>Go to <strong>Settings → WiFi</strong> on your phone</li>
+                        <li>Connect to <strong>{customerWifiSsid}</strong></li>
+                        <li>Come back here and tap "Scan for Shelly"</li>
+                      </ol>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("new-wifi")} data-testid="button-back">Back</Button>
+                      <Button
+                        className="flex-1"
+                        onClick={() => {
+                          setSetupStep("existing-scan");
+                          startLocalScan();
+                        }}
+                        data-testid="button-scan-after-config"
+                      >
+                        <Wifi className="w-4 h-4 mr-2" />
+                        Scan for Shelly
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "existing-scan" && (
+                  <div className="space-y-3">
                     <div className="flex gap-2">
                       <Input
-                        placeholder="Subnet (auto-detect or e.g. 192.168.1)"
+                        placeholder="Subnet (auto or e.g. 192.168.1)"
                         value={scanSubnet}
                         onChange={(e) => setScanSubnet(e.target.value)}
                         data-testid="input-scan-subnet"
@@ -616,14 +953,24 @@ export default function CustomerDetail() {
                         data-testid="button-scan-network"
                       >
                         {scanning ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Wifi className="w-3 h-3 mr-1" />}
-                        {scanning ? "Scanning..." : "Scan"}
+                        {scanning ? "Scanning..." : "Rescan"}
                       </Button>
                     </div>
                     {scanning && (
-                      <p className="text-[10px] text-muted-foreground">Scanning common subnets... this may take 10-30 seconds.</p>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Scanning your network... devices appear as they're found
+                      </div>
+                    )}
+                    {!scanning && scanResults.length === 0 && (
+                      <div className="text-center py-6 space-y-2">
+                        <WifiOff className="w-8 h-8 mx-auto text-muted-foreground" />
+                        <p className="text-sm text-muted-foreground">No Shelly devices found</p>
+                        <p className="text-xs text-muted-foreground">Make sure your phone is on the same WiFi as the Shelly</p>
+                      </div>
                     )}
                     {scanResults.length > 0 && (
-                      <div className="space-y-1 mt-1">
+                      <div className="space-y-1">
                         {scanResults.map((device) => (
                           <button
                             key={device.ip}
@@ -632,7 +979,8 @@ export default function CustomerDetail() {
                               setGatewayIp(device.ip);
                               setGatewayName(device.name !== `Shelly @ ${device.ip}` ? device.name : "");
                               setTestResult(null);
-                              toast({ title: `Selected ${device.ip}`, description: "Click Test to verify connection." });
+                              setSetupStep("manual");
+                              toast({ title: `Selected ${device.ip}` });
                             }}
                             data-testid={`scan-result-${device.ip}`}
                           >
@@ -651,108 +999,113 @@ export default function CustomerDetail() {
                         ))}
                       </div>
                     )}
+                    <Button variant="outline" className="w-full" onClick={() => setSetupStep("choose")} data-testid="button-back">Back</Button>
                   </div>
-                  <div className="relative flex items-center">
-                    <div className="flex-1 border-t" />
-                    <span className="px-2 text-[10px] text-muted-foreground">or enter IP manually</span>
-                    <div className="flex-1 border-t" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium">Device IP Address</label>
-                    <div className="flex gap-2 mt-1">
+                )}
+
+                {setupStep === "manual" && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-xs font-medium">Device IP Address</label>
+                      <div className="flex gap-2 mt-1">
+                        <Input
+                          placeholder="192.168.1.100"
+                          value={gatewayIp}
+                          onChange={(e) => { setGatewayIp(e.target.value); setTestResult(null); }}
+                          data-testid="input-gateway-ip"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => testGatewayMutation.mutate()}
+                          disabled={!gatewayIp || testing}
+                          data-testid="button-test-gateway"
+                        >
+                          {testing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 mr-1" />}
+                          {testing ? "Testing..." : "Test"}
+                        </Button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium">Install Location</label>
                       <Input
-                        placeholder="192.168.1.100"
-                        value={gatewayIp}
-                        onChange={(e) => { setGatewayIp(e.target.value); setTestResult(null); }}
-                        data-testid="input-gateway-ip"
+                        placeholder="Attic, Garage, Hallway, Basement, Crawl Space..."
+                        value={gatewayName}
+                        onChange={(e) => setGatewayName(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-gateway-name"
                       />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-xs font-medium">Auth User (if set)</label>
+                        <Input
+                          placeholder="admin"
+                          value={gatewayAuth.user}
+                          onChange={(e) => setGatewayAuth({ ...gatewayAuth, user: e.target.value })}
+                          className="mt-1"
+                          data-testid="input-gateway-auth-user"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-medium">Auth Password</label>
+                        <Input
+                          type="password"
+                          placeholder="password"
+                          value={gatewayAuth.pass}
+                          onChange={(e) => setGatewayAuth({ ...gatewayAuth, pass: e.target.value })}
+                          className="mt-1"
+                          data-testid="input-gateway-auth-pass"
+                        />
+                      </div>
+                    </div>
+
+                    {testResult && (
+                      <div className={`rounded-lg border p-3 text-xs space-y-2 ${testResult.online ? "border-emerald-500/30 bg-emerald-500/5" : "border-red-500/30 bg-red-500/5"}`} data-testid="gateway-test-result">
+                        <div className="flex items-center gap-2 font-medium">
+                          {testResult.online ? <Wifi className="w-4 h-4 text-emerald-500" /> : <WifiOff className="w-4 h-4 text-red-500" />}
+                          {testResult.online ? "Device Online" : "Device Offline"}
+                        </div>
+                        {testResult.online && (
+                          <>
+                            <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+                              <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Power: {testResult.apower ?? 0}W</div>
+                              <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Voltage: {testResult.voltage ?? 0}V</div>
+                              <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Current: {(testResult.current ?? 0).toFixed(2)}A</div>
+                              <div className="flex items-center gap-1"><Thermometer className="w-3 h-3" /> Device: {testResult.deviceTempC ?? "—"}°C</div>
+                            </div>
+                            {testResult.sensors && testResult.sensors.length > 0 && (
+                              <div>
+                                <div className="font-medium mt-1">Add-On Sensors ({testResult.sensors.length}):</div>
+                                {testResult.sensors.map((s: any, i: number) => (
+                                  <div key={i} className="flex items-center gap-2 text-muted-foreground mt-0.5">
+                                    <Thermometer className="w-3 h-3" />
+                                    {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F (${s.tC?.toFixed(1) ?? "—"}°C)` : `RH: ${s.rh ?? "—"}%`}
+                                    <span className="opacity-60">ID: {s.id}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("choose")} data-testid="button-back">Back</Button>
                       <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => testGatewayMutation.mutate()}
-                        disabled={!gatewayIp || testing}
-                        data-testid="button-test-gateway"
+                        className="flex-1"
+                        onClick={() => addGatewayMutation.mutate()}
+                        disabled={!gatewayIp || !testResult?.online || testedIp !== gatewayIp || addGatewayMutation.isPending}
+                        data-testid="button-save-gateway"
                       >
-                        {testing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 mr-1" />}
-                        {testing ? "Testing..." : "Test"}
+                        {addGatewayMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
+                        {!testResult?.online || testedIp !== gatewayIp ? "Test Device First" : "Add Monitor"}
                       </Button>
                     </div>
                   </div>
-                  <div>
-                    <label className="text-xs font-medium">Install Location</label>
-                    <Input
-                      placeholder="Attic, Garage, Hallway, Basement, Crawl Space..."
-                      value={gatewayName}
-                      onChange={(e) => setGatewayName(e.target.value)}
-                      className="mt-1"
-                      data-testid="input-gateway-name"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-xs font-medium">Auth User (if set)</label>
-                      <Input
-                        placeholder="admin"
-                        value={gatewayAuth.user}
-                        onChange={(e) => setGatewayAuth({ ...gatewayAuth, user: e.target.value })}
-                        className="mt-1"
-                        data-testid="input-gateway-auth-user"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-medium">Auth Password</label>
-                      <Input
-                        type="password"
-                        placeholder="password"
-                        value={gatewayAuth.pass}
-                        onChange={(e) => setGatewayAuth({ ...gatewayAuth, pass: e.target.value })}
-                        className="mt-1"
-                        data-testid="input-gateway-auth-pass"
-                      />
-                    </div>
-                  </div>
+                )}
 
-                  {testResult && (
-                    <div className={`rounded-lg border p-3 text-xs space-y-2 ${testResult.online ? "border-emerald-500/30 bg-emerald-500/5" : "border-red-500/30 bg-red-500/5"}`} data-testid="gateway-test-result">
-                      <div className="flex items-center gap-2 font-medium">
-                        {testResult.online ? <Wifi className="w-4 h-4 text-emerald-500" /> : <WifiOff className="w-4 h-4 text-red-500" />}
-                        {testResult.online ? "Device Online" : "Device Offline"}
-                      </div>
-                      {testResult.online && (
-                        <>
-                          <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Power: {testResult.apower ?? 0}W</div>
-                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Voltage: {testResult.voltage ?? 0}V</div>
-                            <div className="flex items-center gap-1"><Zap className="w-3 h-3" /> Current: {(testResult.current ?? 0).toFixed(2)}A</div>
-                            <div className="flex items-center gap-1"><Thermometer className="w-3 h-3" /> Device: {testResult.deviceTempC ?? "—"}°C</div>
-                          </div>
-                          {testResult.sensors && testResult.sensors.length > 0 && (
-                            <div>
-                              <div className="font-medium mt-1">Add-On Sensors ({testResult.sensors.length}):</div>
-                              {testResult.sensors.map((s: any, i: number) => (
-                                <div key={i} className="flex items-center gap-2 text-muted-foreground mt-0.5">
-                                  <Thermometer className="w-3 h-3" />
-                                  {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F (${s.tC?.toFixed(1) ?? "—"}°C)` : `RH: ${s.rh ?? "—"}%`}
-                                  <span className="opacity-60">ID: {s.id}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  <Button
-                    className="w-full"
-                    onClick={() => addGatewayMutation.mutate()}
-                    disabled={!gatewayIp || !testResult?.online || testedIp !== gatewayIp || addGatewayMutation.isPending}
-                    data-testid="button-save-gateway"
-                  >
-                    {addGatewayMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-                    {!testResult?.online || testedIp !== gatewayIp ? "Scan Device First" : "Add Gateway"}
-                  </Button>
-                </div>
               </DialogContent>
             </Dialog>
           </div>
