@@ -484,9 +484,18 @@ export default function CustomerDetail() {
       let addedCount = 0;
       const alreadyRegistered = new Set<string>();
       for (const sd of scanDevices) {
-        if (sd.component) alreadyRegistered.add(sd.addr);
+        if (sd.component) {
+          alreadyRegistered.add(sd.addr);
+          const cidMatch = sd.component.match(/:(\d+)$/);
+          if (cidMatch) {
+            const scanCid = parseInt(cidMatch[1]);
+            if (!existingCids.includes(scanCid)) existingCids.push(scanCid);
+          }
+        }
       }
       for (const a of existingAddrs) alreadyRegistered.add(a);
+      const actualNextCid = existingCids.length > 0 ? Math.max(...existingCids) + 1 : 100;
+      log.push(`CIDs from scan components: ${existingCids.join(", ") || "none"}, Actual next CID: ${actualNextCid}`);
 
       if (addresses.length > 0) {
         const newAddrs = addresses.filter(a => !alreadyRegistered.has(a));
@@ -495,7 +504,7 @@ export default function CustomerDetail() {
         if (newAddrs.length > 0) {
           toast({ title: `Step 2: Adding ${newAddrs.length} sensor(s)...`, description: newAddrs.join(", ") });
           for (const addr of newAddrs) {
-            const cid = nextCid + addedCount;
+            const cid = actualNextCid + addedCount;
             try {
               const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", {
                 type: "ds18b20",
@@ -519,14 +528,14 @@ export default function CustomerDetail() {
       } else {
         toast({ title: "Step 2: Registering DS18B20 directly...", description: "No addresses found. Using auto-detect." });
         try {
-          const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: nextCid } });
+          const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: actualNextCid } });
           if (addResult?.error) {
-            log.push(`AddPeripheral auto CID ${nextCid}: ERROR - ${JSON.stringify(addResult.error)}`);
+            log.push(`AddPeripheral auto CID ${actualNextCid}: ERROR - ${JSON.stringify(addResult.error)}`);
             toast({ title: "Registration error", description: addResult.error.message, variant: "destructive" });
           } else {
-            log.push(`AddPeripheral auto CID ${nextCid}: OK - ${JSON.stringify(addResult)}`);
+            log.push(`AddPeripheral auto CID ${actualNextCid}: OK - ${JSON.stringify(addResult)}`);
             addedCount++;
-            toast({ title: "Sensor registered!", description: `Registered as CID ${nextCid}` });
+            toast({ title: "Sensor registered!", description: `Registered as CID ${actualNextCid}` });
           }
         } catch (e: any) {
           log.push(`AddPeripheral FAILED: ${e.message}`);
