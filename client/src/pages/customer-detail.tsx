@@ -205,6 +205,7 @@ export default function CustomerDetail() {
             if (resp.status === 200) {
               const data = resp.data;
               const sensors: any[] = [];
+              const allKeys = Object.keys(data);
               for (const [key, value] of Object.entries(data as Record<string, any>)) {
                 if (key.startsWith("temperature:")) {
                   sensors.push({ key, type: "temperature", name: key, value: { tC: (value as any)?.tC, tF: (value as any)?.tF } });
@@ -213,13 +214,26 @@ export default function CustomerDetail() {
                   sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh } });
                 }
               }
+              let sysConfigData: any = null;
+              let componentsData: any = null;
               const sysConfig = await cap.Plugins.CapacitorHttp.get({
                 url: `http://${device.deviceIp}/rpc/Sys.GetConfig`,
                 connectTimeout: 5000,
                 readTimeout: 5000,
               });
-              const addonEnabled = sysConfig.status === 200 && (sysConfig.data?.device?.addon_type === "sensor" || sysConfig.data?.device?.addon_type != null);
-              return { reachable: true, addonSupported: true, addonEnabled: addonEnabled || sensors.length > 0, sensors, source: "local" };
+              if (sysConfig.status === 200) sysConfigData = sysConfig.data;
+              try {
+                const compResp = await cap.Plugins.CapacitorHttp.post({
+                  url: `http://${device.deviceIp}/rpc`,
+                  headers: { "Content-Type": "application/json" },
+                  data: { id: 1, method: "Shelly.GetComponents", params: {} },
+                  connectTimeout: 5000,
+                  readTimeout: 5000,
+                });
+                if (compResp.status === 200) componentsData = compResp.data?.result;
+              } catch {}
+              const addonEnabled = sysConfigData?.device?.addon_type === "sensor" || sysConfigData?.device?.addon_type != null;
+              return { reachable: true, addonSupported: true, addonEnabled: addonEnabled || sensors.length > 0, sensors, source: "local", rawKeys: allKeys, rawStatus: data, sysConfig: sysConfigData, components: componentsData };
             }
           }
         } catch {}
@@ -1628,6 +1642,34 @@ export default function CustomerDetail() {
                                       Reboot Device
                                     </Button>
                                   </div>
+                                )}
+                                {status.rawKeys && (
+                                  <details className="mt-2">
+                                    <summary className="text-[10px] text-muted-foreground cursor-pointer">Raw Device Data (tap to expand)</summary>
+                                    <div className="mt-1 space-y-1">
+                                      <div className="bg-muted/50 rounded p-2 text-[9px] font-mono break-all max-h-40 overflow-y-auto" data-testid="raw-status-keys">
+                                        <div className="font-bold mb-1">Status Keys: {status.rawKeys?.join(", ")}</div>
+                                      </div>
+                                      {status.sysConfig?.device && (
+                                        <div className="bg-muted/50 rounded p-2 text-[9px] font-mono break-all max-h-32 overflow-y-auto">
+                                          <div className="font-bold mb-1">Sys.GetConfig → device:</div>
+                                          {JSON.stringify(status.sysConfig.device, null, 1)}
+                                        </div>
+                                      )}
+                                      {status.components && (
+                                        <div className="bg-muted/50 rounded p-2 text-[9px] font-mono break-all max-h-48 overflow-y-auto">
+                                          <div className="font-bold mb-1">Shelly.GetComponents:</div>
+                                          {JSON.stringify(status.components, null, 1)}
+                                        </div>
+                                      )}
+                                      {status.rawStatus && (
+                                        <div className="bg-muted/50 rounded p-2 text-[9px] font-mono break-all max-h-48 overflow-y-auto">
+                                          <div className="font-bold mb-1">Full Shelly.GetStatus:</div>
+                                          {JSON.stringify(status.rawStatus, null, 1)}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </details>
                                 )}
                               </div>
                             );
