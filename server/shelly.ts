@@ -359,6 +359,316 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
   return results;
 }
 
+export async function configureShellyWebhook(
+  deviceIp: string,
+  deviceDbId: string,
+  serverBaseUrl: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ success: boolean; message: string }> {
+  const webhookUrl = `${serverBaseUrl}/api/shelly/webhook/${deviceDbId}`;
+
+  try {
+    const existing = await shellyRpc(deviceIp, "Webhook.List", {}, authUser, authPass);
+    const hooks = existing?.hooks || [];
+    for (const hook of hooks) {
+      if (hook.urls?.[0]?.includes("/api/shelly/webhook/")) {
+        await shellyRpc(deviceIp, "Webhook.Delete", { id: hook.id }, authUser, authPass);
+      }
+    }
+
+    await shellyRpc(deviceIp, "Webhook.Create", {
+      cid: 0,
+      enable: true,
+      event: "temperature.change",
+      urls: [webhookUrl],
+    }, authUser, authPass);
+
+    await shellyRpc(deviceIp, "Webhook.Create", {
+      cid: 0,
+      enable: true,
+      event: "switch.on",
+      urls: [webhookUrl],
+    }, authUser, authPass);
+
+    await shellyRpc(deviceIp, "Webhook.Create", {
+      cid: 0,
+      enable: true,
+      event: "switch.off",
+      urls: [webhookUrl],
+    }, authUser, authPass);
+
+    return { success: true, message: "Webhooks configured successfully" };
+  } catch (err: any) {
+    return { success: false, message: err.message || "Failed to configure webhooks" };
+  }
+}
+
+export async function processWebhookData(
+  deviceDbId: string,
+  webhookData: any
+): Promise<ShellyPollResult | null> {
+  const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+  if (!device) return null;
+
+  const existing = (device.lastStatus as any) || {};
+  const now = new Date().toISOString();
+
+  if (webhookData.component?.startsWith("temperature:") || webhookData.component?.startsWith("humidity:")) {
+    const sensors = existing.sensors || [];
+    const compKey = webhookData.component;
+    const sensorId = parseInt(compKey.split(":")[1]);
+
+    if (compKey.startsWith("temperature:")) {
+      const idx = sensors.findIndex((s: any) => s.id === sensorId && s.type === "temperature");
+      const sensorEntry = {
+        id: sensorId,
+        type: "temperature",
+        label: `Sensor ${sensorId}`,
+        tC: webhookData.delta?.tC ?? webhookData.tC ?? null,
+        tF: webhookData.delta?.tF ?? webhookData.tF ?? null,
+        rh: null,
+      };
+      if (idx >= 0) sensors[idx] = sensorEntry;
+      else sensors.push(sensorEntry);
+    } else {
+      const idx = sensors.findIndex((s: any) => s.id === sensorId && s.type === "humidity");
+      const sensorEntry = {
+        id: sensorId,
+        type: "humidity",
+        label: `Humidity ${sensorId}`,
+        tC: null, tF: null,
+        rh: webhookData.delta?.rh ?? webhookData.rh ?? null,
+      };
+      if (idx >= 0) sensors[idx] = sensorEntry;
+      else sensors.push(sensorEntry);
+    }
+
+    const updated: ShellyPollResult = {
+      ...existing,
+      online: true,
+      sensors,
+      lastPollAt: now,
+    };
+
+    await db.update(shellyDevices)
+      .set({ lastStatus: updated })
+      .where(eq(shellyDevices.id, deviceDbId));
+
+    await db.insert(shellyReadings).values({
+      deviceId: deviceDbId,
+      customerId: device.customerId,
+      apower: updated.apower ?? null,
+      voltage: updated.voltage ?? null,
+      current: updated.current ?? null,
+      energyTotal: updated.energyTotal ?? null,
+      deviceTempC: updated.deviceTempC ?? null,
+      sensorData: sensors.length > 0 ? sensors : null,
+      online: "true",
+    });
+
+    return updated;
+  }
+
+  if (webhookData.component === "switch:0") {
+    const updated: ShellyPollResult = {
+      ...existing,
+      online: true,
+      lastPollAt: now,
+    };
+
+    await db.update(shellyDevices)
+      .set({ lastStatus: updated })
+      .where(eq(shellyDevices.id, deviceDbId));
+
+    return updated;
+  }
+
+  return existing;
+}
+
+export async function deployShellyScript(
+  deviceIp: string,
+  deviceDbId: string,
+  serverBaseUrl: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ success: boolean; message: string }> {
+  const statusUrl = `${serverBaseUrl}/api/shelly/push/${deviceDbId}`;
+  const cmdUrl = `${serverBaseUrl}/api/shelly/commands/${deviceDbId}/pending`;
+
+  const scriptCode = `
+let PUSH_URL = "${statusUrl}";
+let CMD_URL = "${cmdUrl}";
+let tmr = null;
+function postStatus() {
+  Shelly.call("Shelly.GetStatus", {}, function(res) {
+    let sw = res["switch:0"] || {};
+    let d = {
+      online: true,
+      apower: sw.apower || 0,
+      voltage: sw.voltage || 0,
+      current: sw.current || 0,
+      relayOn: sw.output || false,
+      deviceTempC: sw.temperature ? sw.temperature.tC : null,
+      energyTotal: sw.aenergy ? sw.aenergy.total : null,
+      sensors: []
+    };
+    let keys = Object.keys(res);
+    for (let i = 0; i < keys.length; i++) {
+      let k = keys[i];
+      if (k.indexOf("temperature:") === 0) {
+        let sid = Number(k.split(":")[1]);
+        d.sensors.push({id:sid,type:"temperature",tC:res[k].tC,tF:res[k].tF});
+      }
+      if (k.indexOf("humidity:") === 0) {
+        let sid = Number(k.split(":")[1]);
+        d.sensors.push({id:sid,type:"humidity",rh:res[k].rh});
+      }
+    }
+    Shelly.call("HTTP.POST", {url:PUSH_URL,body:JSON.stringify(d),content_type:"application/json",timeout:10}, function(){
+      Shelly.call("HTTP.GET", {url:CMD_URL,timeout:10}, function(cr) {
+        if (cr && cr.body) {
+          let cmds = JSON.parse(cr.body);
+          if (cmds && cmds.length > 0) {
+            for (let c = 0; c < cmds.length; c++) {
+              if (cmds[c].command === "switch.set") {
+                Shelly.call("Switch.Set", {id:0, on:cmds[c].on});
+              }
+            }
+          }
+        }
+      });
+    });
+  });
+}
+tmr = Timer.set(60000, true, postStatus);
+postStatus();
+`;
+
+  try {
+    let existingScripts: any[] = [];
+    try {
+      const list = await shellyRpc(deviceIp, "Script.List", {}, authUser, authPass);
+      existingScripts = list?.scripts || [];
+    } catch {}
+
+    for (const s of existingScripts) {
+      if (s.name === "hvacpro_push") {
+        try {
+          await shellyRpc(deviceIp, "Script.Stop", { id: s.id }, authUser, authPass);
+        } catch {}
+        await shellyRpc(deviceIp, "Script.Delete", { id: s.id }, authUser, authPass);
+      }
+    }
+
+    const created = await shellyRpc(deviceIp, "Script.Create", { name: "hvacpro_push" }, authUser, authPass);
+    const scriptId = created?.id;
+    if (!scriptId && scriptId !== 0) return { success: false, message: "Failed to create script" };
+
+    await shellyRpc(deviceIp, "Script.PutCode", { id: scriptId, code: scriptCode }, authUser, authPass);
+    await shellyRpc(deviceIp, "Script.SetConfig", { id: scriptId, config: { enable: true } }, authUser, authPass);
+    await shellyRpc(deviceIp, "Script.Start", { id: scriptId }, authUser, authPass);
+
+    return { success: true, message: "Remote monitoring script deployed" };
+  } catch (err: any) {
+    return { success: false, message: err.message || "Failed to deploy script" };
+  }
+}
+
+export async function queueCommand(
+  deviceId: string,
+  command: string,
+  params: Record<string, any> = {}
+): Promise<void> {
+  await db.insert(shellyCommands).values({
+    deviceId,
+    command,
+    params,
+    status: "pending",
+  });
+}
+
+export async function getPendingCommands(deviceId: string): Promise<any[]> {
+  const pending = await db.select().from(shellyCommands)
+    .where(and(
+      eq(shellyCommands.deviceId, deviceId),
+      eq(shellyCommands.status, "pending")
+    ))
+    .orderBy(shellyCommands.createdAt);
+
+  if (pending.length > 0) {
+    const ids = pending.map(c => c.id);
+    for (const id of ids) {
+      await db.update(shellyCommands)
+        .set({ status: "sent" })
+        .where(eq(shellyCommands.id, id));
+    }
+  }
+
+  return pending.map(c => ({
+    id: c.id,
+    command: c.command,
+    ...((c.params as Record<string, any>) || {}),
+  }));
+}
+
+export async function processStatusPush(
+  deviceDbId: string,
+  pushData: any
+): Promise<ShellyPollResult | null> {
+  const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+  if (!device) return null;
+
+  const now = new Date().toISOString();
+  const sensors = (pushData.sensors || []).map((s: any) => ({
+    id: s.id,
+    type: s.type || "temperature",
+    label: `Sensor ${s.id}`,
+    tC: s.tC ?? null,
+    tF: s.tF ?? null,
+    rh: s.rh ?? null,
+  }));
+
+  const result: ShellyPollResult = {
+    online: true,
+    apower: pushData.apower ?? undefined,
+    voltage: pushData.voltage ?? undefined,
+    current: pushData.current ?? undefined,
+    energyTotal: pushData.energyTotal ?? undefined,
+    deviceTempC: pushData.deviceTempC ?? undefined,
+    sensors,
+    lastPollAt: now,
+  };
+
+  await db.update(shellyDevices)
+    .set({ lastStatus: { ...result, relayOn: pushData.relayOn } as any })
+    .where(eq(shellyDevices.id, deviceDbId));
+
+  await db.insert(shellyReadings).values({
+    deviceId: deviceDbId,
+    customerId: device.customerId,
+    apower: result.apower ?? null,
+    voltage: result.voltage ?? null,
+    current: result.current ?? null,
+    energyTotal: result.energyTotal ?? null,
+    deviceTempC: result.deviceTempC ?? null,
+    sensorData: sensors.length > 0 ? sensors : null,
+    online: "true",
+  });
+
+  return result;
+}
+
+export async function getServerDeviceStatus(deviceDbId: string): Promise<ShellyPollResult> {
+  const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+  if (!device) return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+
+  const saved = device.lastStatus as any;
+  if (saved) return saved;
+  return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+}
+
 export async function cleanupOldReadings(): Promise<number> {
   const oneYearAgo = new Date();
   oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);

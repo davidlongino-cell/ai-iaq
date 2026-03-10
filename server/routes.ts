@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, insertShellyDeviceSchema } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -15,7 +15,7 @@ import {
 } from "@shared/hvac-calculations";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice } from "./shelly";
+import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus } from "./shelly";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2862,6 +2862,92 @@ Example response:
     try {
       const deleted = await cleanupOldReadings();
       res.json({ deleted });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/push/:deviceId", async (req, res) => {
+    try {
+      const result = await processStatusPush(req.params.deviceId, req.body);
+      res.json({ ok: true, result });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/webhook/:deviceId", async (req, res) => {
+    try {
+      await processWebhookData(req.params.deviceId, req.query);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/webhook/:deviceId", async (req, res) => {
+    try {
+      await processWebhookData(req.params.deviceId, req.body);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/commands/:deviceId/pending", async (req, res) => {
+    try {
+      const commands = await getPendingCommands(req.params.deviceId);
+      res.json(commands);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/commands/:deviceId/relay", async (req, res) => {
+    try {
+      const { action } = req.body;
+      if (action !== "on" && action !== "off") {
+        return res.status(400).json({ message: "action must be 'on' or 'off'" });
+      }
+      await queueCommand(req.params.deviceId, "switch.set", { on: action === "on" });
+      res.json({ ok: true, message: `Relay ${action} command queued. Device will execute within 60 seconds.` });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/deploy-script", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      const protocol = req.headers["x-forwarded-proto"] || "https";
+      const host = req.headers["x-forwarded-host"] || req.headers.host || "hvacpro.replit.app";
+      const serverBaseUrl = `${protocol}://${host}`;
+
+      const webhookResult = await configureShellyWebhook(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
+      const scriptResult = await deployShellyScript(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
+
+      if (scriptResult.success) {
+        await db.update(shellyDevices)
+          .set({ webhookConfigured: "true" })
+          .where(eq(shellyDevices.id, device.id));
+      }
+
+      res.json({
+        webhooks: webhookResult,
+        script: scriptResult,
+        configured: scriptResult.success,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/devices/:id/status", async (req, res) => {
+    try {
+      const result = await getServerDeviceStatus(req.params.id);
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

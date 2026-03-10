@@ -45,7 +45,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe } from "lucide-react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -295,60 +295,55 @@ export default function CustomerDetail() {
   const pollFailCountRef = useRef<Record<string, number>>({});
   const lastPollResultRef = useRef<Record<string, boolean>>({});
 
-  const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
-    const useNative = typeof (window as any).Capacitor !== "undefined";
+  const isNativeApp = typeof (window as any).Capacitor !== "undefined" && (window as any).Capacitor.isNativePlatform?.();
 
-    const attemptPoll = async (attempt: number): Promise<any> => {
+  const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
+    const tryNativeDirect = async (): Promise<any> => {
+      if (!isNativeApp) return null;
       try {
-        if (useNative) {
-          const { CapacitorHttp } = await import("@capacitor/core");
-          const headers: Record<string, string> = {};
-          if (device.authUser && device.authPass) {
-            headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
-          }
-          const res = await CapacitorHttp.get({
-            url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
-            headers,
-            connectTimeout: 8000,
-            readTimeout: 8000,
-          });
-          if (res.status === 200 && res.data) {
-            return typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-          }
-        } else {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 8000);
-          const headers: Record<string, string> = {};
-          if (device.authUser && device.authPass) {
-            headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
-          }
-          try {
-            const res = await fetch(`http://${device.deviceIp}/rpc/Shelly.GetStatus`, { signal: controller.signal, headers });
-            clearTimeout(timeout);
-            if (res.ok) return await res.json();
-          } catch {
-            clearTimeout(timeout);
-            const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/poll`);
-            const serverData = await res.json();
-            if (serverData.online) return { _fromServer: true, ...serverData };
-          }
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const headers: Record<string, string> = {};
+        if (device.authUser && device.authPass) {
+          headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
         }
-      } catch {
-        if (attempt < 2) {
-          await new Promise(r => setTimeout(r, 1000));
-          return attemptPoll(attempt + 1);
+        const res = await CapacitorHttp.get({
+          url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
+          headers,
+          connectTimeout: 5000,
+          readTimeout: 5000,
+        });
+        if (res.status === 200 && res.data) {
+          return typeof res.data === "string" ? JSON.parse(res.data) : res.data;
         }
-      }
+      } catch {}
+      return null;
+    };
+
+    const tryServerStatus = async (): Promise<any> => {
+      try {
+        const res = await fetch(`/api/shelly/devices/${device.id}/status`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.online) return { _fromServer: true, ...data };
+        }
+      } catch {}
       return null;
     };
 
     try {
-      const statusData = await attemptPoll(0);
+      let statusData = await tryNativeDirect();
+      let isDirectPoll = !!statusData;
+
+      if (!statusData) {
+        statusData = await tryServerStatus();
+      }
+
       if (statusData) {
         pollFailCountRef.current[device.id] = 0;
         lastPollResultRef.current[device.id] = true;
+
         if (statusData._fromServer) {
-          setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...statusData, online: true, lastPollAt: new Date().toISOString() } }));
+          setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...statusData, online: true, lastPollAt: statusData.lastPollAt || new Date().toISOString() } }));
         } else {
           const sw = statusData["switch:0"] || {};
           const sensors: any[] = [];
@@ -375,36 +370,34 @@ export default function CustomerDetail() {
             lastPollAt: new Date().toISOString(),
           };
           setLiveMonitorData(prev => ({ ...prev, [device.id]: localResult }));
-          try {
-            await apiRequest("POST", "/api/shelly/readings/log", {
-              deviceId: device.id,
-              customerId: device.customerId,
-              apower: localResult.apower,
-              voltage: localResult.voltage,
-              current: localResult.current,
-              energyTotal: localResult.totalEnergy,
-              deviceTempC: localResult.deviceTempC,
-              sensorData: sensors.length > 0 ? sensors : null,
-            });
-          } catch {}
+          if (isDirectPoll) {
+            try {
+              await apiRequest("POST", "/api/shelly/readings/log", {
+                deviceId: device.id,
+                customerId: device.customerId,
+                apower: localResult.apower,
+                voltage: localResult.voltage,
+                current: localResult.current,
+                energyTotal: localResult.totalEnergy,
+                deviceTempC: localResult.deviceTempC,
+                sensorData: sensors.length > 0 ? sensors : null,
+              });
+            } catch {}
+          }
         }
       } else {
         lastPollResultRef.current[device.id] = false;
         const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
         pollFailCountRef.current[device.id] = failCount;
-        if (failCount >= 3) {
+        if (failCount >= 2) {
           setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
         }
       }
     } catch {
       lastPollResultRef.current[device.id] = false;
-      const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
-      pollFailCountRef.current[device.id] = failCount;
-      if (failCount >= 3) {
-        setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
-      }
+      setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
     }
-  }, []);
+  }, [isNativeApp]);
 
   const doShellyRpc = useCallback(async (device: ShellyDevice, method: string, body?: any) => {
     const cap = (window as any).Capacitor;
@@ -602,15 +595,26 @@ export default function CustomerDetail() {
   const toggleRelay = useCallback(async (device: ShellyDevice, turnOn: boolean) => {
     setRelayToggling(prev => ({ ...prev, [device.id]: true }));
     try {
-      const result = await doShellyRpc(device, "Switch.Set", { id: 0, on: turnOn });
-      if (result?.error) {
-        toast({ title: "Relay Error", description: result.error.message || "Failed to toggle relay", variant: "destructive" });
-      } else {
+      let directSuccess = false;
+      try {
+        const result = await doShellyRpc(device, "Switch.Set", { id: 0, on: turnOn });
+        if (!result?.error) directSuccess = true;
+      } catch {}
+
+      if (directSuccess) {
         setLiveMonitorData(prev => {
           const existing = prev[device.id] || {};
           return { ...prev, [device.id]: { ...existing, relayOn: turnOn } };
         });
         toast({ title: `Relay ${turnOn ? "ON" : "OFF"}`, description: `Switch ${turnOn ? "turned on" : "turned off"} successfully` });
+      } else {
+        const res = await apiRequest("POST", `/api/shelly/commands/${device.id}/relay`, { action: turnOn ? "on" : "off" });
+        const data = await res.json();
+        setLiveMonitorData(prev => {
+          const existing = prev[device.id] || {};
+          return { ...prev, [device.id]: { ...existing, relayOn: turnOn } };
+        });
+        toast({ title: `Relay ${turnOn ? "ON" : "OFF"} Queued`, description: data.message || "Command will execute within 60 seconds" });
       }
     } catch (e: any) {
       toast({ title: "Relay Error", description: e.message || "Failed to toggle relay", variant: "destructive" });
@@ -1683,6 +1687,11 @@ export default function CustomerDetail() {
                       <div className="flex items-center gap-2">
                         {isPolling ? (
                           <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                        ) : isOnline && data?._fromServer ? (
+                          <div className="relative">
+                            <Globe className="w-4 h-4 text-emerald-500" />
+                            <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                          </div>
                         ) : isOnline ? (
                           <div className="relative">
                             <Wifi className="w-4 h-4 text-emerald-500" />
@@ -2165,7 +2174,7 @@ export default function CustomerDetail() {
                     })()}
                     {!isOnline && !isPolling && (
                       <div className="p-3 text-center">
-                        <p className="text-xs text-muted-foreground">Device offline or unreachable</p>
+                        <p className="text-xs text-muted-foreground">Device offline or no data received yet</p>
                         <Button
                           size="sm"
                           variant="outline"
@@ -2177,7 +2186,7 @@ export default function CustomerDetail() {
                             toast({ title: "Connecting...", description: `Reaching ${device.deviceIp}` });
                             await pollDeviceLocally(device);
                             if (!lastPollResultRef.current[device.id]) {
-                              toast({ title: "Connection Failed", description: "Could not reach device. Check WiFi and IP address.", variant: "destructive" });
+                              toast({ title: "No Data Yet", description: "Enable Remote Monitoring on-site, or check device connection.", variant: "destructive" });
                             } else {
                               toast({ title: "Connected!", description: "Device is online and responding." });
                             }
@@ -2186,14 +2195,52 @@ export default function CustomerDetail() {
                           data-testid={`button-retry-${device.id}`}
                         >
                           {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
-                          Retry Connection
+                          Refresh Data
                         </Button>
+                      </div>
+                    )}
+                    {device.webhookConfigured !== "true" && isOnline && (
+                      <div className="px-3 py-2 bg-amber-500/10 border-t border-amber-500/20">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Globe className="w-3.5 h-3.5 text-amber-600" />
+                            <span className="text-xs text-amber-700 font-medium">Remote monitoring not set up</span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs h-7 border-amber-500/30 text-amber-700 hover:bg-amber-500/10"
+                            disabled={addonLoading[`deploy-${device.id}`]}
+                            onClick={async () => {
+                              setAddonLoading(prev => ({ ...prev, [`deploy-${device.id}`]: true }));
+                              toast({ title: "Setting up remote monitoring...", description: "Deploying script to Shelly device" });
+                              try {
+                                const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/deploy-script`);
+                                const result = await res.json();
+                                if (result.configured) {
+                                  toast({ title: "Remote Monitoring Enabled!", description: "Device will push data every 60 seconds from anywhere." });
+                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                } else {
+                                  toast({ title: "Setup Issue", description: result.script?.message || "Could not deploy script. Make sure you're on the same WiFi.", variant: "destructive" });
+                                }
+                              } catch (e: any) {
+                                toast({ title: "Setup Failed", description: e.message || "Ensure you're on the same WiFi as the Shelly.", variant: "destructive" });
+                              }
+                              setAddonLoading(prev => ({ ...prev, [`deploy-${device.id}`]: false }));
+                            }}
+                            data-testid={`button-deploy-remote-${device.id}`}
+                          >
+                            {addonLoading[`deploy-${device.id}`] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Globe className="w-3 h-3 mr-1" />}
+                            Enable Remote
+                          </Button>
+                        </div>
                       </div>
                     )}
                     {lastPoll && (
                       <div className="px-3 py-1.5 bg-muted/30 text-[10px] text-muted-foreground/60 flex items-center justify-between">
-                        <span>Updated: {lastPoll.toLocaleTimeString()}</span>
-                        {monitoringActive && isOnline && <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" /> Auto-refreshing</span>}
+                        <span>{data?._fromServer ? 'Last push: ' : 'Updated: '}{lastPoll.toLocaleTimeString()}</span>
+                        {data?._fromServer && device.webhookConfigured === "true" && <span className="flex items-center gap-1 text-emerald-600"><Globe className="w-3 h-3" /> Remote</span>}
+                        {!data?._fromServer && monitoringActive && isOnline && <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" /> Auto-refreshing</span>}
                       </div>
                     )}
                   </div>

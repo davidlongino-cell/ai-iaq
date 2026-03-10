@@ -296,6 +296,7 @@ export const shellyDevices = pgTable("shelly_devices", {
   deviceType: text("device_type").notNull().default("plus_1pm"),
   authUser: text("auth_user"),
   authPass: text("auth_pass"),
+  webhookConfigured: text("webhook_configured").default("false"),
   sensorMapping: jsonb("sensor_mapping").$type<Record<string, string>>(),
   sensorRoles: jsonb("sensor_roles").$type<Record<string, string>>(),
   lastStatus: jsonb("last_status").$type<{
@@ -329,6 +330,17 @@ export const insertShellyDeviceSchema = createInsertSchema(shellyDevices).omit({
 
 export type InsertShellyDevice = z.infer<typeof insertShellyDeviceSchema>;
 export type ShellyDevice = typeof shellyDevices.$inferSelect;
+
+export const shellyCommands = pgTable("shelly_commands", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  deviceId: varchar("device_id").references(() => shellyDevices.id, { onDelete: "cascade" }),
+  command: text("command").notNull(),
+  params: jsonb("params").$type<Record<string, any>>(),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ShellyCommand = typeof shellyCommands.$inferSelect;
 
 export const airflowReadings = pgTable("airflow_readings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

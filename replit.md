@@ -29,7 +29,7 @@ The application follows a client-server architecture.
 - **PostgreSQL**: Primary database for all application data.
 - **Open-Meteo API**: Used to fetch atmospheric pressure, elevation, temperature, humidity, and dew point based on geolocation (no API key required).
 - **Testo Smart App**: Integrates via App-to-App protocol or by parsing exported data files (TJF, JSON, CSV).
-- **Shelly Plus 1PM / Plus Add-On**: Hardware integration for power metering and external sensor readings via Shelly Gen2 RPC over HTTP API.
+- **Shelly Plus 1PM / Plus Add-On**: Hardware integration for power metering and external sensor readings. Supports both local RPC polling (on-site via native app) and remote monitoring via a deployed Shelly script that pushes data to our server every 60 seconds + checks for pending relay commands. Webhooks for event-based push. Command queue pattern for remote relay control. No Shelly Cloud account or Shelly app required — everything configured through HVAC Pro during on-site setup.
 - **Gemini 2.5 Flash Vision AI**: Accessed via Replit AI Integrations for equipment nameplate scanning.
 - **jsPDF**: Server-side library for generating professional PDF reports.
 - **Google Maps (Static API)**: Used for displaying customer locations on detail pages (API key required, accessed server-side).
