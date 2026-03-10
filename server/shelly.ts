@@ -1,6 +1,9 @@
 import { db } from "./db";
-import { shellyDevices, shellyReadings } from "@shared/schema";
+import { shellyDevices, shellyReadings, shellyCommands } from "@shared/schema";
 import { eq, and, lt, desc, gte } from "drizzle-orm";
+
+const lastReadingInsert = new Map<string, number>();
+const READING_THROTTLE_MS = 5 * 60 * 1000;
 
 export interface ShellyPollResult {
   online: boolean;
@@ -498,52 +501,39 @@ export async function deployShellyScript(
   const cmdUrl = `${serverBaseUrl}/api/shelly/commands/${deviceDbId}/pending`;
 
   const scriptCode = `
-let PUSH_URL = "${statusUrl}";
-let CMD_URL = "${cmdUrl}";
-let tmr = null;
-function postStatus() {
-  Shelly.call("Shelly.GetStatus", {}, function(res) {
-    let sw = res["switch:0"] || {};
-    let d = {
-      online: true,
-      apower: sw.apower || 0,
-      voltage: sw.voltage || 0,
-      current: sw.current || 0,
-      relayOn: sw.output || false,
-      deviceTempC: sw.temperature ? sw.temperature.tC : null,
-      energyTotal: sw.aenergy ? sw.aenergy.total : null,
-      sensors: []
-    };
-    let keys = Object.keys(res);
-    for (let i = 0; i < keys.length; i++) {
-      let k = keys[i];
-      if (k.indexOf("temperature:") === 0) {
-        let sid = Number(k.split(":")[1]);
-        d.sensors.push({id:sid,type:"temperature",tC:res[k].tC,tF:res[k].tF});
-      }
-      if (k.indexOf("humidity:") === 0) {
-        let sid = Number(k.split(":")[1]);
-        d.sensors.push({id:sid,type:"humidity",rh:res[k].rh});
-      }
+let PUSH_URL="${statusUrl}";
+let CMD_URL="${cmdUrl}";
+let fails=0;
+let MAX_FAILS=10;
+function postStatus(){
+  Shelly.call("Shelly.GetStatus",{},function(res,err){
+    if(err||!res){fails++;return;}
+    let sw=res["switch:0"]||{};
+    let d={online:true,apower:sw.apower||0,voltage:sw.voltage||0,current:sw.current||0,relayOn:sw.output||false,deviceTempC:sw.temperature?sw.temperature.tC:null,energyTotal:sw.aenergy?sw.aenergy.total:null,sensors:[]};
+    let keys=Object.keys(res);
+    for(let i=0;i<keys.length;i++){
+      let k=keys[i];
+      if(k.indexOf("temperature:")===0){let sid=Number(k.split(":")[1]);d.sensors.push({id:sid,type:"temperature",tC:res[k].tC,tF:res[k].tF});}
+      if(k.indexOf("humidity:")===0){let sid=Number(k.split(":")[1]);d.sensors.push({id:sid,type:"humidity",rh:res[k].rh});}
     }
-    Shelly.call("HTTP.POST", {url:PUSH_URL,body:JSON.stringify(d),content_type:"application/json",timeout:10}, function(){
-      Shelly.call("HTTP.GET", {url:CMD_URL,timeout:10}, function(cr) {
-        if (cr && cr.body) {
-          let cmds = JSON.parse(cr.body);
-          if (cmds && cmds.length > 0) {
-            for (let c = 0; c < cmds.length; c++) {
-              if (cmds[c].command === "switch.set") {
-                Shelly.call("Switch.Set", {id:0, on:cmds[c].on});
-              }
+    Shelly.call("HTTP.POST",{url:PUSH_URL,body:JSON.stringify(d),content_type:"application/json",timeout:15},function(pr,pe){
+      if(pe){fails++;return;}
+      fails=0;
+      Shelly.call("HTTP.GET",{url:CMD_URL,timeout:10},function(cr){
+        if(cr&&cr.body&&cr.body.length>2){
+          try{
+            let cmds=JSON.parse(cr.body);
+            for(let c=0;c<cmds.length;c++){
+              if(cmds[c].command==="switch.set"){Shelly.call("Switch.Set",{id:0,on:cmds[c].on});}
             }
-          }
+          }catch(e){}
         }
       });
     });
   });
 }
-tmr = Timer.set(60000, true, postStatus);
-postStatus();
+Timer.set(60000,true,postStatus);
+Timer.set(5000,false,postStatus);
 `;
 
   try {
@@ -617,9 +607,6 @@ export async function processStatusPush(
   deviceDbId: string,
   pushData: any
 ): Promise<ShellyPollResult | null> {
-  const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
-  if (!device) return null;
-
   const now = new Date().toISOString();
   const sensors = (pushData.sensors || []).map((s: any) => ({
     id: s.id,
@@ -645,17 +632,24 @@ export async function processStatusPush(
     .set({ lastStatus: { ...result, relayOn: pushData.relayOn } as any })
     .where(eq(shellyDevices.id, deviceDbId));
 
-  await db.insert(shellyReadings).values({
-    deviceId: deviceDbId,
-    customerId: device.customerId,
-    apower: result.apower ?? null,
-    voltage: result.voltage ?? null,
-    current: result.current ?? null,
-    energyTotal: result.energyTotal ?? null,
-    deviceTempC: result.deviceTempC ?? null,
-    sensorData: sensors.length > 0 ? sensors : null,
-    online: "true",
-  });
+  const lastInsert = lastReadingInsert.get(deviceDbId) || 0;
+  const nowMs = Date.now();
+  if (nowMs - lastInsert >= READING_THROTTLE_MS) {
+    lastReadingInsert.set(deviceDbId, nowMs);
+    const [device] = await db.select({ customerId: shellyDevices.customerId })
+      .from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+    await db.insert(shellyReadings).values({
+      deviceId: deviceDbId,
+      customerId: device?.customerId ?? null,
+      apower: result.apower ?? null,
+      voltage: result.voltage ?? null,
+      current: result.current ?? null,
+      energyTotal: result.energyTotal ?? null,
+      deviceTempC: result.deviceTempC ?? null,
+      sensorData: sensors.length > 0 ? sensors : null,
+      online: "true",
+    });
+  }
 
   return result;
 }
@@ -669,11 +663,30 @@ export async function getServerDeviceStatus(deviceDbId: string): Promise<ShellyP
   return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
 }
 
-export async function cleanupOldReadings(): Promise<number> {
-  const oneYearAgo = new Date();
-  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-  const deleted = await db.delete(shellyReadings).where(lt(shellyReadings.createdAt, oneYearAgo));
-  return deleted.rowCount ?? 0;
+export async function cleanupOldReadings(): Promise<{ readingsDeleted: number; commandsDeleted: number }> {
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const readingsResult = await db.delete(shellyReadings).where(lt(shellyReadings.createdAt, thirtyDaysAgo));
+
+  const oneHourAgo = new Date();
+  oneHourAgo.setHours(oneHourAgo.getHours() - 1);
+  const cmdsResult = await db.delete(shellyCommands).where(
+    and(
+      lt(shellyCommands.createdAt, oneHourAgo),
+      eq(shellyCommands.status, "sent")
+    )
+  );
+  const staleCmds = await db.delete(shellyCommands).where(
+    and(
+      lt(shellyCommands.createdAt, thirtyDaysAgo),
+      eq(shellyCommands.status, "pending")
+    )
+  );
+
+  return {
+    readingsDeleted: readingsResult.rowCount ?? 0,
+    commandsDeleted: (cmdsResult.rowCount ?? 0) + (staleCmds.rowCount ?? 0),
+  };
 }
 
 export async function getDeviceReadings(deviceId: string, hours: number = 24): Promise<any[]> {

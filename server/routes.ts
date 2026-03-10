@@ -2860,20 +2860,50 @@ Example response:
 
   app.post("/api/shelly/readings/cleanup", async (_req, res) => {
     try {
-      const deleted = await cleanupOldReadings();
-      res.json({ deleted });
+      const result = await cleanupOldReadings();
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });
 
-  app.post("/api/shelly/push/:deviceId", async (req, res) => {
+  setInterval(async () => {
     try {
-      const result = await processStatusPush(req.params.deviceId, req.body);
-      res.json({ ok: true, result });
+      const result = await cleanupOldReadings();
+      if (result.readingsDeleted > 0 || result.commandsDeleted > 0) {
+        console.log(`[shelly-cleanup] Deleted ${result.readingsDeleted} old readings, ${result.commandsDeleted} stale commands`);
+      }
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      console.error(`[shelly-cleanup] Error:`, err.message);
     }
+  }, 6 * 60 * 60 * 1000);
+
+  setInterval(async () => {
+    try {
+      const allDevices = await db.select().from(shellyDevices)
+        .where(eq(shellyDevices.isActive, "true"));
+      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+      for (const device of allDevices) {
+        const status = device.lastStatus as any;
+        if (status?.online && status?.lastPollAt) {
+          const lastPush = new Date(status.lastPollAt).getTime();
+          if (lastPush < fiveMinAgo) {
+            await db.update(shellyDevices)
+              .set({ lastStatus: { ...status, online: false } })
+              .where(eq(shellyDevices.id, device.id));
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error(`[shelly-heartbeat] Error:`, err.message);
+    }
+  }, 3 * 60 * 1000);
+
+  app.post("/api/shelly/push/:deviceId", (req, res) => {
+    res.json({ ok: true });
+    processStatusPush(req.params.deviceId, req.body).catch(err => {
+      console.error(`[shelly-push] Error processing push for ${req.params.deviceId}:`, err.message);
+    });
   });
 
   app.get("/api/shelly/webhook/:deviceId", async (req, res) => {
