@@ -440,7 +440,7 @@ export default function CustomerDetail() {
           setTestedIp(gatewayIp);
           setTesting(false);
           if (serverData.online) {
-            toast({ title: "Device Found (via server)", description: `Power: ${serverData.apower ?? 0}W | ${serverData.sensors?.length || 0} sensors detected` });
+            toast({ title: "✓ Shelly Connected", description: `${serverData.voltage ?? 0}V · ${serverData.apower ?? 0}W${serverData.sensors?.length > 0 ? ` · ${serverData.sensors.length} sensor${serverData.sensors.length > 1 ? 's' : ''}` : ''}` });
           } else {
             toast({ title: "Connection Failed", description: "Could not reach device at that IP", variant: "destructive" });
           }
@@ -471,7 +471,7 @@ export default function CustomerDetail() {
         };
         setTestResult(result);
         setTestedIp(gatewayIp);
-        toast({ title: "Device Found", description: `Power: ${result.apower}W | ${sensors.length} sensors detected` });
+        toast({ title: "✓ Shelly Connected", description: `${result.voltage}V · ${result.apower}W${sensors.length > 0 ? ` · ${sensors.length} sensor${sensors.length > 1 ? 's' : ''}` : ''}` });
       } else {
         setTestResult({ online: false });
         toast({ title: "Connection Failed", description: "Could not reach device at that IP", variant: "destructive" });
