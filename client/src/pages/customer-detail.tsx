@@ -478,13 +478,13 @@ export default function CustomerDetail() {
             ...prev,
             [device.id]: {
               ...prev[device.id],
-              scanResult: `OneWire scan: 0 addresses found after retry. DS18B20 not detected on bus. Check wiring: Red→3.3V, Yellow→Data (with 4.7kΩ pullup to 3.3V), Black→GND. FW: ${fwVersion}`,
+              scanResult: `OneWire scan: 0 addresses. Try a full power cycle (unplug 10sec), re-seat the Add-On board, and check screw terminals. FW: ${fwVersion}`,
               peripherals: existingPeripherals,
               peripheralsRaw,
               firmware: fwVersion,
             },
           }));
-          toast({ title: "No DS18B20 found on bus", description: "Wire check: Red→3.3V, Yellow/White→Data (needs 4.7kΩ pullup resistor to 3.3V), Black→GND. Some DS18B20 probes need the pullup resistor.", variant: "destructive" });
+          toast({ title: "No DS18B20 found on bus", description: "Try: 1) Full power cycle (unplug Shelly from power 10sec). 2) Re-seat Add-On board. 3) Check screw terminals are tight. 4) Try Shelly app → Peripherals → Add.", variant: "destructive" });
           await checkAddonStatus(device);
           await pollDeviceLocally(device);
           return;
