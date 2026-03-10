@@ -389,7 +389,11 @@ export default function CustomerDetail() {
         connectTimeout: 8000,
         readTimeout: 8000,
       });
-      if (resp.status === 200) return resp.data?.result ?? resp.data;
+      if (resp.status === 200) {
+        const d = resp.data;
+        if (d?.error) return d;
+        return d?.result ?? d;
+      }
       throw new Error(`HTTP ${resp.status}`);
     }
     const resp = await fetch(`http://${device.deviceIp}/rpc`, {
@@ -400,6 +404,7 @@ export default function CustomerDetail() {
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const json = await resp.json();
+    if (json?.error) return json;
     return json.result ?? json;
   }, []);
 
@@ -435,64 +440,94 @@ export default function CustomerDetail() {
       let existingPeripherals: any[] = [];
       try {
         const peripheralsRaw = await doShellyRpc(device, "SensorAddon.GetPeripherals");
-        existingPeripherals = peripheralsRaw?.peripherals || [];
-        log.push(`GetPeripherals: ${existingPeripherals.length} existing`);
+        log.push(`GetPeripherals raw: ${JSON.stringify(peripheralsRaw)}`);
+        existingPeripherals = peripheralsRaw?.peripherals || peripheralsRaw?.devices || [];
+        if (Array.isArray(peripheralsRaw)) existingPeripherals = peripheralsRaw;
       } catch (e: any) {
         log.push(`GetPeripherals failed: ${e.message}`);
       }
-      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr).filter(Boolean));
-      const nextCid = existingPeripherals.length > 0
-        ? Math.max(...existingPeripherals.map((p: any) => p.attrs?.cid || 100)) + 1
-        : 100;
-      log.push(`Next CID: ${nextCid}`);
+      log.push(`Existing peripherals: ${existingPeripherals.length}`);
+      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr || p.addr).filter(Boolean));
+      const existingCids = existingPeripherals.map((p: any) => {
+        const cid = p.attrs?.cid || p.cid;
+        if (cid != null) return cid;
+        const comp = p.component || "";
+        const match = comp.match(/:(\d+)$/);
+        return match ? parseInt(match[1]) : null;
+      }).filter((c: any) => c != null) as number[];
+      const nextCid = existingCids.length > 0 ? Math.max(...existingCids) + 1 : 100;
+      log.push(`Existing addrs: ${[...existingAddrs].join(", ") || "none"}`);
+      log.push(`Existing CIDs: ${existingCids.join(", ") || "none"}, Next CID: ${nextCid}`);
 
       toast({ title: "Step 1: Scanning OneWire bus...", description: `${existingPeripherals.length} sensor(s) already registered` });
       let addresses: string[] = [];
+      let scanDevices: any[] = [];
       try {
         const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
         log.push(`OneWireScan raw: ${JSON.stringify(scanResult)}`);
-        addresses = scanResult?.addrs || scanResult?.result?.addrs || scanResult?.result?.devices?.map((d: any) => d.addr) || [];
+        if (scanResult?.devices && Array.isArray(scanResult.devices)) {
+          scanDevices = scanResult.devices;
+          addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+        } else if (scanResult?.addrs) {
+          addresses = scanResult.addrs;
+        } else if (scanResult?.result?.devices) {
+          scanDevices = scanResult.result.devices;
+          addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+        } else if (scanResult?.result?.addrs) {
+          addresses = scanResult.result.addrs;
+        }
       } catch (e: any) {
         log.push(`OneWireScan failed: ${e.message}`);
       }
-      log.push(`Addresses found: ${addresses.length} - ${addresses.join(", ") || "none"}`);
+      log.push(`All addresses on bus: ${addresses.length} - ${addresses.join(", ") || "none"}`);
 
       let addedCount = 0;
+      const alreadyRegistered = new Set<string>();
+      for (const sd of scanDevices) {
+        if (sd.component) alreadyRegistered.add(sd.addr);
+      }
+      for (const a of existingAddrs) alreadyRegistered.add(a);
+
       if (addresses.length > 0) {
-        const newAddrs = addresses.filter(a => !existingAddrs.has(a));
-        log.push(`New addresses (not already registered): ${newAddrs.length}`);
+        const newAddrs = addresses.filter(a => !alreadyRegistered.has(a));
+        log.push(`Already registered addrs: ${[...alreadyRegistered].join(", ") || "none"}`);
+        log.push(`New addresses to add: ${newAddrs.length} - ${newAddrs.join(", ") || "none"}`);
         if (newAddrs.length > 0) {
           toast({ title: `Step 2: Adding ${newAddrs.length} sensor(s)...`, description: newAddrs.join(", ") });
           for (const addr of newAddrs) {
+            const cid = nextCid + addedCount;
             try {
               const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", {
                 type: "ds18b20",
-                attrs: { cid: nextCid + addedCount, addr },
+                attrs: { cid, addr },
               });
-              log.push(`AddPeripheral ${addr} CID ${nextCid + addedCount}: OK - ${JSON.stringify(addResult)}`);
-              addedCount++;
+              if (addResult?.error) {
+                log.push(`AddPeripheral ${addr} CID ${cid}: ERROR - ${JSON.stringify(addResult.error)}`);
+                toast({ title: `Sensor ${addr} error`, description: addResult.error.message || JSON.stringify(addResult.error), variant: "destructive" });
+              } else {
+                log.push(`AddPeripheral ${addr} CID ${cid}: OK - ${JSON.stringify(addResult)}`);
+                addedCount++;
+              }
             } catch (e: any) {
-              log.push(`AddPeripheral ${addr} FAILED: ${e.message}`);
-              toast({ title: `Failed to add sensor ${addr}`, description: e.message, variant: "destructive" });
+              log.push(`AddPeripheral ${addr} CID ${cid} FAILED: ${e.message}`);
+              toast({ title: `Failed to add sensor`, description: e.message, variant: "destructive" });
             }
           }
         } else {
-          toast({ title: "All scanned sensors already registered", description: `${addresses.length} on bus, all already added. Trying auto-detect for new sensor...` });
-          try {
-            const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: nextCid } });
-            log.push(`AddPeripheral auto CID ${nextCid}: OK - ${JSON.stringify(addResult)}`);
-            addedCount++;
-          } catch (e: any) {
-            log.push(`AddPeripheral auto FAILED: ${e.message}`);
-          }
+          toast({ title: "All sensors already registered", description: `${addresses.length} sensor(s) on bus, all already added.` });
         }
       } else {
-        toast({ title: "Step 2: Registering DS18B20 directly...", description: "No OneWire addresses found. Using auto-detect registration." });
+        toast({ title: "Step 2: Registering DS18B20 directly...", description: "No addresses found. Using auto-detect." });
         try {
           const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: nextCid } });
-          log.push(`AddPeripheral auto CID ${nextCid}: OK - ${JSON.stringify(addResult)}`);
-          addedCount++;
-          toast({ title: "Sensor registered!", description: `Registered as CID ${nextCid}` });
+          if (addResult?.error) {
+            log.push(`AddPeripheral auto CID ${nextCid}: ERROR - ${JSON.stringify(addResult.error)}`);
+            toast({ title: "Registration error", description: addResult.error.message, variant: "destructive" });
+          } else {
+            log.push(`AddPeripheral auto CID ${nextCid}: OK - ${JSON.stringify(addResult)}`);
+            addedCount++;
+            toast({ title: "Sensor registered!", description: `Registered as CID ${nextCid}` });
+          }
         } catch (e: any) {
           log.push(`AddPeripheral FAILED: ${e.message}`);
           toast({ title: "Registration failed", description: e.message, variant: "destructive" });
