@@ -1724,7 +1724,7 @@ export default function CustomerDetail() {
                                 )}
                                 {status.addonEnabled && status.sensors.length === 0 && (
                                   <div className="space-y-1.5">
-                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Tap below to scan the wire and register any connected DS18B20 sensors.</p>
+                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Scan the wire or update firmware if your version is old.</p>
                                     {status.scanResult && (
                                       <div className="space-y-1">
                                         <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
@@ -1760,6 +1760,31 @@ export default function CustomerDetail() {
                                     >
                                       {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
                                       Reboot Device
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="w-full h-7 text-xs border-blue-500/30 text-blue-600"
+                                      onClick={async () => {
+                                        setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+                                        try {
+                                          toast({ title: "Updating firmware...", description: "Downloading latest stable firmware. Device will reboot automatically. This may take 1-2 minutes." });
+                                          await doShellyRpc(device, "Shelly.Update", { stage: "stable" });
+                                          toast({ title: "Firmware update started", description: "Wait 2 minutes, then tap Detect Sensors again." });
+                                          await new Promise(r => setTimeout(r, 120000));
+                                          await checkAddonStatus(device);
+                                          await pollDeviceLocally(device);
+                                        } catch (err: any) {
+                                          toast({ title: "Firmware update failed", description: err.message, variant: "destructive" });
+                                        } finally {
+                                          setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+                                        }
+                                      }}
+                                      disabled={addonLoading[device.id]}
+                                      data-testid={`button-update-fw-${device.id}`}
+                                    >
+                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <TrendingUp className="w-3 h-3 mr-1" />}
+                                      Update Firmware (OTA)
                                     </Button>
                                   </div>
                                 )}
