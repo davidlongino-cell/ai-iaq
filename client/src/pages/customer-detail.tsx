@@ -292,46 +292,59 @@ export default function CustomerDetail() {
   const [monitoringActive, setMonitoringActive] = useState(true);
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const pollFailCountRef = useRef<Record<string, number>>({});
+
   const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
     const useNative = typeof (window as any).Capacitor !== "undefined";
-    try {
-      let statusData: any = null;
-      if (useNative) {
-        const { CapacitorHttp } = await import("@capacitor/core");
-        const headers: Record<string, string> = {};
-        if (device.authUser && device.authPass) {
-          headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
-        }
-        const res = await CapacitorHttp.get({
-          url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
-          headers,
-          connectTimeout: 5000,
-          readTimeout: 5000,
-        });
-        if (res.status === 200 && res.data) {
-          statusData = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-        }
-      } else {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const headers: Record<string, string> = {};
-        if (device.authUser && device.authPass) {
-          headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
-        }
-        try {
-          const res = await fetch(`http://${device.deviceIp}/rpc/Shelly.GetStatus`, { signal: controller.signal, headers });
-          clearTimeout(timeout);
-          if (res.ok) statusData = await res.json();
-        } catch {
-          clearTimeout(timeout);
-          const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/poll`);
-          const serverData = await res.json();
-          if (serverData.online) {
-            statusData = { _fromServer: true, ...serverData };
+
+    const attemptPoll = async (attempt: number): Promise<any> => {
+      try {
+        if (useNative) {
+          const { CapacitorHttp } = await import("@capacitor/core");
+          const headers: Record<string, string> = {};
+          if (device.authUser && device.authPass) {
+            headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
+          }
+          const res = await CapacitorHttp.get({
+            url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
+            headers,
+            connectTimeout: 8000,
+            readTimeout: 8000,
+          });
+          if (res.status === 200 && res.data) {
+            return typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+          }
+        } else {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
+          const headers: Record<string, string> = {};
+          if (device.authUser && device.authPass) {
+            headers["Authorization"] = `Basic ${btoa(`${device.authUser}:${device.authPass}`)}`;
+          }
+          try {
+            const res = await fetch(`http://${device.deviceIp}/rpc/Shelly.GetStatus`, { signal: controller.signal, headers });
+            clearTimeout(timeout);
+            if (res.ok) return await res.json();
+          } catch {
+            clearTimeout(timeout);
+            const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/poll`);
+            const serverData = await res.json();
+            if (serverData.online) return { _fromServer: true, ...serverData };
           }
         }
+      } catch {
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 1000));
+          return attemptPoll(attempt + 1);
+        }
       }
+      return null;
+    };
+
+    try {
+      const statusData = await attemptPoll(0);
       if (statusData) {
+        pollFailCountRef.current[device.id] = 0;
         if (statusData._fromServer) {
           setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...statusData, online: true, lastPollAt: new Date().toISOString() } }));
         } else {
@@ -374,10 +387,18 @@ export default function CustomerDetail() {
           } catch {}
         }
       } else {
-        setLiveMonitorData(prev => ({ ...prev, [device.id]: { online: false, lastPollAt: new Date().toISOString() } }));
+        const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
+        pollFailCountRef.current[device.id] = failCount;
+        if (failCount >= 3) {
+          setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
+        }
       }
     } catch {
-      setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
+      const failCount = (pollFailCountRef.current[device.id] || 0) + 1;
+      pollFailCountRef.current[device.id] = failCount;
+      if (failCount >= 3) {
+        setLiveMonitorData(prev => ({ ...prev, [device.id]: { ...(prev[device.id] || {}), online: false, lastPollAt: new Date().toISOString() } }));
+      }
     }
   }, []);
 
