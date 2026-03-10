@@ -379,35 +379,36 @@ export default function CustomerDetail() {
     }
   }, []);
 
+  const doShellyRpc = useCallback(async (device: ShellyDevice, method: string, body?: any) => {
+    const cap = (window as any).Capacitor;
+    if (cap?.Plugins?.CapacitorHttp) {
+      const resp = await cap.Plugins.CapacitorHttp.post({
+        url: `http://${device.deviceIp}/rpc`,
+        headers: { "Content-Type": "application/json" },
+        data: { id: 1, method, params: body || {} },
+        connectTimeout: 8000,
+        readTimeout: 8000,
+      });
+      if (resp.status === 200) return resp.data?.result ?? resp.data;
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const resp = await fetch(`http://${device.deviceIp}/rpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: 1, method, params: body || {} }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const json = await resp.json();
+    return json.result ?? json;
+  }, []);
+
   const enableAddonLocally = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
     try {
-      const doRpc = async (method: string, body?: any) => {
-        const cap = (window as any).Capacitor;
-        if (cap?.Plugins?.CapacitorHttp) {
-          const resp = await cap.Plugins.CapacitorHttp.post({
-            url: `http://${device.deviceIp}/rpc`,
-            headers: { "Content-Type": "application/json" },
-            data: { id: 1, method, params: body || {} },
-            connectTimeout: 8000,
-            readTimeout: 8000,
-          });
-          if (resp.status === 200) return resp.data?.result;
-          throw new Error(`HTTP ${resp.status}`);
-        }
-        const resp = await fetch(`http://${device.deviceIp}/rpc`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: 1, method, params: body || {} }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const json = await resp.json();
-        return json.result;
-      };
-      await doRpc("Sys.SetConfig", { config: { device: { addon_type: "sensor" } } });
+      await doShellyRpc(device, "Sys.SetConfig", { config: { device: { addon_type: "sensor" } } });
       toast({ title: "Add-On enabled", description: "Rebooting device to detect sensors..." });
-      await doRpc("Shelly.Reboot");
+      await doShellyRpc(device, "Shelly.Reboot");
       await new Promise(r => setTimeout(r, 12000));
       await checkAddonStatus(device);
       await pollDeviceLocally(device);
@@ -425,7 +426,74 @@ export default function CustomerDetail() {
     } finally {
       setAddonLoading(prev => ({ ...prev, [device.id]: false }));
     }
-  }, [toast, checkAddonStatus, pollDeviceLocally]);
+  }, [toast, checkAddonStatus, pollDeviceLocally, doShellyRpc]);
+
+  const scanAndAddSensors = useCallback(async (device: ShellyDevice) => {
+    setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+    try {
+      toast({ title: "Scanning for sensors...", description: "Running OneWire scan on Add-On" });
+      let scanResult: any;
+      try {
+        scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
+      } catch {
+        toast({ title: "OneWire scan not available", description: "Your firmware may not support sensor scanning. Try updating firmware.", variant: "destructive" });
+        return;
+      }
+
+      const addresses: string[] = scanResult?.addrs || scanResult?.result?.addrs || [];
+      if (addresses.length === 0) {
+        toast({ title: "No sensors found on wire", description: "Check the DS18B20 wiring: Red→3.3V, Black→GND, Yellow→Data", variant: "destructive" });
+        setAddonStatus(prev => ({
+          ...prev,
+          [device.id]: { ...prev[device.id], scanResult: "No sensors found on OneWire bus. Check wiring." },
+        }));
+        return;
+      }
+
+      toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
+
+      let existingPeripherals: any[] = [];
+      try {
+        const periph = await doShellyRpc(device, "SensorAddon.GetPeripherals");
+        existingPeripherals = periph?.peripherals || [];
+      } catch {}
+
+      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr));
+
+      let addedCount = 0;
+      for (const addr of addresses) {
+        if (existingAddrs.has(addr)) continue;
+        try {
+          const cid = 100 + addedCount + existingPeripherals.length;
+          await doShellyRpc(device, "SensorAddon.AddPeripheral", {
+            type: "ds18b20",
+            attrs: { cid, addr },
+          });
+          addedCount++;
+        } catch (e: any) {
+          console.warn("Failed to add sensor", addr, e);
+        }
+      }
+
+      if (addedCount > 0) {
+        toast({ title: `Added ${addedCount} sensor(s)`, description: "Rebooting to activate..." });
+        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+        await new Promise(r => setTimeout(r, 12000));
+      } else {
+        toast({ title: "Sensors already registered", description: "Rebooting to refresh..." });
+        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+        await new Promise(r => setTimeout(r, 12000));
+      }
+
+      await checkAddonStatus(device);
+      await pollDeviceLocally(device);
+      toast({ title: "Scan complete", description: "Check if sensors are now showing." });
+    } catch (err: any) {
+      toast({ title: "Sensor scan failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+    }
+  }, [toast, doShellyRpc, checkAddonStatus, pollDeviceLocally]);
 
   const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
@@ -1629,7 +1697,20 @@ export default function CustomerDetail() {
                                 )}
                                 {status.addonEnabled && status.sensors.length === 0 && (
                                   <div className="space-y-1.5">
-                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors detected. Try rebooting the device.</p>
+                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Tap below to scan the wire and register any connected DS18B20 sensors.</p>
+                                    {status.scanResult && (
+                                      <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      className="w-full h-7 text-xs"
+                                      onClick={() => scanAndAddSensors(device)}
+                                      disabled={addonLoading[device.id]}
+                                      data-testid={`button-scan-sensors-${device.id}`}
+                                    >
+                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Search className="w-3 h-3 mr-1" />}
+                                      Scan & Register Sensors
+                                    </Button>
                                     <Button
                                       size="sm"
                                       variant="outline"
