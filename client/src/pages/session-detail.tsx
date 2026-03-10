@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link, useLocation } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +42,7 @@ import { calculatePerformance } from "@/lib/hvac-diagnostics";
 export default function SessionDetail() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const goBack = useGoBack("/sessions");
   const { toast } = useToast();
 
   const { data: session, isLoading: loadingSession } = useQuery<TestSession>({
@@ -212,11 +214,9 @@ export default function SessionDetail() {
       <div className="p-6 max-w-6xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
-            <Link href="/sessions">
-              <Button variant="ghost" size="icon" data-testid="button-back">
-                <ArrowLeft className="w-4 h-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back">
+              <ArrowLeft className="w-4 h-4" />
+            </Button>
             <div>
               <h1 className="text-xl font-bold tracking-tight" data-testid="text-session-name">
                 {session.name}

@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link, useLocation } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import type { Report, TestSession } from "@shared/schema";
 export default function ReportEdit() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const goBack = useGoBack(`/reports/${id}`);
   const { toast } = useToast();
 
   const { data: report, isLoading } = useQuery<Report>({
@@ -364,11 +366,9 @@ export default function ReportEdit() {
       <div className="p-6 max-w-5xl mx-auto space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
-            <Link href={`/reports/${id}`}>
-              <Button variant="ghost" size="icon" data-testid="button-back-to-report">
-                <ArrowLeft className="w-4 h-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back-to-report">
+              <ArrowLeft className="w-4 h-4" />
+            </Button>
             <h1 className="text-xl font-bold tracking-tight">Edit Report</h1>
           </div>
           <div className="flex items-center gap-2">

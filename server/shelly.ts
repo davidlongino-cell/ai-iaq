@@ -237,17 +237,22 @@ export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollR
     .where(eq(shellyDevices.id, deviceId));
 
   if (result.online) {
-    await db.insert(shellyReadings).values({
-      deviceId,
-      customerId: device.customerId,
-      apower: result.apower ?? null,
-      voltage: result.voltage ?? null,
-      current: result.current ?? null,
-      energyTotal: result.energyTotal ?? null,
-      deviceTempC: result.deviceTempC ?? null,
-      sensorData: result.sensors.length > 0 ? result.sensors : null,
-      online: "true",
-    });
+    const lastInsert = lastReadingInsert.get(deviceId) || 0;
+    const nowMs = Date.now();
+    if (nowMs - lastInsert >= READING_THROTTLE_MS) {
+      lastReadingInsert.set(deviceId, nowMs);
+      await db.insert(shellyReadings).values({
+        deviceId,
+        customerId: device.customerId,
+        apower: result.apower ?? null,
+        voltage: result.voltage ?? null,
+        current: result.current ?? null,
+        energyTotal: result.energyTotal ?? null,
+        deviceTempC: result.deviceTempC ?? null,
+        sensorData: result.sensors.length > 0 ? result.sensors : null,
+        online: "true",
+      });
+    }
   }
 
   return result;
@@ -340,17 +345,22 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
           .set({ lastStatus: result })
           .where(eq(shellyDevices.id, device.id));
         if (result.online) {
-          await db.insert(shellyReadings).values({
-            deviceId: device.id,
-            customerId: device.customerId,
-            apower: result.apower ?? null,
-            voltage: result.voltage ?? null,
-            current: result.current ?? null,
-            energyTotal: result.energyTotal ?? null,
-            deviceTempC: result.deviceTempC ?? null,
-            sensorData: result.sensors.length > 0 ? result.sensors : null,
-            online: "true",
-          });
+          const lastInsert = lastReadingInsert.get(device.id) || 0;
+          const nowMs = Date.now();
+          if (nowMs - lastInsert >= READING_THROTTLE_MS) {
+            lastReadingInsert.set(device.id, nowMs);
+            await db.insert(shellyReadings).values({
+              deviceId: device.id,
+              customerId: device.customerId,
+              apower: result.apower ?? null,
+              voltage: result.voltage ?? null,
+              current: result.current ?? null,
+              energyTotal: result.energyTotal ?? null,
+              deviceTempC: result.deviceTempC ?? null,
+              sensorData: result.sensors.length > 0 ? result.sensors : null,
+              online: "true",
+            });
+          }
         }
         results.set(device.id, result);
       } catch {
@@ -458,17 +468,22 @@ export async function processWebhookData(
       .set({ lastStatus: updated })
       .where(eq(shellyDevices.id, deviceDbId));
 
-    await db.insert(shellyReadings).values({
-      deviceId: deviceDbId,
-      customerId: device.customerId,
-      apower: updated.apower ?? null,
-      voltage: updated.voltage ?? null,
-      current: updated.current ?? null,
-      energyTotal: updated.energyTotal ?? null,
-      deviceTempC: updated.deviceTempC ?? null,
-      sensorData: sensors.length > 0 ? sensors : null,
-      online: "true",
-    });
+    const lastInsert = lastReadingInsert.get(deviceDbId) || 0;
+    const nowMs = Date.now();
+    if (nowMs - lastInsert >= READING_THROTTLE_MS) {
+      lastReadingInsert.set(deviceDbId, nowMs);
+      await db.insert(shellyReadings).values({
+        deviceId: deviceDbId,
+        customerId: device.customerId,
+        apower: updated.apower ?? null,
+        voltage: updated.voltage ?? null,
+        current: updated.current ?? null,
+        energyTotal: updated.energyTotal ?? null,
+        deviceTempC: updated.deviceTempC ?? null,
+        sensorData: sensors.length > 0 ? sensors : null,
+        online: "true",
+      });
+    }
 
     return updated;
   }

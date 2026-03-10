@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -38,6 +39,7 @@ interface SessionImage {
 
 export default function ReportDetail() {
   const { id } = useParams<{ id: string }>();
+  const goBack = useGoBack("/reports");
 
   const { data: report, isLoading } = useQuery<Report>({
     queryKey: ["/api/reports", id],
@@ -129,11 +131,9 @@ export default function ReportDetail() {
       <div className="p-6 max-w-5xl mx-auto space-y-6 print:p-0">
         <div className="flex items-center justify-between gap-4 flex-wrap print:hidden">
           <div className="flex items-center gap-3">
-            <Link href="/reports">
-              <Button variant="ghost" size="icon" data-testid="button-back">
-                <ArrowLeft className="w-4 h-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back">
+              <ArrowLeft className="w-4 h-4" />
+            </Button>
             <div>
               <h1 className="text-xl font-bold tracking-tight" data-testid="text-report-title">
                 {report.title}

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -290,6 +291,7 @@ const tabIcons: { id: TabId; icon: any; label: string }[] = [
 
 export default function Gauges() {
   const [, navigate] = useLocation();
+  const goBack = useGoBack("/");
   const { toast } = useToast();
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [selectedReadingIdx, setSelectedReadingIdx] = useState<number>(-1);
@@ -1414,11 +1416,9 @@ export default function Gauges() {
       <div className="p-4 max-w-lg mx-auto space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Link href="/">
-              <Button variant="ghost" size="icon" data-testid="button-back-gauges">
-                <ArrowLeft className="w-4 h-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back-gauges">
+              <ArrowLeft className="w-4 h-4" />
+            </Button>
             <h1 className="text-lg font-bold tracking-tight" data-testid="text-gauges-title">Gauges</h1>
           </div>
           <div className="flex items-center gap-1">

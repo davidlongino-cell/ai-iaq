@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +44,7 @@ const rangeToHours: Record<TimeRange, number> = {
 export default function DeviceMonitor() {
   const params = useParams<{ id: string }>();
   const [timeRange, setTimeRange] = useState<TimeRange>("24h");
+  const goBack = useGoBack("/monitoring");
 
   const { data: device, isLoading: deviceLoading } = useQuery<ShellyDevice | null>({
     queryKey: ["/api/shelly/devices", params.id],
@@ -114,9 +116,7 @@ export default function DeviceMonitor() {
     return (
       <div className="p-4 md:p-6 max-w-4xl mx-auto text-center">
         <p className="text-muted-foreground">Device not found</p>
-        <Link href="/monitoring">
-          <Button variant="outline" className="mt-4" data-testid="button-back">Back to Monitoring</Button>
-        </Link>
+        <Button variant="outline" className="mt-4" onClick={goBack} data-testid="button-back">Back to Monitoring</Button>
       </div>
     );
   }
@@ -133,11 +133,9 @@ export default function DeviceMonitor() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-center gap-3">
-        <Link href={device.customerId ? `/customers/${device.customerId}` : "/monitoring"}>
-          <Button variant="ghost" size="icon" data-testid="button-back">
-            <ArrowLeft className="w-4 h-4" />
-          </Button>
-        </Link>
+        <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back">
+          <ArrowLeft className="w-4 h-4" />
+        </Button>
         <div className="flex-1">
           <h1 className="text-xl font-bold flex items-center gap-2" data-testid="text-device-name">
             <Activity className="w-5 h-5" />

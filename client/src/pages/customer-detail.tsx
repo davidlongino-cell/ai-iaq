@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -101,6 +102,7 @@ function WarrantyBadge({ equipId }: { equipId: string }) {
 
 export default function CustomerDetail() {
   const params = useParams<{ id: string }>();
+  const goBack = useGoBack("/customers");
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
   const [editData, setEditData] = useState<Partial<Customer>>({});
@@ -1067,7 +1069,7 @@ export default function CustomerDetail() {
     return (
       <div className="p-4 text-center">
         <p className="text-muted-foreground">Customer not found</p>
-        <Link href="/customers"><Button variant="link">Back to Customers</Button></Link>
+        <Button variant="link" onClick={goBack}>Back to Customers</Button>
       </div>
     );
   }
@@ -1075,11 +1077,9 @@ export default function CustomerDetail() {
   return (
     <div className="p-4 max-w-4xl mx-auto space-y-4">
       <div className="flex items-center gap-2">
-        <Link href="/customers">
-          <Button variant="ghost" size="icon" data-testid="button-back-customers">
-            <ArrowLeft className="w-4 h-4" />
-          </Button>
-        </Link>
+        <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back-customers">
+          <ArrowLeft className="w-4 h-4" />
+        </Button>
         <h1 className="text-xl font-bold flex-1" data-testid="text-customer-name">{customer.name}</h1>
         {!editing ? (
           <Button variant="outline" size="sm" onClick={() => { setEditing(true); setEditData(customer); }} data-testid="button-edit-customer">
