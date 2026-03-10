@@ -1752,9 +1752,100 @@ export default function CustomerDetail() {
                             liquid: "Liquid Line",
                             humidity: "Humidity",
                           };
+
+                          const sensorByRole: Record<string, any> = {};
+                          data.sensors.forEach((s: any) => {
+                            const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+                            const role = roles[sensorKey];
+                            if (role) sensorByRole[role] = s;
+                          });
+
+                          const supplyTemp = sensorByRole.supply?.tF ?? null;
+                          const returnTemp = sensorByRole.return?.tF ?? null;
+                          const suctionTemp = sensorByRole.suction?.tF ?? null;
+                          const liquidTemp = sensorByRole.liquid?.tF ?? null;
+                          const deltaT = (supplyTemp != null && returnTemp != null) ? (returnTemp - supplyTemp) : null;
+
+                          const hasRoles = Object.keys(sensorByRole).length > 0;
+
+                          const diagnostics: { label: string; value: string; status: "ok" | "warn" | "critical" | "info"; detail: string }[] = [];
+                          if (deltaT != null) {
+                            const dtStatus = deltaT >= 14 && deltaT <= 22 ? "ok" : deltaT >= 10 && deltaT <= 25 ? "warn" : "critical";
+                            diagnostics.push({
+                              label: "Delta-T (Return − Supply)",
+                              value: `${deltaT.toFixed(1)}°F`,
+                              status: dtStatus,
+                              detail: dtStatus === "ok" ? "Normal cooling split (14-22°F)" : dtStatus === "warn" ? "Slightly outside normal range" : deltaT < 14 ? "Low split — possible airflow issue, dirty filter, or low charge" : "High split — possible low airflow or restricted duct",
+                            });
+                          }
+                          if (supplyTemp != null) {
+                            const saStatus = supplyTemp >= 45 && supplyTemp <= 60 ? "ok" : supplyTemp >= 38 && supplyTemp <= 65 ? "warn" : "critical";
+                            diagnostics.push({
+                              label: "Supply Air Temp",
+                              value: `${supplyTemp.toFixed(1)}°F`,
+                              status: saStatus,
+                              detail: saStatus === "ok" ? "Normal supply air range" : supplyTemp < 45 ? "Very cold — possible freeze-up risk" : "Warm supply — check charge, airflow, compressor",
+                            });
+                          }
+                          if (returnTemp != null) {
+                            const raStatus = returnTemp >= 70 && returnTemp <= 80 ? "ok" : returnTemp >= 65 && returnTemp <= 85 ? "warn" : "critical";
+                            diagnostics.push({
+                              label: "Return Air Temp",
+                              value: `${returnTemp.toFixed(1)}°F`,
+                              status: raStatus,
+                              detail: raStatus === "ok" ? "Normal indoor range" : "Outside typical indoor comfort range",
+                            });
+                          }
+                          if (suctionTemp != null) {
+                            const slStatus = suctionTemp >= 35 && suctionTemp <= 65 ? "ok" : suctionTemp < 32 ? "critical" : "warn";
+                            diagnostics.push({
+                              label: "Suction Line Temp",
+                              value: `${suctionTemp.toFixed(1)}°F`,
+                              status: slStatus,
+                              detail: slStatus === "ok" ? "Normal suction temperature" : suctionTemp < 32 ? "Below freezing — possible freeze-up, low airflow, or TXV issue" : "Elevated — possible low charge or restriction",
+                            });
+                          }
+                          if (liquidTemp != null) {
+                            const llStatus = liquidTemp >= 80 && liquidTemp <= 115 ? "ok" : liquidTemp >= 70 && liquidTemp <= 125 ? "warn" : "critical";
+                            diagnostics.push({
+                              label: "Liquid Line Temp",
+                              value: `${liquidTemp.toFixed(1)}°F`,
+                              status: llStatus,
+                              detail: llStatus === "ok" ? "Normal liquid line range" : liquidTemp > 115 ? "High — possible overcharge, dirty condenser, or high ambient" : "Low — possible undercharge or restriction",
+                            });
+                          }
+                          if (suctionTemp != null && liquidTemp != null) {
+                            const approxSubcool = liquidTemp - 90;
+                            const approxSuperheat = suctionTemp - 40;
+                            if (approxSubcool > -20 && approxSubcool < 40) {
+                              diagnostics.push({
+                                label: "Est. Subcooling (vs 90°F sat)",
+                                value: `${approxSubcool.toFixed(1)}°F`,
+                                status: "info",
+                                detail: "Estimated using 90°F sat condensing. Use actual pressures for precise value.",
+                              });
+                            }
+                            if (approxSuperheat > -10 && approxSuperheat < 40) {
+                              diagnostics.push({
+                                label: "Est. Superheat (vs 40°F sat)",
+                                value: `${approxSuperheat.toFixed(1)}°F`,
+                                status: "info",
+                                detail: "Estimated using 40°F sat evaporating. Use actual pressures for precise value.",
+                              });
+                            }
+                          }
+
+                          const statusColors = {
+                            ok: "bg-emerald-500/10 border-emerald-500/30 text-emerald-700",
+                            warn: "bg-amber-500/10 border-amber-500/30 text-amber-700",
+                            critical: "bg-red-500/10 border-red-500/30 text-red-700",
+                            info: "bg-blue-500/10 border-blue-500/30 text-blue-700",
+                          };
+                          const statusIcons = { ok: "✓", warn: "⚠", critical: "✕", info: "ℹ" };
+
                           return (
-                            <div className="border-t pt-2">
-                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">External Sensors</div>
+                            <div className="border-t pt-2 space-y-2">
+                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">Live Sensor Readings</div>
                               <div className="grid grid-cols-2 gap-2">
                                 {data.sensors.map((s: any, i: number) => {
                                   const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
@@ -1767,11 +1858,30 @@ export default function CustomerDetail() {
                                       <div className="text-sm font-bold">
                                         {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
                                       </div>
-                                      {role && <div className="text-[8px] font-medium mt-0.5 opacity-70">{sensorKey}</div>}
+                                      {!role && <div className="text-[8px] font-medium mt-0.5 opacity-50">{sensorKey}</div>}
                                     </div>
                                   );
                                 })}
                               </div>
+                              {hasRoles && diagnostics.length > 0 && (
+                                <div className="space-y-1.5 mt-2">
+                                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">System Diagnostics</div>
+                                  {diagnostics.map((d, i) => (
+                                    <div key={i} className={`border rounded-lg p-2 ${statusColors[d.status]}`} data-testid={`diagnostic-${i}`}>
+                                      <div className="flex items-center justify-between">
+                                        <div className="text-[10px] font-medium">{statusIcons[d.status]} {d.label}</div>
+                                        <div className="text-sm font-bold">{d.value}</div>
+                                      </div>
+                                      <div className="text-[9px] opacity-80 mt-0.5">{d.detail}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {!hasRoles && data.sensors.length > 0 && (
+                                <div className="text-[10px] text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 text-center">
+                                  Assign sensor roles below to enable system diagnostics
+                                </div>
+                              )}
                             </div>
                           );
                         })()}
