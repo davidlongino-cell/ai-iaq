@@ -1,0 +1,994 @@
+"""
+HVAC TEMPERATURE-ONLY PREDICTIVE MAINTENANCE ENGINE
+==================================================
+
+This version includes:
+- temperature-only monitoring
+- operating state detection
+- baseline drift detection
+- alert creation
+- alert suppression / deduping
+- console alert output
+- alert history storage
+- health score
+- simple in-memory history
+
+Paste into Replit as a single file to start building.
+"""
+
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+import time
+import math
+import statistics
+
+
+# ============================================================
+# SECTION 1 — CONFIG
+# ============================================================
+
+CONFIG: Dict[str, Any] = {
+    "device_config": {
+        "device_id": "airhandler_001",
+        "site_name": "Customer Home",
+        "equipment_type": "air_handler_temp_only",
+        "sensor_map": {
+            "return_air_temp_f": "ds18b20_1",
+            "supply_air_temp_f": "ds18b20_2",
+            "suction_line_temp_f": "ds18b20_3",
+            "liquid_line_temp_f": "ds18b20_4",
+            "spare_temp_f": "ds18b20_5",
+        },
+        "calibration": {
+            "temperature_offsets_f": {
+                "return_air_temp_f": 0.0,
+                "supply_air_temp_f": 0.0,
+                "suction_line_temp_f": 0.0,
+                "liquid_line_temp_f": 0.0,
+                "spare_temp_f": 0.0,
+            }
+        },
+        "thresholds": {
+            "cooling_split_low_f": 10.0,
+            "cooling_split_normal_low_f": 16.0,
+            "cooling_split_normal_high_f": 22.0,
+            "heating_split_low_f": 15.0,
+            "heating_split_normal_low_f": 25.0,
+            "heating_split_normal_high_f": 60.0,
+            "high_supply_temp_f": 140.0,
+            "critical_supply_temp_f": 160.0,
+            "coil_freeze_supply_temp_f": 45.0,
+            "coil_freeze_suction_temp_f": 34.0,
+            "sensor_stuck_minutes": 30,
+            "abnormal_runtime_minutes": 90,
+            "state_off_deadband_f": 3.0,
+            "state_cooling_split_trigger_f": 8.0,
+            "state_heating_split_trigger_f": 15.0,
+            "sudden_change_split_f": 6.0,
+        },
+        "baseline": {
+            "cooling": {
+                "cooling_split_avg_f": 18.0,
+                "cooling_split_stddev_f": 2.0,
+                "suction_line_temp_avg_f": 55.0,
+                "liquid_line_temp_avg_f": 95.0,
+                "return_air_pull_down_rate_f_per_hr": 1.8,
+            },
+            "heating": {
+                "heating_split_avg_f": 32.0,
+                "heating_split_stddev_f": 4.0,
+                "supply_air_temp_avg_f": 102.0,
+                "return_air_warmup_rate_f_per_hr": 2.2,
+            },
+        },
+        "alert_delivery": {
+            "console_enabled": True,
+            "store_history": True,
+            "suppress_duplicates_within_minutes": 30,
+        },
+    }
+}
+
+
+# ============================================================
+# SECTION 2 — RUNTIME STORAGE
+# ============================================================
+
+@dataclass
+class RuntimeState:
+    telemetry_history: List[Dict[str, Any]] = field(default_factory=list)
+    alert_history: List[Dict[str, Any]] = field(default_factory=list)
+    active_cycle: Dict[str, Any] = field(default_factory=dict)
+
+
+RUNTIME = RuntimeState()
+
+
+# ============================================================
+# SECTION 3 — BASIC HELPERS
+# ============================================================
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).astimezone().isoformat()
+
+
+def current_epoch() -> float:
+    return time.time()
+
+
+def safe_float(value: Any) -> Optional[float]:
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def mean_or_none(values: List[float]) -> Optional[float]:
+    cleaned = [v for v in values if v is not None]
+    if not cleaned:
+        return None
+    return statistics.mean(cleaned)
+
+
+def stddev_or_default(values: List[float], default: float = 1.0) -> float:
+    cleaned = [v for v in values if v is not None]
+    if len(cleaned) < 2:
+        return default
+    try:
+        return statistics.stdev(cleaned)
+    except statistics.StatisticsError:
+        return default
+
+
+def minutes_between(ts1: float, ts2: float) -> float:
+    return abs(ts2 - ts1) / 60.0
+
+
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+# ============================================================
+# SECTION 4 — SENSOR INPUT STUB
+# Replace this with your actual Shelly / API read function.
+# ============================================================
+
+def read_shelly_inputs() -> Dict[str, Any]:
+    """
+    Replace this with live Shelly input reads.
+    This is just demo data.
+    """
+    return {
+        "timestamp": now_iso(),
+        "device_id": CONFIG["device_config"]["device_id"],
+        "raw": {
+            "return_air_temp_f": 72.0,
+            "supply_air_temp_f": 58.0,
+            "suction_line_temp_f": 46.0,
+            "liquid_line_temp_f": 98.0,
+            "spare_temp_f": 74.0,
+
+            # Set these to None or remove them if you truly have no calls.
+            "blower_call": True,
+            "cool_call": True,
+            "heat_call": False,
+            "compressor_call": True,
+
+            "outdoor_temp_f": 89.0,
+            "indoor_temp_f": 73.0,
+        }
+    }
+
+
+# ============================================================
+# SECTION 5 — CALIBRATION
+# ============================================================
+
+def apply_temp_calibration(config: Dict[str, Any], raw: Dict[str, Any]) -> Dict[str, Any]:
+    cal = config["device_config"]["calibration"]["temperature_offsets_f"]
+    out = dict(raw)
+
+    for key, offset in cal.items():
+        if key in out and out[key] is not None:
+            out[key] = safe_float(out[key])
+            if out[key] is not None:
+                out[key] += offset
+
+    return out
+
+
+# ============================================================
+# SECTION 6 — HISTORY HELPERS
+# ============================================================
+
+def update_history(runtime: RuntimeState, raw: Dict[str, Any], derived: Dict[str, Any], alerts: List[Dict[str, Any]]) -> None:
+    runtime.telemetry_history.append({
+        "epoch": current_epoch(),
+        "timestamp": now_iso(),
+        "raw": dict(raw),
+        "derived": dict(derived),
+        "alerts": list(alerts),
+    })
+
+    # Keep only last 24 hours at 1-minute polling ~= 1440 entries.
+    if len(runtime.telemetry_history) > 2000:
+        runtime.telemetry_history = runtime.telemetry_history[-2000:]
+
+
+def get_recent_history(runtime: RuntimeState, minutes: int = 60) -> List[Dict[str, Any]]:
+    cutoff = current_epoch() - (minutes * 60)
+    return [h for h in runtime.telemetry_history if h["epoch"] >= cutoff]
+
+
+def rate_of_change(runtime: RuntimeState, key: str, source: str = "raw", lookback_minutes: int = 10) -> Optional[float]:
+    recent = get_recent_history(runtime, lookback_minutes)
+    if len(recent) < 2:
+        return None
+
+    first = recent[0].get(source, {}).get(key)
+    last = recent[-1].get(source, {}).get(key)
+
+    first = safe_float(first)
+    last = safe_float(last)
+    if first is None or last is None:
+        return None
+
+    elapsed_minutes = minutes_between(recent[0]["epoch"], recent[-1]["epoch"])
+    if elapsed_minutes <= 0:
+        return None
+
+    return (last - first) / elapsed_minutes
+
+
+def moving_average(runtime: RuntimeState, key: str, n: int = 10, source: str = "derived") -> Optional[float]:
+    values: List[float] = []
+    for item in runtime.telemetry_history[-n:]:
+        value = item.get(source, {}).get(key)
+        value = safe_float(value)
+        if value is not None:
+            values.append(value)
+    return mean_or_none(values)
+
+
+def sensor_appears_stuck(runtime: RuntimeState, key: str, stuck_minutes: int) -> bool:
+    recent = get_recent_history(runtime, stuck_minutes)
+    if len(recent) < 5:
+        return False
+
+    values: List[float] = []
+    for item in recent:
+        value = safe_float(item["raw"].get(key))
+        if value is not None:
+            values.append(value)
+
+    if len(values) < 5:
+        return False
+
+    return max(values) - min(values) < 0.2
+
+
+def history_has_recent_high_severity_alerts(runtime: RuntimeState, minutes: int = 60) -> bool:
+    cutoff = current_epoch() - (minutes * 60)
+    for alert in runtime.alert_history:
+        if alert.get("epoch", 0) >= cutoff and alert.get("severity") in {"high", "critical"}:
+            return True
+    return False
+
+
+def rolling_update(bucket: Dict[str, Any], key: str, value: float, alpha: float = 0.15) -> None:
+    current = bucket.get(key)
+    if current is None:
+        bucket[key] = value
+    else:
+        bucket[key] = (current * (1 - alpha)) + (value * alpha)
+
+
+# ============================================================
+# SECTION 7 — STATE DETECTION
+# ============================================================
+
+def has_call_signals(raw: Dict[str, Any]) -> bool:
+    keys = ["blower_call", "cool_call", "heat_call", "compressor_call"]
+    return all(k in raw and raw[k] is not None for k in keys)
+
+
+def determine_operating_state(raw: Dict[str, Any]) -> str:
+    blower = bool(raw.get("blower_call", False))
+    cool = bool(raw.get("cool_call", False))
+    heat = bool(raw.get("heat_call", False))
+    compressor = bool(raw.get("compressor_call", False))
+
+    if not blower and not cool and not heat and not compressor:
+        return "off"
+
+    if blower and not cool and not heat and not compressor:
+        return "fan_only"
+
+    if blower and cool and compressor:
+        return "cooling"
+
+    if blower and heat and compressor:
+        return "heatpump_heating"
+
+    if blower and heat and not compressor:
+        return "electric_heat_or_aux"
+
+    return "unknown"
+
+
+def infer_state_temp_only(raw: Dict[str, Any], config: Dict[str, Any]) -> str:
+    ra = safe_float(raw.get("return_air_temp_f"))
+    sa = safe_float(raw.get("supply_air_temp_f"))
+    suction = safe_float(raw.get("suction_line_temp_f"))
+
+    if ra is None or sa is None:
+        return "unknown"
+
+    dt = sa - ra
+    thresholds = config["device_config"]["thresholds"]
+
+    deadband = thresholds["state_off_deadband_f"]
+    cool_trigger = thresholds["state_cooling_split_trigger_f"]
+    heat_trigger = thresholds["state_heating_split_trigger_f"]
+
+    if abs(dt) < deadband:
+        return "off_or_fan_only"
+
+    if (ra - sa) >= cool_trigger:
+        return "cooling"
+
+    if (sa - ra) >= heat_trigger:
+        return "heating"
+
+    if suction is not None and suction < (ra - 8):
+        return "cooling"
+
+    return "unknown"
+
+
+# ============================================================
+# SECTION 8 — DERIVED VALUES
+# ============================================================
+
+def calculate_derived_values_temp_only(raw: Dict[str, Any], config: Dict[str, Any], runtime: RuntimeState) -> Dict[str, Any]:
+    derived: Dict[str, Any] = {}
+
+    if has_call_signals(raw):
+        state = determine_operating_state(raw)
+    else:
+        state = infer_state_temp_only(raw, config)
+
+    derived["operating_state"] = state
+
+    ra = safe_float(raw.get("return_air_temp_f"))
+    sa = safe_float(raw.get("supply_air_temp_f"))
+    suction = safe_float(raw.get("suction_line_temp_f"))
+    liquid = safe_float(raw.get("liquid_line_temp_f"))
+
+    derived["delta_t_air_f"] = (sa - ra) if ra is not None and sa is not None else None
+    derived["cooling_split_f"] = (ra - sa) if ra is not None and sa is not None else None
+    derived["heating_split_f"] = (sa - ra) if ra is not None and sa is not None else None
+    derived["suction_vs_return_delta_f"] = (ra - suction) if ra is not None and suction is not None else None
+    derived["liquid_vs_return_delta_f"] = (liquid - ra) if liquid is not None and ra is not None else None
+
+    derived["supply_rate_of_change_f_per_min"] = rate_of_change(runtime, "supply_air_temp_f", source="raw", lookback_minutes=10)
+    derived["return_rate_of_change_f_per_min"] = rate_of_change(runtime, "return_air_temp_f", source="raw", lookback_minutes=10)
+    derived["delta_t_rate_of_change_f_per_min"] = rate_of_change(runtime, "delta_t_air_f", source="derived", lookback_minutes=10)
+
+    return derived
+
+
+# ============================================================
+# SECTION 9 — ALERT BUILDER / ACTION MAP
+# ============================================================
+
+def recommended_action_for(alert_id: str) -> str:
+    actions = {
+        "sensor_offline": "Check sensor wiring, addressing, power, and communication.",
+        "sensor_stuck": "Inspect sensor placement, attachment, and update frequency.",
+        "sensor_out_of_range": "Verify reading against known conditions and inspect wiring.",
+        "sensor_disagreement": "Inspect probe placement and verify pipe probe attachment.",
+
+        "poor_cooling_capacity": "Check airflow first, then inspect refrigerant-side performance.",
+        "degrading_cooling_trend": "Compare performance to prior healthy cycles and inspect filter and coil.",
+        "long_runtime_low_effect": "Inspect thermostat demand, airflow, coil condition, and system capacity.",
+        "coil_freeze_risk": "Check airflow immediately, then inspect evaporator and refrigerant conditions.",
+
+        "weak_heating_output": "Inspect heating source performance, sequencing, and delivered airflow.",
+        "heating_performance_declining": "Compare current temperature rise to historical operation and inspect heat delivery.",
+
+        "possible_low_airflow": "Inspect filter, blower wheel, blower speed, evaporator cleanliness, and static pressure.",
+        "sudden_airflow_change": "Inspect recent changes in filter condition, blower settings, duct condition, or panel position.",
+
+        "high_supply_temp": "Inspect airflow and verify unit is not overheating.",
+        "critical_supply_temp": "Inspect system immediately for dangerous overheating or control failure.",
+
+        "possible_low_charge_or_capacity_loss": "Verify airflow first, then inspect refrigerant circuit performance.",
+        "possible_restriction_or_high_head_behavior": "Inspect outdoor airflow, metering behavior, and liquid-line temperature trends.",
+        "possible_floodback_or_freeze_risk": "Inspect evaporator condition, airflow, and suction-side behavior.",
+    }
+    return actions.get(alert_id, "Inspect system operation and compare against baseline.")
+
+
+def build_alert(
+    alert_id: str,
+    severity: str,
+    category: str,
+    title: str,
+    message: str,
+    raw: Dict[str, Any],
+    derived: Dict[str, Any],
+    baseline_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    return {
+        "alert_id": alert_id,
+        "timestamp": now_iso(),
+        "severity": severity,
+        "category": category,
+        "title": title,
+        "message": message,
+        "raw_values": dict(raw),
+        "derived_values": dict(derived),
+        "baseline_comparison": baseline_data or {},
+        "recommended_action": recommended_action_for(alert_id),
+    }
+
+
+# ============================================================
+# SECTION 10 — SENSOR HEALTH RULES
+# ============================================================
+
+def evaluate_sensor_health(config: Dict[str, Any], raw: Dict[str, Any], runtime: RuntimeState) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+
+    critical_keys = ["return_air_temp_f", "supply_air_temp_f"]
+    optional_keys = ["suction_line_temp_f", "liquid_line_temp_f", "spare_temp_f"]
+
+    for key in critical_keys:
+        if raw.get(key) is None:
+            alerts.append(build_alert(
+                alert_id="sensor_offline",
+                severity="high",
+                category="sensor",
+                title=f"Sensor offline: {key}",
+                message=f"No value available for {key}.",
+                raw=raw,
+                derived={},
+            ))
+
+    for key in critical_keys + optional_keys:
+        val = safe_float(raw.get(key))
+        if val is not None and (val < -40 or val > 250):
+            alerts.append(build_alert(
+                alert_id="sensor_out_of_range",
+                severity="high",
+                category="sensor",
+                title=f"Sensor out of range: {key}",
+                message=f"{key} has an implausible reading of {val:.1f}F.",
+                raw=raw,
+                derived={},
+            ))
+
+    stuck_minutes = config["device_config"]["thresholds"]["sensor_stuck_minutes"]
+    for key in critical_keys + optional_keys:
+        if sensor_appears_stuck(runtime, key, stuck_minutes):
+            alerts.append(build_alert(
+                alert_id="sensor_stuck",
+                severity="medium",
+                category="sensor",
+                title=f"Sensor may be stuck: {key}",
+                message=f"{key} has not changed meaningfully for {stuck_minutes} minutes during active operation.",
+                raw=raw,
+                derived={},
+            ))
+
+    ra = safe_float(raw.get("return_air_temp_f"))
+    sa = safe_float(raw.get("supply_air_temp_f"))
+    suction = safe_float(raw.get("suction_line_temp_f"))
+    liquid = safe_float(raw.get("liquid_line_temp_f"))
+
+    if ra is not None and sa is not None and suction is not None and liquid is not None:
+        if liquid < suction - 20:
+            alerts.append(build_alert(
+                alert_id="sensor_disagreement",
+                severity="medium",
+                category="sensor",
+                title="Sensor disagreement",
+                message="Pipe temperature relationships are inconsistent with expected physics.",
+                raw=raw,
+                derived={},
+            ))
+
+    return alerts
+
+
+# ============================================================
+# SECTION 11 — HARD THRESHOLD RULES
+# ============================================================
+
+def evaluate_temp_only_thresholds(raw: Dict[str, Any], derived: Dict[str, Any], config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    state = derived["operating_state"]
+    thresholds = config["device_config"]["thresholds"]
+
+    cooling_split = safe_float(derived.get("cooling_split_f"))
+    heating_split = safe_float(derived.get("heating_split_f"))
+    supply = safe_float(raw.get("supply_air_temp_f"))
+    suction = safe_float(raw.get("suction_line_temp_f"))
+
+    if state == "cooling" and cooling_split is not None and cooling_split < thresholds["cooling_split_low_f"]:
+        alerts.append(build_alert(
+            "poor_cooling_capacity",
+            "high",
+            "cooling",
+            "Poor cooling capacity",
+            "Cooling split is below expected threshold.",
+            raw,
+            derived,
+        ))
+
+    if state == "cooling" and suction is not None and supply is not None:
+        if suction < thresholds["coil_freeze_suction_temp_f"] or supply < thresholds["coil_freeze_supply_temp_f"]:
+            alerts.append(build_alert(
+                "coil_freeze_risk",
+                "high",
+                "cooling",
+                "Freeze risk detected",
+                "Suction or supply temperature suggests coil freeze risk.",
+                raw,
+                derived,
+            ))
+
+    if state in ["heating", "electric_heat_or_aux", "heatpump_heating"] and heating_split is not None and heating_split < thresholds["heating_split_low_f"]:
+        alerts.append(build_alert(
+            "weak_heating_output",
+            "high",
+            "heating",
+            "Weak heating output",
+            "Heating split is below expected threshold.",
+            raw,
+            derived,
+        ))
+
+    if state in ["heating", "electric_heat_or_aux", "heatpump_heating"] and heating_split is not None and heating_split > thresholds["heating_split_normal_high_f"]:
+        alerts.append(build_alert(
+            "possible_low_airflow",
+            "high",
+            "airflow",
+            "Possible low airflow",
+            "Heating temperature rise is too high.",
+            raw,
+            derived,
+        ))
+
+    if supply is not None and supply > thresholds["high_supply_temp_f"]:
+        alerts.append(build_alert(
+            "high_supply_temp",
+            "high",
+            "safety",
+            "High supply temperature",
+            "Supply air temperature is above normal safe range.",
+            raw,
+            derived,
+        ))
+
+    if supply is not None and supply > thresholds["critical_supply_temp_f"]:
+        alerts.append(build_alert(
+            "critical_supply_temp",
+            "critical",
+            "safety",
+            "Critical supply temperature",
+            "Supply air temperature is dangerously high.",
+            raw,
+            derived,
+        ))
+
+    return alerts
+
+
+# ============================================================
+# SECTION 12 — BASELINE DRIFT RULES
+# ============================================================
+
+def evaluate_temp_only_baseline_drift(raw: Dict[str, Any], derived: Dict[str, Any], config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    baseline = config["device_config"]["baseline"]
+    state = derived["operating_state"]
+
+    if state == "cooling":
+        current = safe_float(derived.get("cooling_split_f"))
+        avg = baseline["cooling"]["cooling_split_avg_f"]
+        std = baseline["cooling"]["cooling_split_stddev_f"]
+
+        if current is not None and current < (avg - 2 * std):
+            alerts.append(build_alert(
+                "degrading_cooling_trend",
+                "medium",
+                "cooling",
+                "Cooling trend degrading",
+                "Cooling split is below learned baseline.",
+                raw,
+                derived,
+                {"baseline_avg": avg, "baseline_stddev": std},
+            ))
+
+        suction = safe_float(raw.get("suction_line_temp_f"))
+        if suction is not None and suction > baseline["cooling"]["suction_line_temp_avg_f"] + 8:
+            alerts.append(build_alert(
+                "possible_low_charge_or_capacity_loss",
+                "medium",
+                "refrigeration",
+                "Possible low charge or capacity loss",
+                "Suction line temperature is warmer than baseline during cooling.",
+                raw,
+                derived,
+                {"baseline_suction": baseline["cooling"]["suction_line_temp_avg_f"]},
+            ))
+
+        liquid = safe_float(raw.get("liquid_line_temp_f"))
+        if liquid is not None and liquid > baseline["cooling"]["liquid_line_temp_avg_f"] + 10:
+            alerts.append(build_alert(
+                "possible_restriction_or_high_head_behavior",
+                "medium",
+                "refrigeration",
+                "Possible restriction or elevated head behavior",
+                "Liquid line temperature is above baseline during cooling.",
+                raw,
+                derived,
+                {"baseline_liquid": baseline["cooling"]["liquid_line_temp_avg_f"]},
+            ))
+
+        if suction is not None and suction < baseline["cooling"]["suction_line_temp_avg_f"] - 8:
+            alerts.append(build_alert(
+                "possible_floodback_or_freeze_risk",
+                "high",
+                "refrigeration",
+                "Possible floodback or freeze risk",
+                "Suction line temperature is abnormally low compared with baseline.",
+                raw,
+                derived,
+                {"baseline_suction": baseline["cooling"]["suction_line_temp_avg_f"]},
+            ))
+
+    if state in ["heating", "electric_heat_or_aux", "heatpump_heating", "heating"]:
+        current = safe_float(derived.get("heating_split_f"))
+        avg = baseline["heating"]["heating_split_avg_f"]
+        std = baseline["heating"]["heating_split_stddev_f"]
+
+        if current is not None and current < (avg - 2 * std):
+            alerts.append(build_alert(
+                "heating_performance_declining",
+                "medium",
+                "heating",
+                "Heating performance declining",
+                "Heating split is below learned baseline.",
+                raw,
+                derived,
+                {"baseline_avg": avg, "baseline_stddev": std},
+            ))
+
+        if current is not None and current > (avg + 2 * std):
+            alerts.append(build_alert(
+                "possible_low_airflow",
+                "high",
+                "airflow",
+                "Low airflow inferred from heating split",
+                "Heating split is above learned baseline.",
+                raw,
+                derived,
+                {"baseline_avg": avg, "baseline_stddev": std},
+            ))
+
+    return alerts
+
+
+# ============================================================
+# SECTION 13 — RUNTIME / LOW EFFECT RULE
+# ============================================================
+
+def update_active_cycle(runtime: RuntimeState, raw: Dict[str, Any], derived: Dict[str, Any]) -> None:
+    state = derived["operating_state"]
+    epoch = current_epoch()
+
+    tracked_states = {"cooling", "heating", "electric_heat_or_aux", "heatpump_heating"}
+
+    if state not in tracked_states:
+        runtime.active_cycle = {}
+        return
+
+    current_state = runtime.active_cycle.get("state")
+    if current_state != state:
+        runtime.active_cycle = {
+            "state": state,
+            "start_epoch": epoch,
+            "start_return_air_temp_f": safe_float(raw.get("return_air_temp_f")),
+            "start_supply_air_temp_f": safe_float(raw.get("supply_air_temp_f")),
+        }
+
+
+def evaluate_runtime_effects(raw: Dict[str, Any], derived: Dict[str, Any], cycle_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    state = derived["operating_state"]
+
+    if not cycle_data:
+        return alerts
+
+    start_epoch = cycle_data.get("start_epoch")
+    if not start_epoch:
+        return alerts
+
+    runtime_minutes = minutes_between(start_epoch, current_epoch())
+    start_return_temp = safe_float(cycle_data.get("start_return_air_temp_f"))
+    current_return_temp = safe_float(raw.get("return_air_temp_f"))
+
+    if state == "cooling" and runtime_minutes > 45 and start_return_temp is not None and current_return_temp is not None:
+        return_drop = start_return_temp - current_return_temp
+        if return_drop < 1.5:
+            alerts.append(build_alert(
+                "long_runtime_low_effect",
+                "medium",
+                "cooling",
+                "Long runtime with weak cooling effect",
+                "System has been cooling for an extended period with little return-air temperature reduction.",
+                raw,
+                derived,
+            ))
+
+    return alerts
+
+
+# ============================================================
+# SECTION 14 — SUDDEN CHANGE RULE
+# ============================================================
+
+def evaluate_sudden_change(raw: Dict[str, Any], derived: Dict[str, Any], runtime: RuntimeState, config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+
+    current = safe_float(derived.get("cooling_split_f"))
+    recent_avg = moving_average(runtime, "cooling_split_f", n=10, source="derived")
+    threshold = config["device_config"]["thresholds"]["sudden_change_split_f"]
+
+    if current is not None and recent_avg is not None:
+        if abs(current - recent_avg) > threshold:
+            alerts.append(build_alert(
+                "sudden_airflow_change",
+                "medium",
+                "airflow",
+                "System behavior changed suddenly",
+                "Temperature split changed sharply compared with recent history.",
+                raw,
+                derived,
+                {"recent_average": recent_avg},
+            ))
+
+    return alerts
+
+
+# ============================================================
+# SECTION 15 — HEALTH SCORE
+# ============================================================
+
+def calculate_health_score(alerts: List[Dict[str, Any]]) -> int:
+    score = 100
+    penalty_map = {
+        "critical": 30,
+        "high": 20,
+        "medium": 10,
+        "low": 5,
+    }
+    for alert in alerts:
+        score -= penalty_map.get(alert["severity"], 0)
+    return int(clamp(score, 0, 100))
+
+
+# ============================================================
+# SECTION 16 — DUPLICATE ALERT SUPPRESSION
+# ============================================================
+
+def is_duplicate_alert(runtime: RuntimeState, config: Dict[str, Any], alert: Dict[str, Any]) -> bool:
+    suppress_minutes = config["device_config"]["alert_delivery"]["suppress_duplicates_within_minutes"]
+    cutoff = current_epoch() - (suppress_minutes * 60)
+
+    for old in reversed(runtime.alert_history):
+        if old.get("epoch", 0) < cutoff:
+            break
+        if old.get("alert_id") == alert.get("alert_id"):
+            return True
+
+    return False
+
+
+def filter_duplicate_alerts(runtime: RuntimeState, config: Dict[str, Any], alerts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    filtered: List[Dict[str, Any]] = []
+    for alert in alerts:
+        if not is_duplicate_alert(runtime, config, alert):
+            filtered.append(alert)
+    return filtered
+
+
+# ============================================================
+# SECTION 17 — ALERT DELIVERY / DISPLAY
+# ============================================================
+
+def push_alerts(runtime: RuntimeState, config: Dict[str, Any], alerts: List[Dict[str, Any]]) -> None:
+    if not alerts:
+        return
+
+    delivery = config["device_config"]["alert_delivery"]
+
+    for alert in alerts:
+        alert["epoch"] = current_epoch()
+
+        if delivery["store_history"]:
+            runtime.alert_history.append(dict(alert))
+
+        if delivery["console_enabled"]:
+            print("=" * 70)
+            print(f"[{alert['severity'].upper()}] {alert['title']}")
+            print(f"Time: {alert['timestamp']}")
+            print(f"Category: {alert['category']}")
+            print(f"Message: {alert['message']}")
+            print(f"Action: {alert['recommended_action']}")
+            print("- Raw Values -")
+            for k, v in alert["raw_values"].items():
+                print(f"  {k}: {v}")
+            print("- Derived Values -")
+            for k, v in alert["derived_values"].items():
+                print(f"  {k}: {v}")
+            if alert["baseline_comparison"]:
+                print("- Baseline Comparison -")
+                for k, v in alert["baseline_comparison"].items():
+                    print(f"  {k}: {v}")
+            print("=" * 70)
+            print()
+
+    # Keep alert history trimmed
+    if len(runtime.alert_history) > 5000:
+        runtime.alert_history = runtime.alert_history[-5000:]
+
+
+def show_alert_history(runtime: RuntimeState, limit: int = 20) -> None:
+    print("\nRECENT ALERT HISTORY")
+    print("-" * 70)
+    for alert in runtime.alert_history[-limit:]:
+        print(f"{alert['timestamp']} | {alert['severity'].upper()} | {alert['alert_id']} | {alert['title']}")
+
+
+# ============================================================
+# SECTION 18 — BASELINE UPDATE
+# ============================================================
+
+def maybe_update_baselines_temp_only(config: Dict[str, Any], raw: Dict[str, Any], derived: Dict[str, Any], runtime: RuntimeState) -> None:
+    state = derived["operating_state"]
+
+    if state not in ["cooling", "heating", "electric_heat_or_aux", "heatpump_heating"]:
+        return
+
+    if history_has_recent_high_severity_alerts(runtime):
+        return
+
+    baseline = config["device_config"]["baseline"]
+
+    if state == "cooling":
+        cooling_split = safe_float(derived.get("cooling_split_f"))
+        suction = safe_float(raw.get("suction_line_temp_f"))
+        liquid = safe_float(raw.get("liquid_line_temp_f"))
+
+        if cooling_split is not None:
+            rolling_update(baseline["cooling"], "cooling_split_avg_f", cooling_split)
+
+        if suction is not None:
+            rolling_update(baseline["cooling"], "suction_line_temp_avg_f", suction)
+
+        if liquid is not None:
+            rolling_update(baseline["cooling"], "liquid_line_temp_avg_f", liquid)
+
+        recent_splits = [
+            safe_float(item["derived"].get("cooling_split_f"))
+            for item in get_recent_history(runtime, 240)
+        ]
+        baseline["cooling"]["cooling_split_stddev_f"] = stddev_or_default(recent_splits, default=2.0)
+
+    if state in ["heating", "electric_heat_or_aux", "heatpump_heating", "heating"]:
+        heating_split = safe_float(derived.get("heating_split_f"))
+        supply = safe_float(raw.get("supply_air_temp_f"))
+
+        if heating_split is not None:
+            rolling_update(baseline["heating"], "heating_split_avg_f", heating_split)
+
+        if supply is not None:
+            rolling_update(baseline["heating"], "supply_air_temp_avg_f", supply)
+
+        recent_splits = [
+            safe_float(item["derived"].get("heating_split_f"))
+            for item in get_recent_history(runtime, 240)
+        ]
+        baseline["heating"]["heating_split_stddev_f"] = stddev_or_default(recent_splits, default=4.0)
+
+
+# ============================================================
+# SECTION 19 — MAIN PROCESSOR
+# ============================================================
+
+def process_telemetry_temp_only(
+    config: Dict[str, Any],
+    telemetry: Dict[str, Any],
+    runtime: RuntimeState,
+) -> Dict[str, Any]:
+    raw = apply_temp_calibration(config, telemetry["raw"])
+    derived = calculate_derived_values_temp_only(raw, config, runtime)
+
+    update_active_cycle(runtime, raw, derived)
+
+    alerts: List[Dict[str, Any]] = []
+    alerts.extend(evaluate_sensor_health(config, raw, runtime))
+    alerts.extend(evaluate_temp_only_thresholds(raw, derived, config))
+    alerts.extend(evaluate_temp_only_baseline_drift(raw, derived, config))
+    alerts.extend(evaluate_sudden_change(raw, derived, runtime, config))
+    alerts.extend(evaluate_runtime_effects(raw, derived, runtime.active_cycle))
+
+    alerts = filter_duplicate_alerts(runtime, config, alerts)
+
+    derived["health_score"] = calculate_health_score(alerts)
+
+    update_history(runtime, raw, derived, alerts)
+    maybe_update_baselines_temp_only(config, raw, derived, runtime)
+
+    return {
+        "timestamp": telemetry.get("timestamp", now_iso()),
+        "device_id": telemetry.get("device_id", config["device_config"]["device_id"]),
+        "raw": raw,
+        "derived": derived,
+        "alerts": alerts,
+    }
+
+
+# ============================================================
+# SECTION 20 — STORAGE / DASHBOARD STUBS
+# Replace with DB, API, email, SMS, etc.
+# ============================================================
+
+def save_result(result: Dict[str, Any]) -> None:
+    # Replace with SQLite, Postgres, JSON file, etc.
+    pass
+
+
+def publish_dashboard(result: Dict[str, Any]) -> None:
+    # Replace with Flask/FastAPI/WebSocket/UI update.
+    print(
+        f"{result['timestamp']} | "
+        f"State={result['derived'].get('operating_state')} | "
+        f"CoolingSplit={result['derived'].get('cooling_split_f')} | "
+        f"HeatingSplit={result['derived'].get('heating_split_f')} | "
+        f"Health={result['derived'].get('health_score')}"
+    )
+
+
+# ============================================================
+# SECTION 21 — MAIN LOOP
+# ============================================================
+
+def main(poll_seconds: int = 60) -> None:
+    print("Starting HVAC predictive maintenance engine...\n")
+    while True:
+        telemetry = read_shelly_inputs()
+        result = process_telemetry_temp_only(CONFIG, telemetry, RUNTIME)
+
+        save_result(result)
+        publish_dashboard(result)
+        push_alerts(RUNTIME, CONFIG, result["alerts"])
+
+        time.sleep(poll_seconds)
+
+
+# ============================================================
+# SECTION 22 — ENTRY POINT
+# ============================================================
+
+if __name__ == "__main__":
+    # For fast testing in Replit, use poll_seconds=5.
+    main(poll_seconds=5)
