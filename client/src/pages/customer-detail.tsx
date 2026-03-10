@@ -354,6 +354,7 @@ export default function CustomerDetail() {
             deviceTempC: sw.temperature?.tC ?? null,
             deviceTempF: sw.temperature?.tF ?? null,
             totalEnergy: sw.aenergy?.total ?? null,
+            relayOn: sw.output ?? false,
             sensors,
             lastPollAt: new Date().toISOString(),
           };
@@ -570,6 +571,26 @@ export default function CustomerDetail() {
       setAddonLoading(prev => ({ ...prev, [device.id]: false }));
     }
   }, [toast, doShellyRpc, checkAddonStatus, pollDeviceLocally]);
+
+  const [relayToggling, setRelayToggling] = useState<Record<number, boolean>>({});
+  const toggleRelay = useCallback(async (device: ShellyDevice, turnOn: boolean) => {
+    setRelayToggling(prev => ({ ...prev, [device.id]: true }));
+    try {
+      const result = await doShellyRpc(device, "Switch.Set", { id: 0, on: turnOn });
+      if (result?.error) {
+        toast({ title: "Relay Error", description: result.error.message || "Failed to toggle relay", variant: "destructive" });
+      } else {
+        setLiveMonitorData(prev => {
+          const existing = prev[device.id] || {};
+          return { ...prev, [device.id]: { ...existing, relayOn: turnOn } };
+        });
+        toast({ title: `Relay ${turnOn ? "ON" : "OFF"}`, description: `Switch ${turnOn ? "turned on" : "turned off"} successfully` });
+      }
+    } catch (e: any) {
+      toast({ title: "Relay Error", description: e.message || "Failed to toggle relay", variant: "destructive" });
+    }
+    setRelayToggling(prev => ({ ...prev, [device.id]: false }));
+  }, [toast]);
 
   const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
@@ -903,6 +924,7 @@ export default function CustomerDetail() {
           voltage: switchData.voltage ?? 0,
           current: switchData.current ?? 0,
           deviceTempC: switchData.temperature?.tC ?? null,
+          relayOn: switchData.output ?? false,
           sensors,
         };
         setTestResult(result);
@@ -1669,6 +1691,25 @@ export default function CustomerDetail() {
                     </div>
                     {isOnline && data && (
                       <div className="p-3 space-y-3">
+                        <div className="flex items-center justify-between bg-muted/30 rounded-lg p-3 border" data-testid={`relay-toggle-${device.id}`}>
+                          <div className="flex items-center gap-2">
+                            <Power className={`w-5 h-5 ${data.relayOn ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+                            <div>
+                              <div className="text-sm font-semibold">{data.relayOn ? "Relay ON" : "Relay OFF"}</div>
+                              <div className="text-[10px] text-muted-foreground">Switch output control</div>
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant={data.relayOn ? "default" : "outline"}
+                            className={`min-w-[64px] ${data.relayOn ? 'bg-emerald-600 hover:bg-emerald-700' : ''}`}
+                            disabled={relayToggling[device.id]}
+                            onClick={() => toggleRelay(device, !data.relayOn)}
+                            data-testid={`button-relay-${device.id}`}
+                          >
+                            {relayToggling[device.id] ? <Loader2 className="w-4 h-4 animate-spin" /> : data.relayOn ? "ON" : "OFF"}
+                          </Button>
+                        </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-power-${device.id}`}>
                             <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Power</div>
