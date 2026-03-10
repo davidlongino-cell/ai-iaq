@@ -73,7 +73,9 @@ interface MonitoringEntry {
     apower: number | null;
     voltage: number | null;
     healthScore?: number | null;
+    remoteEnabled?: boolean;
   }>;
+  hasRemoteMonitoring?: boolean;
 }
 
 function getGradeColor(grade: number): string {
@@ -182,7 +184,6 @@ function getProblems(entry: MonitoringEntry): Problem[] {
   const { operatingGrade, gradeBreakdown, totalReports, latestDiagnostics, latestRecommendations } = entry;
 
   if (operatingGrade === null || totalReports === 0) {
-    problems.push({ label: "No Reports", value: "", detail: "Complete a diagnostic session to generate baseline data", severity: "missing", causes: [] });
     return problems;
   }
 
@@ -226,6 +227,10 @@ function getProblems(entry: MonitoringEntry): Problem[] {
         causes = getPotentialCauses(diagCheck, diagChecks);
       }
 
+      if (key === "efficiency" && data.value === null) {
+        continue;
+      }
+
       if (causes.length === 0 && key === "efficiency") {
         causes = [{ cause: "No efficiency data recorded", action: "Ensure condenser amperage and voltage are recorded during diagnostics to calculate EER/SEER." }];
       }
@@ -238,15 +243,6 @@ function getProblems(entry: MonitoringEntry): Problem[] {
         detail: causes.length > 0 ? causes[0].cause : (diagCheck?.message || "Check system"),
         severity,
         causes,
-      });
-    } else if (data.status === "unknown" && data.value === null) {
-      const labelName = key === "temperatureSplit" ? "Temp Split" : key === "staticPressure" ? "Static Pressure" : key.charAt(0).toUpperCase() + key.slice(1);
-      problems.push({
-        label: labelName,
-        value: "",
-        detail: "Not measured — include in next diagnostic",
-        severity: "missing",
-        causes: [],
       });
     }
   }
@@ -310,8 +306,7 @@ function ShellyLiveSensors({ devices }: { devices: MonitoringEntry["shellyDevice
   if (allSensors.length === 0) return null;
 
   const assigned = allSensors.filter(s => s.role);
-  const unassigned = allSensors.filter(s => !s.role);
-  const display = [...assigned, ...unassigned];
+  const display = assigned.length > 0 ? assigned : allSensors.slice(0, 3);
 
   const supplyTemp = assigned.find(s => s.role === "supply");
   const returnTemp = assigned.find(s => s.role === "return");
@@ -446,30 +441,28 @@ function CustomerMonitorCard({ entry, onNavigate }: { entry: MonitoringEntry; on
             </div>
 
             {problems.length > 0 && (
-              <div className="mt-1 space-y-1" data-testid={`problems-${customer.id}`}>
-                {problems.filter(p => p.severity !== "missing").map((p, i) => (
-                  <div key={i} className={`text-xs px-2 py-1 rounded-md ${
+              <div className="mt-1.5 flex flex-wrap gap-1" data-testid={`problems-${customer.id}`}>
+                {problems.slice(0, 3).map((p, i) => (
+                  <span key={i} className={`inline-flex items-center text-[11px] px-2 py-0.5 rounded-full font-medium ${
                     p.severity === "fail"
-                      ? "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20"
-                      : "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border border-yellow-500/20"
+                      ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                      : "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
                   }`} data-testid={`problem-tag-${customer.id}-${i}`}>
-                    <span className="font-medium">{p.label}: {p.value}</span> — {p.causes.length > 0 ? p.causes[0].cause : "Check system"}
-                  </div>
+                    {p.label}: {p.value}
+                  </span>
                 ))}
-                {problems.every(p => p.severity === "missing") && (
-                  <div className="text-xs text-muted-foreground px-2 py-1 rounded-md bg-muted border border-muted" data-testid={`problem-tag-${customer.id}-missing`}>
-                    No diagnostic data — run a session to get readings
-                  </div>
+                {problems.length > 3 && (
+                  <span className="text-[11px] text-muted-foreground px-1">+{problems.length - 3} more</span>
                 )}
               </div>
             )}
 
             {problems.length === 0 && operatingGrade !== null && (
               <div className="mt-1">
-                <div className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1" data-testid={`status-ok-${customer.id}`}>
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1" data-testid={`status-ok-${customer.id}`}>
                   <CheckCircle2 className="w-3 h-3" />
-                  All parameters within normal range
-                </div>
+                  All parameters normal
+                </span>
               </div>
             )}
 
@@ -536,9 +529,10 @@ export default function Monitoring() {
     refetchInterval: 15000,
   });
 
-  const gradeCounts = getGradeCounts(monitoringData || []);
+  const monitoredCustomers = (monitoringData || []).filter(entry => entry.hasRemoteMonitoring);
+  const gradeCounts = getGradeCounts(monitoredCustomers);
 
-  const filtered = (monitoringData || []).filter((entry) => {
+  const filtered = monitoredCustomers.filter((entry) => {
     if (!matchesFilter(entry, activeFilter)) return false;
     if (!search) return true;
     const q = search.toLowerCase();
@@ -692,9 +686,9 @@ export default function Monitoring() {
         <Card>
           <CardContent className="p-8 text-center">
             <Monitor className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
-            <h3 className="font-medium mb-1">No Customers Found</h3>
+            <h3 className="font-medium mb-1">No Monitored Customers</h3>
             <p className="text-sm text-muted-foreground">
-              {search ? "No customers match your search." : "Complete test sessions and reports to see customer operating grades here."}
+              {search ? "No monitored customers match your search." : "Enable remote monitoring on a customer's Shelly device to see them here."}
             </p>
           </CardContent>
         </Card>
