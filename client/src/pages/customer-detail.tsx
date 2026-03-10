@@ -440,23 +440,52 @@ export default function CustomerDetail() {
         return;
       }
 
+      let existingPeripherals: any[] = [];
+      let peripheralsRaw: any = null;
+      try {
+        peripheralsRaw = await doShellyRpc(device, "SensorAddon.GetPeripherals");
+        existingPeripherals = peripheralsRaw?.peripherals || [];
+      } catch {}
+
+      let fwVersion = "";
+      try {
+        const sysStatus = await doShellyRpc(device, "Shelly.GetDeviceInfo");
+        fwVersion = sysStatus?.fw_id || sysStatus?.ver || "";
+      } catch {}
+
       const addresses: string[] = scanResult?.addrs || scanResult?.result?.addrs || [];
       if (addresses.length === 0) {
-        toast({ title: "No sensors found on wire", description: "Check the DS18B20 wiring: Red→3.3V, Black→GND, Yellow→Data", variant: "destructive" });
+        let dhtResult: any = null;
+        try {
+          await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "dht22" });
+          toast({ title: "Trying DHT22 registration...", description: "Rebooting to check..." });
+          try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+          await new Promise(r => setTimeout(r, 12000));
+          await checkAddonStatus(device);
+          await pollDeviceLocally(device);
+          dhtResult = "tried";
+        } catch (dhtErr: any) {
+          dhtResult = dhtErr.message;
+        }
+
         setAddonStatus(prev => ({
           ...prev,
-          [device.id]: { ...prev[device.id], scanResult: "No sensors found on OneWire bus. Check wiring." },
+          [device.id]: {
+            ...prev[device.id],
+            scanResult: `OneWire scan: 0 addresses found.${dhtResult === "tried" ? " Tried DHT22 registration — check if sensor appeared." : ""}`,
+            peripherals: existingPeripherals,
+            peripheralsRaw,
+            firmware: fwVersion,
+          },
         }));
+
+        if (dhtResult !== "tried") {
+          toast({ title: "No sensors found on OneWire bus", description: `Peripherals registered: ${existingPeripherals.length}. FW: ${fwVersion || "unknown"}. Try swapping Data & VCC wires.`, variant: "destructive" });
+        }
         return;
       }
 
       toast({ title: `Found ${addresses.length} sensor(s)!`, description: `Addresses: ${addresses.join(", ")}` });
-
-      let existingPeripherals: any[] = [];
-      try {
-        const periph = await doShellyRpc(device, "SensorAddon.GetPeripherals");
-        existingPeripherals = periph?.peripherals || [];
-      } catch {}
 
       const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr));
 
@@ -477,13 +506,11 @@ export default function CustomerDetail() {
 
       if (addedCount > 0) {
         toast({ title: `Added ${addedCount} sensor(s)`, description: "Rebooting to activate..." });
-        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-        await new Promise(r => setTimeout(r, 12000));
       } else {
         toast({ title: "Sensors already registered", description: "Rebooting to refresh..." });
-        try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-        await new Promise(r => setTimeout(r, 12000));
       }
+      try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
+      await new Promise(r => setTimeout(r, 12000));
 
       await checkAddonStatus(device);
       await pollDeviceLocally(device);
@@ -1699,7 +1726,19 @@ export default function CustomerDetail() {
                                   <div className="space-y-1.5">
                                     <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Tap below to scan the wire and register any connected DS18B20 sensors.</p>
                                     {status.scanResult && (
-                                      <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
+                                      <div className="space-y-1">
+                                        <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
+                                        {status.firmware && <p className="text-[10px] text-muted-foreground">Firmware: {status.firmware}</p>}
+                                        {status.peripherals && status.peripherals.length > 0 && (
+                                          <p className="text-[10px] text-muted-foreground">Registered peripherals: {JSON.stringify(status.peripherals)}</p>
+                                        )}
+                                        {status.peripheralsRaw && (
+                                          <details className="mt-1">
+                                            <summary className="text-[9px] text-muted-foreground cursor-pointer">GetPeripherals raw</summary>
+                                            <pre className="text-[8px] bg-muted/50 p-1 rounded mt-0.5 max-h-24 overflow-y-auto break-all whitespace-pre-wrap">{JSON.stringify(status.peripheralsRaw, null, 1)}</pre>
+                                          </details>
+                                        )}
+                                      </div>
                                     )}
                                     <Button
                                       size="sm"
