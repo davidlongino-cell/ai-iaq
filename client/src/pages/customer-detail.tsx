@@ -189,6 +189,7 @@ export default function CustomerDetail() {
 
   const [addonStatus, setAddonStatus] = useState<Record<string, any>>({});
   const [addonLoading, setAddonLoading] = useState<Record<string, boolean>>({});
+  const [localSensorRoles, setLocalSensorRoles] = useState<Record<string, Record<string, string>>>({});
 
   const checkAddonStatus = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
@@ -1737,7 +1738,8 @@ export default function CustomerDetail() {
                           </div>
                         )}
                         {data.sensors && data.sensors.length > 0 && (() => {
-                          const roles = (device.sensorRoles as Record<string, string>) || {};
+                          const dbRoles = (device.sensorRoles as Record<string, string>) || {};
+                          const roles = { ...dbRoles, ...(localSensorRoles[device.id] || {}) };
                           const roleColors: Record<string, string> = {
                             supply: "bg-orange-500/10 border-orange-500/30 text-orange-700",
                             return: "bg-blue-500/10 border-blue-500/30 text-blue-700",
@@ -1927,8 +1929,9 @@ export default function CustomerDetail() {
                                     <div className="space-y-1.5">
                                       {status.sensors.map((s: any, i: number) => {
                                         const hasError = s.raw?.errors && s.raw.errors.length > 0;
-                                        const currentRoles = (device.sensorRoles as Record<string, string>) || {};
-                                        const currentRole = currentRoles[s.key] || "";
+                                        const dbRoles = (device.sensorRoles as Record<string, string>) || {};
+                                        const mergedRoles = { ...dbRoles, ...(localSensorRoles[device.id] || {}) };
+                                        const currentRole = mergedRoles[s.key] || "";
                                         const roleOptions = s.type === "temperature"
                                           ? [{ value: "", label: "Unassigned" }, { value: "supply", label: "Supply Air" }, { value: "return", label: "Return Air" }, { value: "suction", label: "Suction Line" }, { value: "liquid", label: "Liquid Line" }]
                                           : [{ value: "", label: "Unassigned" }, { value: "humidity", label: "Humidity (Return)" }];
@@ -1945,16 +1948,17 @@ export default function CustomerDetail() {
                                                 className="text-[10px] bg-background border rounded px-1.5 py-1 min-w-[100px]"
                                                 value={currentRole}
                                                 onChange={async (e) => {
-                                                  const newRoles = { ...currentRoles };
+                                                  const newRoles = { ...mergedRoles };
                                                   if (e.target.value) {
                                                     newRoles[s.key] = e.target.value;
                                                   } else {
                                                     delete newRoles[s.key];
                                                   }
+                                                  setLocalSensorRoles(prev => ({ ...prev, [device.id]: newRoles }));
                                                   try {
                                                     await apiRequest("PATCH", `/api/shelly/devices/${device.id}`, { sensorRoles: newRoles });
                                                     queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
-                                                    toast({ title: "Role Updated", description: `${s.key} → ${e.target.value || "unassigned"}` });
+                                                    toast({ title: "Role Saved", description: `${s.key} → ${e.target.value || "unassigned"}` });
                                                   } catch (err: any) {
                                                     toast({ title: "Error", description: err.message, variant: "destructive" });
                                                   }
