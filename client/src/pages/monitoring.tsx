@@ -421,6 +421,7 @@ export default function Monitoring() {
 
   const { data: monitoringData, isLoading } = useQuery<MonitoringEntry[]>({
     queryKey: ["/api/customers/monitoring"],
+    refetchInterval: 15000,
   });
 
   const gradeCounts = getGradeCounts(monitoringData || []);

@@ -643,7 +643,7 @@ export default function CustomerDetail() {
 
     pollAll();
 
-    pollIntervalRef.current = setInterval(pollAll, 30000);
+    pollIntervalRef.current = setInterval(pollAll, 10000);
 
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
