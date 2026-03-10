@@ -392,31 +392,93 @@ export default function CustomerDetail() {
     }
   };
 
-  const testGatewayMutation = useMutation({
-    mutationFn: async () => {
-      setTesting(true);
-      const res = await apiRequest("POST", "/api/shelly/test-connection", {
-        deviceIp: gatewayIp,
-        authUser: gatewayAuth.user || undefined,
-        authPass: gatewayAuth.pass || undefined,
-      });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      setTestResult(data);
-      setTestedIp(gatewayIp);
-      setTesting(false);
-      if (data.online) {
-        toast({ title: "Device Found", description: `Power: ${data.apower ?? 0}W | ${data.sensors?.length || 0} sensors detected` });
+  const testGatewayLocal = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const useNative = typeof (window as any).Capacitor !== "undefined";
+      let statusData: any = null;
+
+      if (useNative) {
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (gatewayAuth.user && gatewayAuth.pass) {
+          headers["Authorization"] = `Basic ${btoa(`${gatewayAuth.user}:${gatewayAuth.pass}`)}`;
+        }
+        const res = await CapacitorHttp.get({
+          url: `http://${gatewayIp}/rpc/Shelly.GetStatus`,
+          headers,
+          connectTimeout: 5000,
+          readTimeout: 5000,
+        });
+        if (res.status === 200 && res.data) {
+          statusData = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+        }
       } else {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (gatewayAuth.user && gatewayAuth.pass) {
+          headers["Authorization"] = `Basic ${btoa(`${gatewayAuth.user}:${gatewayAuth.pass}`)}`;
+        }
+        try {
+          const res = await fetch(`http://${gatewayIp}/rpc/Shelly.GetStatus`, { signal: controller.signal, headers });
+          clearTimeout(timeout);
+          if (res.ok) statusData = await res.json();
+        } catch {
+          clearTimeout(timeout);
+          const serverRes = await apiRequest("POST", "/api/shelly/test-connection", {
+            deviceIp: gatewayIp,
+            authUser: gatewayAuth.user || undefined,
+            authPass: gatewayAuth.pass || undefined,
+          });
+          const serverData = await serverRes.json();
+          setTestResult(serverData);
+          setTestedIp(gatewayIp);
+          setTesting(false);
+          if (serverData.online) {
+            toast({ title: "Device Found (via server)", description: `Power: ${serverData.apower ?? 0}W | ${serverData.sensors?.length || 0} sensors detected` });
+          } else {
+            toast({ title: "Connection Failed", description: "Could not reach device at that IP", variant: "destructive" });
+          }
+          return;
+        }
+      }
+
+      if (statusData) {
+        const switchData = statusData["switch:0"] || {};
+        const sensors: any[] = [];
+        for (const [key, value] of Object.entries(statusData)) {
+          if (key.startsWith("temperature:")) {
+            const sId = parseInt(key.split(":")[1]);
+            sensors.push({ id: sId, type: "temperature", label: `Sensor ${sId}`, tC: (value as any)?.tC ?? null, tF: (value as any)?.tF ?? null, rh: null });
+          }
+          if (key.startsWith("humidity:")) {
+            const sId = parseInt(key.split(":")[1]);
+            sensors.push({ id: sId, type: "humidity", label: `Humidity ${sId}`, tC: null, tF: null, rh: (value as any)?.rh ?? null });
+          }
+        }
+        const result = {
+          online: true,
+          apower: switchData.apower ?? 0,
+          voltage: switchData.voltage ?? 0,
+          current: switchData.current ?? 0,
+          deviceTempC: switchData.temperature?.tC ?? null,
+          sensors,
+        };
+        setTestResult(result);
+        setTestedIp(gatewayIp);
+        toast({ title: "Device Found", description: `Power: ${result.apower}W | ${sensors.length} sensors detected` });
+      } else {
+        setTestResult({ online: false });
         toast({ title: "Connection Failed", description: "Could not reach device at that IP", variant: "destructive" });
       }
-    },
-    onError: () => {
-      setTesting(false);
-      toast({ title: "Connection Error", variant: "destructive" });
-    },
-  });
+    } catch {
+      setTestResult({ online: false });
+      toast({ title: "Connection Failed", description: "Could not reach device. Check the IP and make sure you're on the same WiFi.", variant: "destructive" });
+    }
+    setTesting(false);
+  };
 
   const addGatewayMutation = useMutation({
     mutationFn: async () => {
@@ -1017,7 +1079,7 @@ export default function CustomerDetail() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => testGatewayMutation.mutate()}
+                          onClick={() => testGatewayLocal()}
                           disabled={!gatewayIp || testing}
                           data-testid="button-test-gateway"
                         >
