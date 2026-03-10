@@ -187,29 +187,84 @@ export default function CustomerDetail() {
   const [scanResults, setScanResults] = useState<Array<{ ip: string; deviceType: string; name: string; mac: string; sensorCount: number }>>([]);
   const [scanSubnet, setScanSubnet] = useState("");
 
-  const scanNetworkMutation = useMutation({
-    mutationFn: async () => {
-      setScanning(true);
-      setScanResults([]);
-      const res = await apiRequest("POST", "/api/shelly/scan", {
-        subnet: scanSubnet || undefined,
-      });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      setScanResults(data);
-      setScanning(false);
-      if (data.length === 0) {
-        toast({ title: "No Devices Found", description: "No Shelly devices found on common subnets. Try entering the subnet manually (e.g. 192.168.1).", variant: "destructive" });
-      } else {
-        toast({ title: `Found ${data.length} Device${data.length > 1 ? "s" : ""}` });
+  const startLocalScan = async () => {
+    setScanning(true);
+    setScanResults([]);
+    const subnets = scanSubnet
+      ? [scanSubnet]
+      : ["192.168.1", "192.168.0", "192.168.4", "192.168.2", "10.0.0", "10.0.1"];
+    const found: typeof scanResults = [];
+    let scannedCount = 0;
+    const totalToScan = subnets.length * 254;
+
+    for (const sub of subnets) {
+      const batchSize = 30;
+      for (let start = 1; start <= 254; start += batchSize) {
+        const batch: Promise<void>[] = [];
+        for (let i = start; i < Math.min(start + batchSize, 255); i++) {
+          const ip = `${sub}.${i}`;
+          batch.push(
+            (async () => {
+              try {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 1200);
+                const useNative = typeof (window as any).Capacitor !== "undefined";
+                let res: Response;
+                if (useNative) {
+                  const { CapacitorHttp } = await import("@capacitor/core");
+                  const nRes = await CapacitorHttp.get({
+                    url: `http://${ip}/shelly`,
+                    connectTimeout: 1200,
+                    readTimeout: 1200,
+                  });
+                  clearTimeout(timeout);
+                  if (nRes.status === 200 && nRes.data) {
+                    const info = typeof nRes.data === "string" ? JSON.parse(nRes.data) : nRes.data;
+                    if (info.type || info.app || info.model) {
+                      found.push({
+                        ip,
+                        deviceType: info.app || info.type || info.model || "Shelly",
+                        name: info.name || info.id || `Shelly @ ${ip}`,
+                        mac: info.mac || "",
+                        sensorCount: 0,
+                      });
+                      setScanResults([...found]);
+                    }
+                  }
+                  return;
+                }
+                res = await fetch(`http://${ip}/shelly`, { signal: controller.signal, mode: "cors" });
+                clearTimeout(timeout);
+                if (res.ok) {
+                  const info = await res.json();
+                  if (info.type || info.app || info.model) {
+                    found.push({
+                      ip,
+                      deviceType: info.app || info.type || info.model || "Shelly",
+                      name: info.name || info.id || `Shelly @ ${ip}`,
+                      mac: info.mac || "",
+                      sensorCount: 0,
+                    });
+                    setScanResults([...found]);
+                  }
+                }
+              } catch {}
+            })()
+          );
+        }
+        await Promise.allSettled(batch);
+        scannedCount += batchSize;
       }
-    },
-    onError: () => {
-      setScanning(false);
-      toast({ title: "Scan Failed", variant: "destructive" });
-    },
-  });
+      if (found.length > 0 && !scanSubnet) break;
+    }
+
+    setScanning(false);
+    if (found.length === 0) {
+      toast({ title: "No Devices Found", description: "Make sure your phone is on the same WiFi as the Shelly device. Try entering the subnet (e.g. 192.168.1).", variant: "destructive" });
+    } else {
+      toast({ title: `Found ${found.length} Device${found.length > 1 ? "s" : ""}` });
+    }
+  };
 
   const testGatewayMutation = useMutation({
     mutationFn: async () => {
@@ -556,7 +611,7 @@ export default function CustomerDetail() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => scanNetworkMutation.mutate()}
+                        onClick={() => startLocalScan()}
                         disabled={scanning}
                         data-testid="button-scan-network"
                       >
