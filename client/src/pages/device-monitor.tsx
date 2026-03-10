@@ -205,6 +205,59 @@ export default function DeviceMonitor() {
         </div>
       )}
 
+      {isOnline && lastStatus?.sensors && lastStatus.sensors.length > 0 && (() => {
+        const roles = (device?.sensorRoles as Record<string, string>) || {};
+        const roleLabels: Record<string, string> = {
+          supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity",
+        };
+        const roleColors: Record<string, string> = {
+          supply: "border-orange-500/30 bg-orange-500/10",
+          return: "border-blue-500/30 bg-blue-500/10",
+          suction: "border-purple-500/30 bg-purple-500/10",
+          liquid: "border-cyan-500/30 bg-cyan-500/10",
+          humidity: "border-teal-500/30 bg-teal-500/10",
+        };
+        const roleIcons: Record<string, string> = {
+          supply: "🔴", return: "🔵", suction: "🟣", liquid: "🟢", humidity: "💧",
+        };
+        return (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Thermometer className="w-4 h-4" /> Sensor Temperatures
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {lastStatus.sensors.map((s: any, i: number) => {
+                  const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+                  const role = roles[sensorKey];
+                  const label = role ? roleLabels[role] || s.label : s.label || `Sensor ${s.id}`;
+                  const colorClass = role ? roleColors[role] || "" : "";
+                  const icon = role ? roleIcons[role] || "" : "";
+                  return (
+                    <div key={i} className={`border rounded-lg p-3 text-center ${colorClass}`} data-testid={`sensor-card-${s.id}`}>
+                      <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+                        {icon} {label}
+                      </div>
+                      <div className="text-2xl font-bold mt-1">
+                        {s.type === "temperature"
+                          ? `${s.tF?.toFixed(1) ?? (s.tC != null ? ((s.tC * 9/5) + 32).toFixed(1) : "—")}`
+                          : `${s.rh ?? "—"}`}
+                        <span className="text-sm font-normal text-muted-foreground ml-0.5">
+                          {s.type === "temperature" ? "°F" : "% RH"}
+                        </span>
+                      </div>
+                      {!role && <div className="text-[8px] text-muted-foreground mt-0.5">{sensorKey}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       {stats.dataPoints > 0 && (
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
           <div className="bg-muted/30 rounded-lg p-2 text-center">

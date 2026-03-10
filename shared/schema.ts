@@ -296,15 +296,8 @@ export const shellyDevices = pgTable("shelly_devices", {
   deviceType: text("device_type").notNull().default("plus_1pm"),
   authUser: text("auth_user"),
   authPass: text("auth_pass"),
-  sensorMapping: jsonb("sensor_mapping").$type<{
-    switch0?: string;
-    temperature100?: string;
-    temperature101?: string;
-    temperature102?: string;
-    temperature103?: string;
-    temperature104?: string;
-    humidity100?: string;
-  }>(),
+  sensorMapping: jsonb("sensor_mapping").$type<Record<string, string>>(),
+  sensorRoles: jsonb("sensor_roles").$type<Record<string, string>>(),
   lastStatus: jsonb("last_status").$type<{
     online: boolean;
     apower?: number;

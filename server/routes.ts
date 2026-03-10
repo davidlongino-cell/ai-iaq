@@ -2675,13 +2675,14 @@ Example response:
 
   app.patch("/api/shelly/devices/:id", async (req, res) => {
     try {
-      const { name, deviceIp, authUser, authPass, sensorMapping, customerId, sessionId, isActive } = req.body;
+      const { name, deviceIp, authUser, authPass, sensorMapping, sensorRoles, customerId, sessionId, isActive } = req.body;
       const updates: Record<string, any> = {};
       if (name !== undefined) updates.name = name;
       if (deviceIp !== undefined) updates.deviceIp = deviceIp;
       if (authUser !== undefined) updates.authUser = authUser;
       if (authPass !== undefined) updates.authPass = authPass;
       if (sensorMapping !== undefined) updates.sensorMapping = sensorMapping;
+      if (sensorRoles !== undefined) updates.sensorRoles = sensorRoles;
       if (customerId !== undefined) updates.customerId = customerId;
       if (sessionId !== undefined) updates.sessionId = sessionId;
       if (isActive !== undefined) updates.isActive = isActive;

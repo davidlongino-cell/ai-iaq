@@ -1736,21 +1736,45 @@ export default function CustomerDetail() {
                             Total Energy: {(data.totalEnergy / 1000).toFixed(2)} kWh
                           </div>
                         )}
-                        {data.sensors && data.sensors.length > 0 && (
-                          <div className="border-t pt-2">
-                            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">External Sensors</div>
-                            <div className="grid grid-cols-2 gap-2">
-                              {data.sensors.map((s: any, i: number) => (
-                                <div key={i} className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-2 text-center">
-                                  <div className="text-[10px] text-muted-foreground">{s.label}</div>
-                                  <div className="text-sm font-bold">
-                                    {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
-                                  </div>
-                                </div>
-                              ))}
+                        {data.sensors && data.sensors.length > 0 && (() => {
+                          const roles = (device.sensorRoles as Record<string, string>) || {};
+                          const roleColors: Record<string, string> = {
+                            supply: "bg-orange-500/10 border-orange-500/30 text-orange-700",
+                            return: "bg-blue-500/10 border-blue-500/30 text-blue-700",
+                            suction: "bg-purple-500/10 border-purple-500/30 text-purple-700",
+                            liquid: "bg-cyan-500/10 border-cyan-500/30 text-cyan-700",
+                            humidity: "bg-teal-500/10 border-teal-500/30 text-teal-700",
+                          };
+                          const roleLabels: Record<string, string> = {
+                            supply: "Supply Air",
+                            return: "Return Air",
+                            suction: "Suction Line",
+                            liquid: "Liquid Line",
+                            humidity: "Humidity",
+                          };
+                          return (
+                            <div className="border-t pt-2">
+                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">External Sensors</div>
+                              <div className="grid grid-cols-2 gap-2">
+                                {data.sensors.map((s: any, i: number) => {
+                                  const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+                                  const role = roles[sensorKey];
+                                  const colorClass = role ? roleColors[role] || "bg-blue-500/5 border-blue-500/20" : "bg-blue-500/5 border-blue-500/20";
+                                  const label = role ? roleLabels[role] || s.label : s.label;
+                                  return (
+                                    <div key={i} className={`border rounded-lg p-2 text-center ${colorClass}`}>
+                                      <div className="text-[10px] text-muted-foreground">{label}</div>
+                                      <div className="text-sm font-bold">
+                                        {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
+                                      </div>
+                                      {role && <div className="text-[8px] font-medium mt-0.5 opacity-70">{sensorKey}</div>}
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                         <div className="border-t pt-2">
                           <div className="flex items-center justify-between mb-2">
                             <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium flex items-center gap-1">
@@ -1790,14 +1814,47 @@ export default function CustomerDetail() {
                                 </div>
                                 {status.sensors.length > 0 && (
                                   <div className="space-y-1.5">
-                                    <div className="grid grid-cols-2 gap-1.5">
+                                    <div className="space-y-1.5">
                                       {status.sensors.map((s: any, i: number) => {
                                         const hasError = s.raw?.errors && s.raw.errors.length > 0;
+                                        const currentRoles = (device.sensorRoles as Record<string, string>) || {};
+                                        const currentRole = currentRoles[s.key] || "";
+                                        const roleOptions = s.type === "temperature"
+                                          ? [{ value: "", label: "Unassigned" }, { value: "supply", label: "Supply Air" }, { value: "return", label: "Return Air" }, { value: "suction", label: "Suction Line" }, { value: "liquid", label: "Liquid Line" }]
+                                          : [{ value: "", label: "Unassigned" }, { value: "humidity", label: "Humidity (Return)" }];
                                         return (
-                                          <div key={i} className={`border rounded p-1.5 text-center ${hasError ? 'bg-red-500/5 border-red-500/20' : 'bg-blue-500/5 border-blue-500/20'}`}>
-                                            <div className="text-[9px] text-muted-foreground">{s.key}</div>
-                                            <div className="text-xs font-bold">
-                                              {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
+                                          <div key={i} className={`border rounded p-2 ${hasError ? 'bg-red-500/5 border-red-500/20' : 'bg-blue-500/5 border-blue-500/20'}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                              <div className="text-left">
+                                                <div className="text-[9px] text-muted-foreground">{s.key}</div>
+                                                <div className="text-xs font-bold">
+                                                  {s.type === "temperature" ? `${s.value?.tF?.toFixed(1) ?? s.value?.tC?.toFixed(1) ?? "—"}°${s.value?.tF ? "F" : "C"}` : `${s.value?.rh ?? "—"}% RH`}
+                                                </div>
+                                              </div>
+                                              <select
+                                                className="text-[10px] bg-background border rounded px-1.5 py-1 min-w-[100px]"
+                                                value={currentRole}
+                                                onChange={async (e) => {
+                                                  const newRoles = { ...currentRoles };
+                                                  if (e.target.value) {
+                                                    newRoles[s.key] = e.target.value;
+                                                  } else {
+                                                    delete newRoles[s.key];
+                                                  }
+                                                  try {
+                                                    await apiRequest("PATCH", `/api/shelly/devices/${device.id}`, { sensorRoles: newRoles });
+                                                    queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices"] });
+                                                    toast({ title: "Role Updated", description: `${s.key} → ${e.target.value || "unassigned"}` });
+                                                  } catch (err: any) {
+                                                    toast({ title: "Error", description: err.message, variant: "destructive" });
+                                                  }
+                                                }}
+                                                data-testid={`select-role-${s.key}`}
+                                              >
+                                                {roleOptions.map(opt => (
+                                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                ))}
+                                              </select>
                                             </div>
                                             {hasError && <div className="text-[8px] text-red-500 mt-0.5">Error: {s.raw.errors.join(", ")}</div>}
                                           </div>
