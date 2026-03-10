@@ -1843,7 +1843,7 @@ export default function CustomerDetail() {
                                                   }
                                                   try {
                                                     await apiRequest("PATCH", `/api/shelly/devices/${device.id}`, { sensorRoles: newRoles });
-                                                    queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices"] });
+                                                    queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
                                                     toast({ title: "Role Updated", description: `${s.key} → ${e.target.value || "unassigned"}` });
                                                   } catch (err: any) {
                                                     toast({ title: "Error", description: err.message, variant: "destructive" });
