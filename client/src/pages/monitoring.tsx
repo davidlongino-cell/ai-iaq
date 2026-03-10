@@ -254,6 +254,35 @@ function getProblems(entry: MonitoringEntry): Problem[] {
   return problems;
 }
 
+function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number | null): string {
+  const coolingSplit = returnF - supplyF;
+  const heatingSplit = supplyF - returnF;
+  if (Math.abs(supplyF - returnF) < 3) return "off_or_fan_only";
+  if (coolingSplit >= 8) return "cooling";
+  if (heatingSplit >= 15) return "heating";
+  if (suctionF != null && suctionF < (returnF - 8)) return "cooling";
+  return "unknown";
+}
+
+const stateLabels: Record<string, string> = {
+  off: "Off", off_or_fan_only: "Off / Fan Only", fan_only: "Fan Only",
+  cooling: "Cooling", heating: "Heating", aux_heat: "Aux Heat",
+  heatpump_heating: "Heat Pump", aux_heat_expected: "Aux Heat Expected",
+  defrost_or_mixed_heat: "Defrost/Mixed", electric_heat_or_aux: "Electric Heat",
+  fault_unknown: "Unknown Fault", unknown: "Unknown",
+};
+
+const stateColors: Record<string, string> = {
+  cooling: "bg-blue-500/10 text-blue-600 border-blue-500/30",
+  heating: "bg-orange-500/10 text-orange-600 border-orange-500/30",
+  aux_heat: "bg-orange-500/10 text-orange-600 border-orange-500/30",
+  heatpump_heating: "bg-orange-500/10 text-orange-600 border-orange-500/30",
+  electric_heat_or_aux: "bg-orange-500/10 text-orange-600 border-orange-500/30",
+  off: "bg-muted/50 text-muted-foreground border-muted",
+  off_or_fan_only: "bg-muted/50 text-muted-foreground border-muted",
+  fan_only: "bg-muted/50 text-muted-foreground border-muted",
+};
+
 function ShellyLiveSensors({ devices }: { devices: MonitoringEntry["shellyDevices"] }) {
   if (!devices || devices.length === 0) return null;
   const roleLabels: Record<string, string> = {
@@ -286,18 +315,61 @@ function ShellyLiveSensors({ devices }: { devices: MonitoringEntry["shellyDevice
 
   const supplyTemp = assigned.find(s => s.role === "supply");
   const returnTemp = assigned.find(s => s.role === "return");
-  let deltaT: number | null = null;
-  if (supplyTemp && returnTemp) {
-    const sv = parseFloat(supplyTemp.value);
-    const rv = parseFloat(returnTemp.value);
-    if (!isNaN(sv) && !isNaN(rv)) deltaT = rv - sv;
+  const suctionSensor = assigned.find(s => s.role === "suction");
+  let supplyF: number | null = null;
+  let returnF: number | null = null;
+  let suctionF: number | null = null;
+  if (supplyTemp) supplyF = parseFloat(supplyTemp.value);
+  if (returnTemp) returnF = parseFloat(returnTemp.value);
+  if (suctionSensor) suctionF = parseFloat(suctionSensor.value);
+  if (supplyF != null && isNaN(supplyF)) supplyF = null;
+  if (returnF != null && isNaN(returnF)) returnF = null;
+  if (suctionF != null && isNaN(suctionF)) suctionF = null;
+
+  let inferredState: string | null = null;
+  let coolingSplit: number | null = null;
+  let heatingSplit: number | null = null;
+  if (supplyF != null && returnF != null) {
+    inferredState = inferStateFromTemps(supplyF, returnF, suctionF);
+    coolingSplit = returnF - supplyF;
+    heatingSplit = supplyF - returnF;
+  }
+
+  const isCooling = inferredState === "cooling";
+  const isHeating = inferredState === "heating" || inferredState === "aux_heat" || inferredState === "heatpump_heating" || inferredState === "electric_heat_or_aux";
+  const activeSplit = isCooling ? coolingSplit : isHeating ? heatingSplit : null;
+  const splitLabel = isCooling ? "Cooling Split" : isHeating ? "Heating Split" : "Delta-T";
+
+  let splitColor = "text-muted-foreground";
+  if (activeSplit != null) {
+    if (isCooling) {
+      splitColor = activeSplit >= 16 && activeSplit <= 22 ? "text-emerald-600" :
+                   activeSplit >= 10 && activeSplit <= 25 ? "text-amber-600" : "text-red-600";
+    } else if (isHeating) {
+      splitColor = activeSplit >= 25 && activeSplit <= 60 ? "text-emerald-600" :
+                   activeSplit >= 15 ? "text-amber-600" : "text-red-600";
+    }
+  }
+
+  let splitInterpretation = "";
+  if (isCooling && activeSplit != null) {
+    splitInterpretation = activeSplit < 14 ? " — Low split (airflow/charge issue)" :
+                          activeSplit > 22 ? " — High split (low airflow)" : " — Normal";
+  } else if (isHeating && activeSplit != null) {
+    splitInterpretation = activeSplit < 15 ? " — Weak heating output" :
+                          activeSplit > 60 ? " — High rise (low airflow)" : " — Normal";
   }
 
   return (
     <div className="mt-2 pt-2 border-t border-muted/50">
-      <div className="flex items-center gap-1 mb-1">
+      <div className="flex items-center gap-1.5 mb-1">
         <Thermometer className="w-3 h-3 text-muted-foreground" />
         <span className="text-[9px] uppercase tracking-wider text-muted-foreground font-medium">Live Temps</span>
+        {inferredState && inferredState !== "unknown" && (
+          <span className={`text-[9px] px-1.5 py-0.5 rounded border font-medium ${stateColors[inferredState] || "bg-muted/50 text-muted-foreground border-muted"}`} data-testid="badge-inferred-state">
+            {stateLabels[inferredState] || inferredState.replace(/_/g, " ")}
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
         {display.map((s, i) => (
@@ -306,12 +378,14 @@ function ShellyLiveSensors({ devices }: { devices: MonitoringEntry["shellyDevice
           </span>
         ))}
       </div>
-      {deltaT != null && (
-        <div className={`text-[10px] mt-1 font-medium ${
-          deltaT >= 14 && deltaT <= 22 ? "text-emerald-600" : deltaT >= 10 && deltaT <= 25 ? "text-amber-600" : "text-red-600"
-        }`}>
-          Delta-T: {deltaT.toFixed(1)}°F
-          {deltaT < 14 ? " — Low split (airflow/charge issue)" : deltaT > 22 ? " — High split (low airflow)" : " — Normal"}
+      {activeSplit != null && (
+        <div className={`text-[10px] mt-1 font-medium ${splitColor}`} data-testid="text-split-value">
+          {splitLabel}: {activeSplit.toFixed(1)}°F{splitInterpretation}
+        </div>
+      )}
+      {activeSplit == null && coolingSplit != null && (
+        <div className={`text-[10px] mt-1 font-medium text-muted-foreground`}>
+          Delta-T: {coolingSplit.toFixed(1)}°F
         </div>
       )}
     </div>

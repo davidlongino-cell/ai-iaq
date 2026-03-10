@@ -453,6 +453,40 @@ export default function DeviceMonitor() {
                   <div className="text-sm font-bold">{snapshots[0].deltaTAirF.toFixed(1)}°F</div>
                 </div>
               )}
+              {snapshots[0].coolingSplitF != null && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Cooling Split</div>
+                  <div className={`text-sm font-bold ${
+                    snapshots[0].coolingSplitF >= 16 && snapshots[0].coolingSplitF <= 22 ? "text-emerald-600" :
+                    snapshots[0].coolingSplitF >= 10 && snapshots[0].coolingSplitF <= 25 ? "text-amber-600" : "text-red-600"
+                  }`}>{snapshots[0].coolingSplitF.toFixed(1)}°F</div>
+                </div>
+              )}
+              {snapshots[0].heatingSplitF != null && snapshots[0].heatingSplitF > 0 && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Heating Split</div>
+                  <div className={`text-sm font-bold ${
+                    snapshots[0].heatingSplitF >= 25 && snapshots[0].heatingSplitF <= 60 ? "text-emerald-600" :
+                    snapshots[0].heatingSplitF >= 15 ? "text-amber-600" : "text-red-600"
+                  }`}>{snapshots[0].heatingSplitF.toFixed(1)}°F</div>
+                </div>
+              )}
+              {snapshots[0].supplyRateOfChange != null && Math.abs(snapshots[0].supplyRateOfChange) > 0.3 && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Supply Rate</div>
+                  <div className={`text-sm font-bold ${Math.abs(snapshots[0].supplyRateOfChange) > 1 ? "text-amber-600" : ""}`}>
+                    {snapshots[0].supplyRateOfChange > 0 ? "+" : ""}{snapshots[0].supplyRateOfChange.toFixed(1)}°F/min
+                  </div>
+                </div>
+              )}
+              {snapshots[0].returnRateOfChange != null && Math.abs(snapshots[0].returnRateOfChange) > 0.3 && (
+                <div className="bg-muted/30 rounded-lg p-2 text-center">
+                  <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Return Rate</div>
+                  <div className={`text-sm font-bold ${Math.abs(snapshots[0].returnRateOfChange) > 1 ? "text-amber-600" : ""}`}>
+                    {snapshots[0].returnRateOfChange > 0 ? "+" : ""}{snapshots[0].returnRateOfChange.toFixed(1)}°F/min
+                  </div>
+                </div>
+              )}
               {snapshots[0].cfmEstHeatMode != null && (
                 <div className="bg-muted/30 rounded-lg p-2 text-center">
                   <div className="text-[9px] uppercase tracking-wider text-muted-foreground flex items-center justify-center gap-0.5">

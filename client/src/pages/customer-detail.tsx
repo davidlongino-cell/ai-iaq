@@ -1825,15 +1825,46 @@ export default function CustomerDetail() {
 
                           const hasRoles = Object.keys(sensorByRole).length > 0;
 
+                          let inferredState: string | null = null;
+                          if (supplyTemp != null && returnTemp != null) {
+                            const cs = returnTemp - supplyTemp;
+                            const hs = supplyTemp - returnTemp;
+                            if (Math.abs(supplyTemp - returnTemp) < 3) inferredState = "off_or_fan_only";
+                            else if (cs >= 8) inferredState = "cooling";
+                            else if (hs >= 15) inferredState = "heating";
+                            else if (suctionTemp != null && suctionTemp < (returnTemp - 8)) inferredState = "cooling";
+                            else inferredState = "unknown";
+                          }
+
                           const diagnostics: { label: string; value: string; status: "ok" | "warn" | "critical" | "info"; detail: string }[] = [];
                           if (deltaT != null) {
-                            const dtStatus = deltaT >= 14 && deltaT <= 22 ? "ok" : deltaT >= 10 && deltaT <= 25 ? "warn" : "critical";
-                            diagnostics.push({
-                              label: "Delta-T (Return − Supply)",
-                              value: `${deltaT.toFixed(1)}°F`,
-                              status: dtStatus,
-                              detail: dtStatus === "ok" ? "Normal cooling split (14-22°F)" : dtStatus === "warn" ? "Slightly outside normal range" : deltaT < 14 ? "Low split — possible airflow issue, dirty filter, or low charge" : "High split — possible low airflow or restricted duct",
-                            });
+                            if (inferredState === "cooling") {
+                              const cs = deltaT;
+                              const csStatus = cs >= 16 && cs <= 22 ? "ok" : cs >= 10 && cs <= 25 ? "warn" : "critical";
+                              diagnostics.push({
+                                label: "Cooling Split",
+                                value: `${cs.toFixed(1)}°F`,
+                                status: csStatus,
+                                detail: csStatus === "ok" ? "Normal cooling split (16-22°F)" : csStatus === "warn" ? "Slightly outside normal range" : cs < 16 ? "Low split — possible airflow issue, dirty filter, or low charge" : "High split — possible low airflow or restricted duct",
+                              });
+                            } else if (inferredState === "heating") {
+                              const hs = supplyTemp! - returnTemp!;
+                              const hsStatus = hs >= 25 && hs <= 60 ? "ok" : hs >= 15 ? "warn" : "critical";
+                              diagnostics.push({
+                                label: "Heating Split",
+                                value: `${hs.toFixed(1)}°F`,
+                                status: hsStatus,
+                                detail: hsStatus === "ok" ? "Normal heating rise (25-60°F)" : hs < 15 ? "Weak heating output" : "High rise — possible low airflow",
+                              });
+                            } else {
+                              const dtStatus = deltaT >= 14 && deltaT <= 22 ? "ok" : deltaT >= 10 && deltaT <= 25 ? "warn" : "critical";
+                              diagnostics.push({
+                                label: "Delta-T (Return − Supply)",
+                                value: `${deltaT.toFixed(1)}°F`,
+                                status: dtStatus,
+                                detail: dtStatus === "ok" ? "Normal cooling split (14-22°F)" : dtStatus === "warn" ? "Slightly outside normal range" : deltaT < 14 ? "Low split — possible airflow issue, dirty filter, or low charge" : "High split — possible low airflow or restricted duct",
+                              });
+                            }
                           }
                           if (supplyTemp != null) {
                             const saStatus = supplyTemp >= 45 && supplyTemp <= 60 ? "ok" : supplyTemp >= 38 && supplyTemp <= 65 ? "warn" : "critical";
@@ -1900,9 +1931,25 @@ export default function CustomerDetail() {
                           };
                           const statusIcons = { ok: "✓", warn: "⚠", critical: "✕", info: "ℹ" };
 
+                          const stateLabel: Record<string, string> = {
+                            off_or_fan_only: "Off / Fan Only", cooling: "Cooling", heating: "Heating", unknown: "Unknown",
+                          };
+                          const stateColor: Record<string, string> = {
+                            cooling: "bg-blue-500/10 text-blue-600 border-blue-500/30",
+                            heating: "bg-orange-500/10 text-orange-600 border-orange-500/30",
+                            off_or_fan_only: "bg-muted/50 text-muted-foreground border-muted",
+                          };
+
                           return (
                             <div className="border-t pt-2 space-y-2">
-                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1.5">Live Sensor Readings</div>
+                              <div className="flex items-center gap-1.5 mb-1.5">
+                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Live Sensor Readings</div>
+                                {inferredState && inferredState !== "unknown" && (
+                                  <span className={`text-[9px] px-1.5 py-0.5 rounded border font-medium ${stateColor[inferredState] || "bg-muted/50 text-muted-foreground border-muted"}`} data-testid={`badge-state-${device.id}`}>
+                                    {stateLabel[inferredState] || inferredState}
+                                  </span>
+                                )}
+                              </div>
                               <div className="grid grid-cols-2 gap-2">
                                 {data.sensors.map((s: any, i: number) => {
                                   const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;

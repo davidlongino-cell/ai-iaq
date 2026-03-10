@@ -28,10 +28,12 @@ import {
   CheckCircle,
   Clock,
   ArrowDownUp,
+  Flame,
+  Shield,
 } from "lucide-react";
 
 type Severity = "critical" | "high" | "medium" | "low";
-type Category = "sensor" | "airflow" | "electric_heat" | "cooling" | "humidity" | "refrigeration";
+type Category = "sensor" | "airflow" | "electric_heat" | "cooling" | "humidity" | "refrigeration" | "heating" | "safety";
 type SortMode = "severity" | "time";
 
 const severityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -66,6 +68,8 @@ const categoryIcons: Record<string, typeof Thermometer> = {
   cooling: Snowflake,
   humidity: Droplets,
   refrigeration: Gauge,
+  heating: Flame,
+  safety: Shield,
 };
 
 const categoryLabels: Record<string, string> = {
@@ -75,6 +79,8 @@ const categoryLabels: Record<string, string> = {
   cooling: "Cooling",
   humidity: "Humidity",
   refrigeration: "Refrigeration",
+  heating: "Heating",
+  safety: "Safety",
 };
 
 export default function Alerts() {
@@ -170,8 +176,10 @@ export default function Alerts() {
             <SelectItem value="airflow">Airflow</SelectItem>
             <SelectItem value="electric_heat">Electric Heat</SelectItem>
             <SelectItem value="cooling">Cooling</SelectItem>
+            <SelectItem value="heating">Heating</SelectItem>
             <SelectItem value="humidity">Humidity</SelectItem>
             <SelectItem value="refrigeration">Refrigeration</SelectItem>
+            <SelectItem value="safety">Safety</SelectItem>
           </SelectContent>
         </Select>
 
