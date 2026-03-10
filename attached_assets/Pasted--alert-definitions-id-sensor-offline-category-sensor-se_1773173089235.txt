@@ -1,0 +1,94 @@
+{
+  "alert_definitions": [
+    {
+      "id": "sensor_offline",
+      "category": "sensor",
+      "severity": "high",
+      "logic_type": "custom",
+      "enabled": true
+    },
+    {
+      "id": "sensor_stuck",
+      "category": "sensor",
+      "severity": "medium",
+      "logic_type": "custom",
+      "enabled": true
+    },
+    {
+      "id": "aux_heat_not_energizing",
+      "category": "electric_heat",
+      "severity": "high",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "raw.heat_call == true and derived.operating_state in ['aux_heat_expected','aux_heat'] and derived.heat_strip_current_a < config.thresholds.heat_strip_on_threshold_a"
+    },
+    {
+      "id": "partial_heat_strip_failure",
+      "category": "electric_heat",
+      "severity": "high",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "raw.heat_call == true and derived.heat_strip_current_a > config.thresholds.heat_strip_stage1_min_a and derived.heat_strip_current_a < config.thresholds.heat_strip_stage2_min_a"
+    },
+    {
+      "id": "heat_strip_stuck_on",
+      "category": "electric_heat",
+      "severity": "critical",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "raw.heat_call == false and derived.heat_strip_current_a > config.thresholds.heat_strip_on_threshold_a"
+    },
+    {
+      "id": "airflow_low_during_strip_heat",
+      "category": "airflow",
+      "severity": "high",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "derived.operating_state == 'aux_heat' and derived.heat_strip_current_a >= config.thresholds.heat_strip_stage2_min_a and derived.delta_t_air_f > config.thresholds.heating_delta_t_normal_high_f"
+    },
+    {
+      "id": "heat_output_mismatch",
+      "category": "electric_heat",
+      "severity": "high",
+      "logic_type": "custom",
+      "enabled": true
+    },
+    {
+      "id": "poor_cooling_capacity",
+      "category": "cooling",
+      "severity": "high",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "derived.operating_state == 'cooling' and derived.delta_t_air_f < config.thresholds.cooling_delta_t_low_f"
+    },
+    {
+      "id": "degrading_cooling_trend",
+      "category": "cooling",
+      "severity": "medium",
+      "logic_type": "custom",
+      "enabled": true
+    },
+    {
+      "id": "poor_dehumidification",
+      "category": "humidity",
+      "severity": "medium",
+      "logic_type": "expression",
+      "enabled": true,
+      "expression": "derived.operating_state == 'cooling' and raw.return_air_rh > config.thresholds.high_return_rh_pct"
+    },
+    {
+      "id": "possible_low_charge_or_capacity_loss",
+      "category": "refrigeration",
+      "severity": "medium",
+      "logic_type": "custom",
+      "enabled": true
+    },
+    {
+      "id": "possible_restriction_or_high_head_behavior",
+      "category": "refrigeration",
+      "severity": "medium",
+      "logic_type": "custom",
+      "enabled": true
+    }
+  ]
+}

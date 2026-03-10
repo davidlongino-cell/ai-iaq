@@ -1,0 +1,68 @@
+def evaluate_baseline_drift(config, raw, derived, history):
+    alerts = []
+    baseline = config["device_config"]["baseline"]
+    state = derived["operating_state"]
+
+    if state == "cooling":
+        avg = baseline["cooling"]["delta_t_air_f_avg"]
+        std = baseline["cooling"]["delta_t_air_f_stddev"]
+        current = derived.get("delta_t_air_f")
+
+        if current is not None and current < (avg - 2 * std):
+            alerts.append(build_alert(
+                alert_id="degrading_cooling_trend",
+                severity="medium",
+                category="cooling",
+                title="Cooling performance drifting below baseline",
+                message="Cooling delta-T is trending below normal learned performance.",
+                raw=raw,
+                derived=derived,
+                baseline_data={"baseline_avg": avg, "baseline_stddev": std}
+            ))
+
+        suction_avg = baseline["cooling"]["suction_line_temp_f_avg"]
+        suction = raw.get("suction_line_temp_f")
+        if suction is not None and suction > (suction_avg + 8):
+            alerts.append(build_alert(
+                alert_id="possible_low_charge_or_capacity_loss",
+                severity="medium",
+                category="refrigeration",
+                title="Possible low charge or capacity loss",
+                message="Suction line temperature is warmer than normal baseline during cooling.",
+                raw=raw,
+                derived=derived,
+                baseline_data={"baseline_suction_line_temp_f": suction_avg}
+            ))
+
+        liquid_avg = baseline["cooling"]["liquid_line_temp_f_avg"]
+        liquid = raw.get("liquid_line_temp_f")
+        if liquid is not None and liquid > (liquid_avg + 10):
+            alerts.append(build_alert(
+                alert_id="possible_restriction_or_high_head_behavior",
+                severity="medium",
+                category="refrigeration",
+                title="Possible restriction or elevated head behavior",
+                message="Liquid line temperature is significantly above baseline.",
+                raw=raw,
+                derived=derived,
+                baseline_data={"baseline_liquid_line_temp_f": liquid_avg}
+            ))
+
+    if state == "aux_heat":
+        avg = baseline["aux_heat"]["delta_t_air_f_avg"]
+        std = baseline["aux_heat"]["delta_t_air_f_stddev"]
+        current = derived.get("delta_t_air_f")
+
+        if current is not None and current > (avg + 2 * std):
+            alerts.append(build_alert(
+                alert_id="heat_output_mismatch",
+                severity="high",
+                category="airflow",
+                title="Aux heat temperature rise above baseline",
+                message="Temperature rise is much higher than established baseline, indicating likely airflow loss.",
+                raw=raw,
+                derived=derived,
+                baseline_data={"baseline_avg": avg, "baseline_stddev": std}
+            ))
+
+    return alerts

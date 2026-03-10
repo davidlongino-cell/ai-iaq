@@ -1,0 +1,85 @@
+def evaluate_hard_thresholds(config, raw, derived):
+    alerts = []
+    thresholds = config["device_config"]["thresholds"]
+    state = derived["operating_state"]
+    dt = derived.get("delta_t_air_f")
+    amps = derived.get("heat_strip_current_a", 0.0)
+
+    if raw.get("heat_call") and state in ["aux_heat_expected", "aux_heat"] and amps < thresholds["heat_strip_on_threshold_a"]:
+        alerts.append(build_alert(
+            alert_id="aux_heat_not_energizing",
+            severity="high",
+            category="electric_heat",
+            title="Auxiliary heat not energizing",
+            message="Heat call exists, but strip current is too low to indicate energizing.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if raw.get("heat_call") and amps > thresholds["heat_strip_stage1_min_a"] and amps < thresholds["heat_strip_stage2_min_a"]:
+        alerts.append(build_alert(
+            alert_id="partial_heat_strip_failure",
+            severity="high",
+            category="electric_heat",
+            title="Possible partial heat strip failure",
+            message="Current suggests only part of the expected strip load is active.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if not raw.get("heat_call") and amps > thresholds["heat_strip_on_threshold_a"]:
+        alerts.append(build_alert(
+            alert_id="heat_strip_stuck_on",
+            severity="critical",
+            category="electric_heat",
+            title="Heat strips may be stuck on",
+            message="Strip current is present without a heat call.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if state == "aux_heat" and dt is not None and dt > thresholds["heating_delta_t_normal_high_f"]:
+        alerts.append(build_alert(
+            alert_id="airflow_low_during_strip_heat",
+            severity="high",
+            category="airflow",
+            title="Low airflow suspected during strip heat",
+            message="Temperature rise is too high for normal strip heat operation.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if state == "cooling" and dt is not None and dt < thresholds["cooling_delta_t_low_f"]:
+        alerts.append(build_alert(
+            alert_id="poor_cooling_capacity",
+            severity="high",
+            category="cooling",
+            title="Poor cooling capacity",
+            message="Cooling delta-T is below acceptable threshold.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if state == "cooling" and raw.get("return_air_rh") is not None and raw["return_air_rh"] > thresholds["high_return_rh_pct"]:
+        alerts.append(build_alert(
+            alert_id="poor_dehumidification",
+            severity="medium",
+            category="humidity",
+            title="Poor dehumidification suspected",
+            message="Cooling is active, but return humidity remains elevated.",
+            raw=raw,
+            derived=derived
+        ))
+
+    if raw.get("supply_air_temp_f") is not None and raw["supply_air_temp_f"] > thresholds["very_high_supply_temp_f"]:
+        alerts.append(build_alert(
+            alert_id="very_high_supply_temp",
+            severity="critical",
+            category="airflow",
+            title="Supply temperature extremely high",
+            message="Supply air temperature exceeds a critical threshold.",
+            raw=raw,
+            derived=derived
+        ))
+
+    return alerts

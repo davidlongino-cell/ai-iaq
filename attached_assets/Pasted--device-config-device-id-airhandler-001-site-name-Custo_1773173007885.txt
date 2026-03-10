@@ -1,0 +1,77 @@
+{
+  "device_config": {
+    "device_id": "airhandler_001",
+    "site_name": "Customer Home",
+    "equipment_type": "air_handler_with_heat_strips",
+    "voltage_nominal": 240,
+    "heat_strip_kw_nominal": 10,
+    "heat_strip_stages": [
+      {
+        "stage_name": "stage_1",
+        "kw": 5,
+        "expected_amps": 20.8
+      },
+      {
+        "stage_name": "stage_2",
+        "kw": 10,
+        "expected_amps": 41.7
+      }
+    ],
+    "sensor_map": {
+      "return_air_temp_f": "ds18b20_1",
+      "supply_air_temp_f": "ds18b20_2",
+      "suction_line_temp_f": "ds18b20_3",
+      "liquid_line_temp_f": "ds18b20_4",
+      "spare_temp_f": "ds18b20_5",
+      "return_air_rh": "humidity_1",
+      "heat_strip_current_signal_v": "analog_1"
+    },
+    "calibration": {
+      "heat_strip_current": {
+        "method": "linear",
+        "volts_to_amps_multiplier": 32.0,
+        "offset_amps": 0.0
+      },
+      "temperature_offsets_f": {
+        "return_air_temp_f": 0.0,
+        "supply_air_temp_f": 0.0,
+        "suction_line_temp_f": 0.0,
+        "liquid_line_temp_f": 0.0,
+        "spare_temp_f": 0.0
+      },
+      "humidity_offset_pct": 0.0
+    },
+    "thresholds": {
+      "heat_strip_on_threshold_a": 5.0,
+      "heat_strip_stage1_min_a": 15.0,
+      "heat_strip_stage2_min_a": 35.0,
+      "cooling_delta_t_low_f": 10.0,
+      "cooling_delta_t_normal_low_f": 16.0,
+      "cooling_delta_t_normal_high_f": 22.0,
+      "heating_delta_t_low_f": 20.0,
+      "heating_delta_t_normal_low_f": 25.0,
+      "heating_delta_t_normal_high_f": 60.0,
+      "high_supply_temp_f": 140.0,
+      "very_high_supply_temp_f": 160.0,
+      "high_return_rh_pct": 65.0,
+      "sensor_stuck_minutes": 30,
+      "abnormal_runtime_minutes": 90
+    },
+    "baseline": {
+      "cooling": {
+        "delta_t_air_f_avg": 18.0,
+        "delta_t_air_f_stddev": 2.0,
+        "suction_line_temp_f_avg": 55.0,
+        "liquid_line_temp_f_avg": 95.0,
+        "return_air_rh_avg": 52.0,
+        "runtime_to_satisfy_avg_min": 28.0
+      },
+      "aux_heat": {
+        "heat_strip_current_a_avg": 41.5,
+        "delta_t_air_f_avg": 38.0,
+        "delta_t_air_f_stddev": 4.0,
+        "cfm_est_heat_mode_avg": 830.0
+      }
+    }
+  }
+}
