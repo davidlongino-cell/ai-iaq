@@ -1771,22 +1771,12 @@ export default function CustomerDetail() {
                                   </Button>
                                 )}
                                 {status.addonEnabled && status.sensors.length === 0 && (
+                                  <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Tap below to scan and add sensors.</p>
+                                )}
+                                {status.addonEnabled && (
                                   <div className="space-y-1.5">
-                                    <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Scan the wire or update firmware if your version is old.</p>
                                     {status.scanResult && (
-                                      <div className="space-y-1">
-                                        <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
-                                        {status.firmware && <p className="text-[10px] text-muted-foreground">Firmware: {status.firmware}</p>}
-                                        {status.peripherals && status.peripherals.length > 0 && (
-                                          <p className="text-[10px] text-muted-foreground">Registered peripherals: {JSON.stringify(status.peripherals)}</p>
-                                        )}
-                                        {status.peripheralsRaw && (
-                                          <details className="mt-1">
-                                            <summary className="text-[9px] text-muted-foreground cursor-pointer">GetPeripherals raw</summary>
-                                            <pre className="text-[8px] bg-muted/50 p-1 rounded mt-0.5 max-h-24 overflow-y-auto break-all whitespace-pre-wrap">{JSON.stringify(status.peripheralsRaw, null, 1)}</pre>
-                                          </details>
-                                        )}
-                                      </div>
+                                      <p className="text-[11px] text-red-500 font-medium">{status.scanResult}</p>
                                     )}
                                     <Button
                                       size="sm"
@@ -1796,7 +1786,7 @@ export default function CustomerDetail() {
                                       data-testid={`button-scan-sensors-${device.id}`}
                                     >
                                       {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Search className="w-3 h-3 mr-1" />}
-                                      Scan & Register Sensors
+                                      {status.sensors.length > 0 ? "Add More Sensors" : "Scan & Register Sensors"}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -1808,31 +1798,6 @@ export default function CustomerDetail() {
                                     >
                                       {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
                                       Reboot Device
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="w-full h-7 text-xs border-blue-500/30 text-blue-600"
-                                      onClick={async () => {
-                                        setAddonLoading(prev => ({ ...prev, [device.id]: true }));
-                                        try {
-                                          toast({ title: "Updating firmware...", description: "Downloading latest stable firmware. Device will reboot automatically. This may take 1-2 minutes." });
-                                          await doShellyRpc(device, "Shelly.Update", { stage: "stable" });
-                                          toast({ title: "Firmware update started", description: "Wait 2 minutes, then tap Detect Sensors again." });
-                                          await new Promise(r => setTimeout(r, 120000));
-                                          await checkAddonStatus(device);
-                                          await pollDeviceLocally(device);
-                                        } catch (err: any) {
-                                          toast({ title: "Firmware update failed", description: err.message, variant: "destructive" });
-                                        } finally {
-                                          setAddonLoading(prev => ({ ...prev, [device.id]: false }));
-                                        }
-                                      }}
-                                      disabled={addonLoading[device.id]}
-                                      data-testid={`button-update-fw-${device.id}`}
-                                    >
-                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <TrendingUp className="w-3 h-3 mr-1" />}
-                                      Update Firmware (OTA)
                                     </Button>
                                   </div>
                                 )}
