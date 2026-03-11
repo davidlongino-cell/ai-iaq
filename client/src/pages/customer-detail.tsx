@@ -47,7 +47,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download } from "lucide-react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -2222,17 +2222,47 @@ export default function CustomerDetail() {
                                       {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Plus className="w-3 h-3 mr-1" />}
                                       Add Peripheral
                                     </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="w-full h-7 text-xs"
-                                      onClick={() => rebootDeviceLocally(device)}
-                                      disabled={addonLoading[device.id]}
-                                      data-testid={`button-reboot-${device.id}`}
-                                    >
-                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
-                                      Reboot Device
-                                    </Button>
+                                    <div className="flex gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="flex-1 h-7 text-xs"
+                                        onClick={() => rebootDeviceLocally(device)}
+                                        disabled={addonLoading[device.id]}
+                                        data-testid={`button-reboot-${device.id}`}
+                                      >
+                                        {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
+                                        Reboot
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="flex-1 h-7 text-xs"
+                                        onClick={async () => {
+                                          setAddonLoading(prev => ({ ...prev, [device.id]: true }));
+                                          try {
+                                            const fwRes = await fetch(`/api/shelly/devices/${device.id}/firmware`);
+                                            const fwData = await fwRes.json();
+                                            if (fwData.hasUpdate) {
+                                              const updateRes = await fetch(`/api/shelly/devices/${device.id}/firmware/update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stage: "stable" }) });
+                                              const updateData = await updateRes.json();
+                                              toast({ title: "⬆ Firmware Updating", description: updateData.message || `Updating to ${fwData.stableUpdate}` });
+                                            } else {
+                                              toast({ title: "✓ Firmware Up to Date", description: fwData.currentVersion ? `Running: ${fwData.currentVersion}` : "No updates available" });
+                                            }
+                                          } catch (err: any) {
+                                            toast({ title: "Firmware check failed", description: err.message, variant: "destructive" });
+                                          } finally {
+                                            setAddonLoading(prev => ({ ...prev, [device.id]: false }));
+                                          }
+                                        }}
+                                        disabled={addonLoading[device.id]}
+                                        data-testid={`button-firmware-${device.id}`}
+                                      >
+                                        {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Download className="w-3 h-3 mr-1" />}
+                                        Update FW
+                                      </Button>
+                                    </div>
                                   </div>
                                 )}
                                 {status.scanLog && (

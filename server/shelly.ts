@@ -222,6 +222,58 @@ export async function rebootShellyDevice(
   }
 }
 
+export async function checkShellyFirmware(
+  deviceIp: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ currentVersion: string | null; stableUpdate: string | null; betaUpdate: string | null; hasUpdate: boolean }> {
+  try {
+    const status = await shellyRpc(deviceIp, "Shelly.GetStatus", {}, authUser, authPass);
+    const sysStatus = status?.sys || {};
+    const updates = sysStatus.available_updates || {};
+    const config = await shellyRpc(deviceIp, "Sys.GetConfig", {}, authUser, authPass);
+    const currentVersion = config?.device?.fw_id || null;
+    return {
+      currentVersion,
+      stableUpdate: updates.stable?.version || null,
+      betaUpdate: updates.beta?.version || null,
+      hasUpdate: !!updates.stable?.version,
+    };
+  } catch (err: any) {
+    return { currentVersion: null, stableUpdate: null, betaUpdate: null, hasUpdate: false };
+  }
+}
+
+export async function updateShellyFirmware(
+  deviceIp: string,
+  stage?: string,
+  authUser?: string | null,
+  authPass?: string | null
+): Promise<{ success: boolean; message: string }> {
+  try {
+    await shellyRpc(deviceIp, "Shelly.Update", { stage: stage || "stable" }, authUser, authPass);
+    return { success: true, message: "Firmware update started. Device will reboot automatically when done (~1-2 minutes)." };
+  } catch (err: any) {
+    return { success: false, message: err.message || "Failed to start firmware update" };
+  }
+}
+
+const lastFirmwareCheck = new Map<string, number>();
+const FIRMWARE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+
+async function autoUpdateFirmwareIfNeeded(device: any): Promise<void> {
+  const lastCheck = lastFirmwareCheck.get(device.id) || 0;
+  if (Date.now() - lastCheck < FIRMWARE_CHECK_INTERVAL) return;
+  lastFirmwareCheck.set(device.id, Date.now());
+
+  const fwInfo = await checkShellyFirmware(device.deviceIp, device.authUser, device.authPass);
+  if (fwInfo.hasUpdate && fwInfo.stableUpdate) {
+    console.log(`[Shelly] Firmware update available for ${device.name || device.deviceIp}: ${fwInfo.stableUpdate}. Auto-updating...`);
+    const updateResult = await updateShellyFirmware(device.deviceIp, "stable", device.authUser, device.authPass);
+    console.log(`[Shelly] Firmware update result for ${device.name || device.deviceIp}: ${updateResult.message}`);
+  }
+}
+
 export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollResult> {
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
   if (!device) throw new Error("Shelly device not found");
@@ -238,6 +290,10 @@ export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollR
     .where(eq(shellyDevices.id, deviceId));
 
   if (result.online) {
+    autoUpdateFirmwareIfNeeded(device).catch(err => {
+      console.log(`[Shelly] Auto-update check failed for ${device.deviceIp}: ${err.message}`);
+    });
+
     const lastInsert = lastReadingInsert.get(deviceId) || 0;
     const nowMs = Date.now();
     if (nowMs - lastInsert >= READING_THROTTLE_MS) {

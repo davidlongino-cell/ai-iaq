@@ -15,7 +15,7 @@ import {
 } from "@shared/hvac-calculations";
 import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { db } from "./db";
-import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus } from "./shelly";
+import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2776,6 +2776,28 @@ Example response:
       const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
       if (!device) return res.status(404).json({ message: "Device not found" });
       const result = await rebootShellyDevice(device.deviceIp, device.authUser, device.authPass);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/devices/:id/firmware", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      const result = await checkShellyFirmware(device.deviceIp, device.authUser, device.authPass);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/firmware/update", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      const result = await updateShellyFirmware(device.deviceIp, req.body.stage, device.authUser, device.authPass);
       res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
