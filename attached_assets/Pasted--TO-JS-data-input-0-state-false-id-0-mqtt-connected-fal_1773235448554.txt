@@ -1,0 +1,38 @@
+⚡️  TO JS {"data":{"input:0":{"state":false,"id":0},"mqtt":{"connected":false},"temperature:104":{"tC":19.100000000000001,"tF":66.400000000000006,"id":104},"temperature:100":{"tC":19.600000000000001,"tF":67.200000000000003,"id":100},"ws":{"connected":false},"wifi":{
+⚡️  TO JS {"data":{"switch:0":{"temperature":{"tF":112.90000000000001,"tC":45},"output":false,"id":0,"aenergy":{"minute_ts":1773235273,"total":0,"by_minute":[0,0,0]},"current":0,"source":"init","voltage":121.40000000000001,"apower":0},"sys":{"unixtime":1773235274,"t
+⚡️  To Native ->  CapacitorHttp post 128984354
+⚡️  TO JS {"data":{"id":1,"src":"shellyplus1pm-c4d8d55d5160","result":{"ds18b20":{},"dht22":{"humidity:100":{},"temperature:100":{}},"analog_in":{},"voltmeter":{},"digital_in":{}}},"status":200,"headers":{"connection":"close","content-length":"162","server":"ShellyH
+⚡️  To Native ->  CapacitorHttp post 128984355
+⚡️  TO JS {"url":"http:\/\/192.168.0.147\/rpc","data":{"error":{"message":"Resource unavailable: Can not scan while DHT22 is enabled!","code":-114},"src":"shellyplus1pm-c4d8d55d5160","id":1},"headers":{"content-type":"application\/json","connection":"close","content
+⚡️  To Native ->  CapacitorHttp post 128984356
+⚡️  TO JS {"data":{"id":1,"error":{"message":"Resource unavailable: Can not add DS18B20. DHT22 already added!","code":-114},"src":"shellyplus1pm-c4d8d55d5160"},"status":200,"headers":{"content-length":"141","connection":"close","content-type":"application\/json","se
+⚡️  To Native ->  CapacitorHttp get 128984357
+⚡️  TO JS {"headers":{"content-type":"application\/json","connection":"close","content-length":"801","server":"ShellyHTTP\/1.0.0"},"data":{"cloud":{"connected":true},"ws":{"connected":false},"wifi":{"ssid":"absolutebestair","sta_ip":"192.168.0.147","rssi":-56,"statu
+⚡️  To Native ->  CapacitorHttp get 128984358
+⚡️  TO JS {"data":{"device":{"fw_id":"20231031-152218\/1.0.7-g5db02bd","discoverable":true,"name":null,"addon_type":"sensor","eco_mode":false,"mac":"C4D8D55D5160"},"sntp":{"server":"time.google.com"},"ui_data":{"temperature_unit":"F"},"location":{"tz":"America\/Chic
+⚡️  To Native ->  CapacitorHttp post 128984359
+⚡️  TO JS {"url":"http:\/\/192.168.0.147\/rpc","data":{"id":1,"src":"shellyplus1pm-c4d8d55d5160","result":{"cfg_rev":13,"components":[{"config":{"rpc":{"enable":true},"observer":{"enable":false},"enable":false},"status":{},"key":"ble"},{"config":{"enable":true,"serv
+⚡️  To Native ->  CapacitorHttp get 128984360
+⚡️  TO JS {"headers":{"server":"ShellyHTTP\/1.0.0","content-type":"application\/json","connection":"close","content-length":"801"},"data":{"sys":{"unixtime":1773235278,"time":"08:21","cfg_rev":13,"fs_free":147456,"fs_size":458752,"available_updates":{"stable":{"vers
+⚡️  To Native ->  CapacitorHttp post 128984361
+⚡️  TO JS {"data":{"id":1,"src":"shellyplus1pm-c4d8d55d5160","result":{"analog_in":{},"voltmeter":{},"digital_in":{},"dht22":{"humidity:100":{},"temperature:100":{}},"ds18b20":{}}},"status":200,"headers":{"server":"ShellyHTTP\/1.0.0","content-type":"application\/jso
+⚡️  To Native ->  CapacitorHttp post 128984362
+⚡️  TO JS {"headers":{"content-type":"application\/json","connection":"close","server":"ShellyHTTP\/1.0.0","content-length":"136"},"data":{"id":1,"error":{"message":"Resource unavailable: Can not scan while DHT22 is enabled!","code":-114},"src":"shellyplus1pm-c4d8d5
+⚡️  To Native ->  CapacitorHttp post 128984363
+⚡️  TO JS {"url":"http:\/\/192.168.0.147\/rpc","data":{"error":{"message":"Resource unavailable: Can not add DS18B20. DHT22 already added!","code":-114},"id":1,"src":"shellyplus1pm-c4d8d55d5160"},"status":200,"headers":{"content-length":"141","connection":"close","c
+⚡️  To Native ->  CapacitorHttp get 128984364
+⚡️  TO JS {"headers":{"server":"ShellyHTTP\/1.0.0","content-type":"application\/json","connection":"close","content-length":"801"},"data":{"input:0":{"state":false,"id":0},"mqtt":{"connected":false},"switch:0":{"output":false,"voltage":121,"source":"init","temperatu
+⚡️  To Native ->  CapacitorHttp get 128984365
+⚡️  TO JS {"url":"http:\/\/192.168.0.147\/rpc\/Sys.GetConfig","data":{"device":{"eco_mode":false,"mac":"C4D8D55D5160","addon_type":"sensor","discoverable":true,"fw_id":"20231031-152218\/1.0.7-g5db02bd","name":null},"cfg_rev":13,"sntp":{"server":"time.google.com"},"d
+⚡️  To Native ->  CapacitorHttp post 128984366
+⚡️  TO JS {"data":{"src":"shellyplus1pm-c4d8d55d5160","result":{"components":[{"key":"ble","config":{"rpc":{"enable":true},"enable":false,"observer":{"enable":false}},"status":{}},{"key":"cloud","config":{"enable":true,"server":"shelly-245-eu.shelly.cloud:6022\/jrpc
+⚡️  To Native ->  CapacitorHttp get 128984367
+⚡️  TO JS {"headers":{"content-type":"application\/json","connection":"close","server":"ShellyHTTP\/1.0.0","content-length":"801"},"data":{"switch:0":{"temperature":{"tF":113.09999999999999,"tC":45.100000000000001},"output":false,"id":0,"aenergy":{"by_minute":[0,0,0
+⚡️  To Native ->  CapacitorHttp get 128984368
+⚡️  To Native ->  CapacitorHttp get 128984369
+⚡️  TO JS {"data":{"cloud":{"connected":true},"ws":{"connected":false},"wifi":{"rssi":-56,"ssid":"absolutebestair","sta_ip":"192.168.0.147","status":"got ip"},"temperature:100":{"tF":71.799999999999997,"tC":22.100000000000001,"id":100},"ble":{},"humidity:100":{"id":
+⚡️  TO JS {"headers":{"connection":"close","content-type":"application\/json","server":"ShellyHTTP\/1.0.0","content-length":"1023"},"data":{"mqtt":{"connected":false},"temperature:102":{"tF":66.700000000000003,"tC":19.199999999999999,"id":102},"ble":{},"wifi":{"rssi
+-[RTIInputSystemClient remoteTextInputSessionWithID:performInputOperation:]  perform input operation requires a valid sessionID. inputModality = Keyboard, inputOperation = dismissAutoFillPanel, customInfoType = UIUserInteractionRemoteInputOperations
+-[RTIInputSystemClient remoteTextInputSessionWithID:performInputOperation:]  perform input operation requires a valid sessionID. inputModality = Keyboard, inputOperation = dismissAutoFillPanel, customInfoType = UIUserInteractionRemoteInputOperations
+-[RTIInputSystemClient remoteTextInputSessionWithID:performInputOperation:]  perform input operation requires a valid sessionID. inputModality = Keyboard, inputOperation = dismissAutoFillPanel, customInfoType = UIUserInteractionRemoteInputOperations
+Snapshotting a view (0x122d04c00, UIKeyboardImpl) that has not been rendered at least once requires afterScreenUpdates:YES.
