@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 type MessageHandler = (data: any) => void;
 
 let ws: WebSocket | null = null;
@@ -7,6 +9,9 @@ const handlers = new Set<MessageHandler>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getWsUrl() {
+  if (Capacitor.isNativePlatform()) {
+    return "wss://hvacpro.replit.app/ws";
+  }
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/ws`;
 }
