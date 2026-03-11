@@ -302,6 +302,8 @@ export default function CustomerDetail() {
   const [testResult, setTestResult] = useState<any>(null);
   const [testing, setTesting] = useState(false);
   const [pollingDeviceId, setPollingDeviceId] = useState<string | null>(null);
+  const [renamingDeviceId, setRenamingDeviceId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanResults, setScanResults] = useState<Array<{ ip: string; deviceType: string; name: string; mac: string; sensorCount: number }>>([]);
   const [scanSubnet, setScanSubnet] = useState("");
@@ -1035,6 +1037,18 @@ export default function CustomerDetail() {
     },
   });
 
+  const renameGatewayMutation = useMutation({
+    mutationFn: async ({ id, name }: { id: string; name: string }) => {
+      await apiRequest("PATCH", `/api/shelly/devices/${id}`, { name });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+      setRenamingDeviceId(null);
+      setRenameValue("");
+      toast({ title: "Gateway Renamed" });
+    },
+  });
+
   const pollGatewayMutation = useMutation({
     mutationFn: async (id: string) => {
       setPollingDeviceId(id);
@@ -1721,7 +1735,45 @@ export default function CustomerDetail() {
                         ) : (
                           <WifiOff className="w-4 h-4 text-red-400" />
                         )}
-                        <span className="font-medium text-sm">{device.name}</span>
+                        {renamingDeviceId === device.id ? (
+                          <form
+                            className="flex items-center gap-1 flex-1"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (renameValue.trim()) {
+                                renameGatewayMutation.mutate({ id: device.id, name: renameValue.trim() });
+                              }
+                            }}
+                          >
+                            <Input
+                              autoFocus
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              placeholder="e.g. Attic AHU, Front Office"
+                              className="h-7 text-sm flex-1"
+                              data-testid={`input-rename-gateway-${device.id}`}
+                            />
+                            <Button type="submit" size="icon" variant="ghost" className="h-7 w-7" disabled={renameGatewayMutation.isPending} data-testid={`button-save-rename-${device.id}`}>
+                              <Save className="w-3 h-3" />
+                            </Button>
+                            <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setRenamingDeviceId(null); setRenameValue(""); }} data-testid={`button-cancel-rename-${device.id}`}>
+                              <ArrowLeft className="w-3 h-3" />
+                            </Button>
+                          </form>
+                        ) : (
+                          <>
+                            <span className="font-medium text-sm">{device.name}</span>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-6 w-6"
+                              onClick={() => { setRenamingDeviceId(device.id); setRenameValue(device.name); }}
+                              data-testid={`button-rename-gateway-${device.id}`}
+                            >
+                              <Edit className="w-3 h-3" />
+                            </Button>
+                          </>
+                        )}
                         <Badge variant="outline" className="text-[10px]">{device.deviceIp}</Badge>
                       </div>
                       <div className="flex items-center gap-1">
