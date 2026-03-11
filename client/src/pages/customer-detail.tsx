@@ -2657,8 +2657,13 @@ export default function CustomerDetail() {
               onClick={async () => {
                 const device = shellyDevices?.find((d: ShellyDevice) => d.id === peripheralDialog.deviceId);
                 if (!device) return;
+                const selectedType = peripheralDialog.selectedType;
                 setPeripheralDialog(prev => ({ ...prev, open: false }));
-                await addPeripheral(device, peripheralDialog.selectedType);
+                try {
+                  await addPeripheral(device, selectedType);
+                } catch (err: any) {
+                  toast({ title: "Failed to add peripheral", description: err?.message || "Unknown error", variant: "destructive" });
+                }
               }}
               data-testid="button-confirm-add-peripheral"
             >
