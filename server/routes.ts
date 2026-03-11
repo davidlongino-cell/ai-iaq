@@ -2955,9 +2955,7 @@ Example response:
       const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
       if (!device) return res.status(404).json({ message: "Device not found" });
 
-      const protocol = req.headers["x-forwarded-proto"] || "https";
-      const host = req.headers["x-forwarded-host"] || req.headers.host || "hvacpro.replit.app";
-      const serverBaseUrl = `${protocol}://${host}`;
+      const serverBaseUrl = "https://hvacpro.replit.app";
 
       const webhookResult = await configureShellyWebhook(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
       const scriptResult = await deployShellyScript(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
