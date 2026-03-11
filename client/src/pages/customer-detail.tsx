@@ -1801,21 +1801,21 @@ export default function CustomerDetail() {
                       <div className="p-3 space-y-3">
                         <div className="flex items-center justify-between bg-muted/30 rounded-lg p-3 border" data-testid={`relay-toggle-${device.id}`}>
                           <div className="flex items-center gap-2">
-                            <Power className={`w-5 h-5 ${data.relayOn ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+                            <div className={`w-2.5 h-2.5 rounded-full ${data.relayOn ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'}`} />
                             <div>
-                              <div className="text-sm font-semibold">{data.relayOn ? "Relay ON" : "Relay OFF"}</div>
+                              <div className="text-sm font-semibold">{data.relayOn ? "Relay is ON" : "Relay is OFF"}</div>
                               <div className="text-[10px] text-muted-foreground">Switch output control</div>
                             </div>
                           </div>
                           <Button
                             size="sm"
-                            variant={data.relayOn ? "default" : "outline"}
-                            className={`min-w-[64px] ${data.relayOn ? 'bg-emerald-600 hover:bg-emerald-700' : ''}`}
+                            variant={data.relayOn ? "destructive" : "default"}
+                            className="min-w-[80px]"
                             disabled={relayToggling[device.id]}
                             onClick={() => toggleRelay(device, !data.relayOn)}
                             data-testid={`button-relay-${device.id}`}
                           >
-                            {relayToggling[device.id] ? <Loader2 className="w-4 h-4 animate-spin" /> : data.relayOn ? "ON" : "OFF"}
+                            {relayToggling[device.id] ? <Loader2 className="w-4 h-4 animate-spin" /> : data.relayOn ? "Turn Off" : "Turn On"}
                           </Button>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
