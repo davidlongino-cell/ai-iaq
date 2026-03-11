@@ -516,31 +516,70 @@ export default function CustomerDetail() {
         toast({ title: "Scanning OneWire bus...", description: "Looking for DS18B20 sensors" });
         let addresses: string[] = [];
         let scanDevices: any[] = [];
+        let removedDht22: any = null;
+
         try {
-          const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
+          let scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
           log.push(`OneWireScan raw: ${JSON.stringify(scanResult)}`);
+
           if (scanResult?.error) {
             const errMsg = scanResult.error.message || JSON.stringify(scanResult.error);
             log.push(`OneWireScan error: ${errMsg}`);
+
             if (errMsg.includes("DHT22")) {
-              toast({ title: "Cannot add DS18B20", description: "A DHT22 sensor is already connected. Remove it first to use DS18B20 sensors.", variant: "destructive" });
+              log.push("DHT22 detected — temporarily removing to allow OneWire scan...");
+              toast({ title: "DHT22 detected", description: "Temporarily removing DHT22 to scan for DS18B20..." });
+
+              const dht22Peripheral = existingPeripherals.find((p: any) => {
+                const pType = p.type || p.attrs?.type || "";
+                return pType === "dht22" || pType === "DHT22";
+              });
+              const dht22Cid = dht22Peripheral ? (dht22Peripheral.attrs?.cid ?? dht22Peripheral.cid ?? 100) : 100;
+              log.push(`DHT22 CID to remove: ${dht22Cid}`);
+
+              try {
+                const removeResult = await doShellyRpc(device, "SensorAddon.RemovePeripheral", { cid: dht22Cid });
+                log.push(`RemovePeripheral DHT22 CID ${dht22Cid}: ${JSON.stringify(removeResult)}`);
+                removedDht22 = { cid: dht22Cid, type: "dht22" };
+              } catch (e: any) {
+                log.push(`RemovePeripheral DHT22 failed: ${e.message}`);
+              }
+
+              if (removedDht22) {
+                await new Promise(r => setTimeout(r, 2000));
+                try {
+                  scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
+                  log.push(`OneWireScan retry: ${JSON.stringify(scanResult)}`);
+                } catch (e: any) {
+                  log.push(`OneWireScan retry failed: ${e.message}`);
+                  toast({ title: "OneWire scan failed after DHT22 removal", description: e.message, variant: "destructive" });
+                  try {
+                    await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "dht22", attrs: { cid: removedDht22.cid } });
+                    log.push("Re-added DHT22 after failed scan");
+                  } catch {}
+                  setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
+                  return;
+                }
+              }
+            } else {
+              toast({ title: "OneWire scan failed", description: errMsg, variant: "destructive" });
               setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
               return;
             }
-            toast({ title: "OneWire scan failed", description: errMsg, variant: "destructive" });
-            setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
-            return;
           }
-          if (scanResult?.devices && Array.isArray(scanResult.devices)) {
-            scanDevices = scanResult.devices;
-            addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
-          } else if (scanResult?.addrs) {
-            addresses = scanResult.addrs;
-          } else if (scanResult?.result?.devices) {
-            scanDevices = scanResult.result.devices;
-            addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
-          } else if (scanResult?.result?.addrs) {
-            addresses = scanResult.result.addrs;
+
+          if (scanResult && !scanResult.error) {
+            if (scanResult?.devices && Array.isArray(scanResult.devices)) {
+              scanDevices = scanResult.devices;
+              addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+            } else if (scanResult?.addrs) {
+              addresses = scanResult.addrs;
+            } else if (scanResult?.result?.devices) {
+              scanDevices = scanResult.result.devices;
+              addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+            } else if (scanResult?.result?.addrs) {
+              addresses = scanResult.result.addrs;
+            }
           }
         } catch (e: any) {
           log.push(`OneWireScan failed: ${e.message}`);
@@ -590,6 +629,23 @@ export default function CustomerDetail() {
           }
         } else {
           toast({ title: "No DS18B20 sensors found on OneWire bus", description: "Make sure the sensor is connected to the add-on board.", variant: "destructive" });
+        }
+
+        if (removedDht22) {
+          log.push("Re-adding DHT22 peripheral...");
+          try {
+            const readdResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "dht22", attrs: { cid: removedDht22.cid } });
+            if (readdResult?.error) {
+              log.push(`Re-add DHT22 CID ${removedDht22.cid}: ERROR - ${JSON.stringify(readdResult.error)}`);
+              toast({ title: "Warning: DHT22 re-add failed", description: readdResult.error.message || "Try adding DHT22 manually", variant: "destructive" });
+            } else {
+              log.push(`Re-add DHT22 CID ${removedDht22.cid}: OK`);
+              toast({ title: "DHT22 restored", description: "Both DHT22 and DS18B20 sensors are now registered" });
+            }
+          } catch (e: any) {
+            log.push(`Re-add DHT22 FAILED: ${e.message}`);
+            toast({ title: "Warning: DHT22 re-add failed", description: e.message, variant: "destructive" });
+          }
         }
       } else {
         toast({ title: `Adding ${typeLabels[peripheralType] || peripheralType}...` });
