@@ -519,6 +519,18 @@ export default function CustomerDetail() {
         try {
           const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
           log.push(`OneWireScan raw: ${JSON.stringify(scanResult)}`);
+          if (scanResult?.error) {
+            const errMsg = scanResult.error.message || JSON.stringify(scanResult.error);
+            log.push(`OneWireScan error: ${errMsg}`);
+            if (errMsg.includes("DHT22")) {
+              toast({ title: "Cannot add DS18B20", description: "A DHT22 sensor is already connected. Remove it first to use DS18B20 sensors.", variant: "destructive" });
+              setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
+              return;
+            }
+            toast({ title: "OneWire scan failed", description: errMsg, variant: "destructive" });
+            setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
+            return;
+          }
           if (scanResult?.devices && Array.isArray(scanResult.devices)) {
             scanDevices = scanResult.devices;
             addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
@@ -532,10 +544,9 @@ export default function CustomerDetail() {
           }
         } catch (e: any) {
           log.push(`OneWireScan failed: ${e.message}`);
-          if (e.message?.includes("DHT22")) {
-            toast({ title: "Cannot scan", description: "DHT22 is enabled — remove it first to use DS18B20 sensors.", variant: "destructive" });
-            return;
-          }
+          toast({ title: "OneWire scan failed", description: e.message, variant: "destructive" });
+          setAddonStatus(prev => ({ ...prev, [device.id]: { ...prev[device.id], scanLog: log.join("\n") } }));
+          return;
         }
         log.push(`Addresses found: ${addresses.length} - ${addresses.join(", ") || "none"}`);
 
