@@ -109,6 +109,7 @@ export default function CustomerDetail() {
   const [editData, setEditData] = useState<Partial<Customer>>({});
   const [addEquipOpen, setAddEquipOpen] = useState(false);
   const [newEquip, setNewEquip] = useState({ unitType: "outdoor", make: "", model: "", serial: "" });
+  const [peripheralDialog, setPeripheralDialog] = useState<{ open: boolean; deviceId: string; selectedType: string }>({ open: false, deviceId: "", selectedType: "dht22" });
 
   const { data: customer, isLoading } = useQuery<Customer>({
     queryKey: ["/api/customers", params.id],
@@ -478,7 +479,7 @@ export default function CustomerDetail() {
     }
   }, [toast, checkAddonStatus, pollDeviceLocally, doShellyRpc]);
 
-  const scanAndAddSensors = useCallback(async (device: ShellyDevice) => {
+  const addPeripheral = useCallback(async (device: ShellyDevice, peripheralType: string) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
     const log: string[] = [];
     try {
@@ -491,8 +492,6 @@ export default function CustomerDetail() {
       } catch (e: any) {
         log.push(`GetPeripherals failed: ${e.message}`);
       }
-      log.push(`Existing peripherals: ${existingPeripherals.length}`);
-      const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr || p.addr).filter(Boolean));
       const existingCids = existingPeripherals.map((p: any) => {
         const cid = p.attrs?.cid || p.cid;
         if (cid != null) return cid;
@@ -501,97 +500,110 @@ export default function CustomerDetail() {
         return match ? parseInt(match[1]) : null;
       }).filter((c: any) => c != null) as number[];
       const nextCid = existingCids.length > 0 ? Math.max(...existingCids) + 1 : 100;
-      log.push(`Existing addrs: ${[...existingAddrs].join(", ") || "none"}`);
-      log.push(`Existing CIDs: ${existingCids.join(", ") || "none"}, Next CID: ${nextCid}`);
+      log.push(`Existing peripherals: ${existingPeripherals.length}, Next CID: ${nextCid}`);
 
-      toast({ title: "Step 1: Scanning OneWire bus...", description: `${existingPeripherals.length} sensor(s) already registered` });
-      let addresses: string[] = [];
-      let scanDevices: any[] = [];
-      try {
-        const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
-        log.push(`OneWireScan raw: ${JSON.stringify(scanResult)}`);
-        if (scanResult?.devices && Array.isArray(scanResult.devices)) {
-          scanDevices = scanResult.devices;
-          addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
-        } else if (scanResult?.addrs) {
-          addresses = scanResult.addrs;
-        } else if (scanResult?.result?.devices) {
-          scanDevices = scanResult.result.devices;
-          addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
-        } else if (scanResult?.result?.addrs) {
-          addresses = scanResult.result.addrs;
-        }
-      } catch (e: any) {
-        log.push(`OneWireScan failed: ${e.message}`);
-      }
-      log.push(`All addresses on bus: ${addresses.length} - ${addresses.join(", ") || "none"}`);
+      const typeLabels: Record<string, string> = {
+        dht22: "Temperature & Humidity (DHT22)",
+        ds18b20: "Temperature (DS18B20)",
+        digital_in: "Digital Input",
+        analog_in: "Analog Input",
+        voltmeter: "Voltmeter",
+      };
 
       let addedCount = 0;
-      const alreadyRegistered = new Set<string>();
-      const allKnownCids: number[] = [...existingCids];
-      for (const sd of scanDevices) {
-        if (sd.component) {
-          alreadyRegistered.add(sd.addr);
-          const cidMatch = String(sd.component).match(/:(\d+)$/);
-          if (cidMatch) {
-            allKnownCids.push(parseInt(cidMatch[1]));
-          }
-        }
-      }
-      for (const a of existingAddrs) alreadyRegistered.add(a);
-      const actualNextCid = allKnownCids.length > 0 ? Math.max(...allKnownCids) + 1 : 100;
-      log.push(`Known CIDs: ${allKnownCids.join(", ") || "none"}, Actual next CID: ${actualNextCid}`);
 
-      if (addresses.length > 0) {
-        const newAddrs = addresses.filter(a => !alreadyRegistered.has(a));
-        log.push(`Already registered addrs: ${[...alreadyRegistered].join(", ") || "none"}`);
-        log.push(`New addresses to add: ${newAddrs.length} - ${newAddrs.join(", ") || "none"}`);
-        if (newAddrs.length > 0) {
-          toast({ title: `Step 2: Adding ${newAddrs.length} sensor(s)...`, description: newAddrs.join(", ") });
-          for (const addr of newAddrs) {
-            const cid = actualNextCid + addedCount;
-            try {
-              const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", {
-                type: "ds18b20",
-                attrs: { cid, addr },
-              });
-              if (addResult?.error) {
-                log.push(`AddPeripheral ${addr} CID ${cid}: ERROR - ${JSON.stringify(addResult.error)}`);
-                toast({ title: `Sensor ${addr} error`, description: addResult.error.message || JSON.stringify(addResult.error), variant: "destructive" });
-              } else {
-                log.push(`AddPeripheral ${addr} CID ${cid}: OK - ${JSON.stringify(addResult)}`);
-                addedCount++;
-              }
-            } catch (e: any) {
-              log.push(`AddPeripheral ${addr} CID ${cid} FAILED: ${e.message}`);
-              toast({ title: `Failed to add sensor`, description: e.message, variant: "destructive" });
-            }
-          }
-        } else {
-          toast({ title: "All sensors already registered", description: `${addresses.length} sensor(s) on bus, all already added.` });
-        }
-      } else {
-        toast({ title: "Step 2: Registering DS18B20 directly...", description: "No addresses found. Using auto-detect." });
+      if (peripheralType === "ds18b20") {
+        toast({ title: "Scanning OneWire bus...", description: "Looking for DS18B20 sensors" });
+        let addresses: string[] = [];
+        let scanDevices: any[] = [];
         try {
-          const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", { type: "ds18b20", attrs: { cid: actualNextCid } });
-          if (addResult?.error) {
-            log.push(`AddPeripheral auto CID ${actualNextCid}: ERROR - ${JSON.stringify(addResult.error)}`);
-            toast({ title: "Registration error", description: addResult.error.message, variant: "destructive" });
-          } else {
-            log.push(`AddPeripheral auto CID ${actualNextCid}: OK - ${JSON.stringify(addResult)}`);
-            addedCount++;
-            toast({ title: "Sensor registered!", description: `Registered as CID ${actualNextCid}` });
+          const scanResult = await doShellyRpc(device, "SensorAddon.OneWireScan");
+          log.push(`OneWireScan raw: ${JSON.stringify(scanResult)}`);
+          if (scanResult?.devices && Array.isArray(scanResult.devices)) {
+            scanDevices = scanResult.devices;
+            addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+          } else if (scanResult?.addrs) {
+            addresses = scanResult.addrs;
+          } else if (scanResult?.result?.devices) {
+            scanDevices = scanResult.result.devices;
+            addresses = scanDevices.map((d: any) => d.addr).filter(Boolean);
+          } else if (scanResult?.result?.addrs) {
+            addresses = scanResult.result.addrs;
           }
         } catch (e: any) {
-          log.push(`AddPeripheral FAILED: ${e.message}`);
-          toast({ title: "Registration failed", description: e.message, variant: "destructive" });
+          log.push(`OneWireScan failed: ${e.message}`);
+          if (e.message?.includes("DHT22")) {
+            toast({ title: "Cannot scan", description: "DHT22 is enabled — remove it first to use DS18B20 sensors.", variant: "destructive" });
+            return;
+          }
+        }
+        log.push(`Addresses found: ${addresses.length} - ${addresses.join(", ") || "none"}`);
+
+        const existingAddrs = new Set(existingPeripherals.map((p: any) => p.attrs?.addr || p.addr).filter(Boolean));
+        for (const sd of scanDevices) {
+          if (sd.component) existingAddrs.add(sd.addr);
+        }
+
+        const allKnownCids = [...existingCids];
+        for (const sd of scanDevices) {
+          if (sd.component) {
+            const cidMatch = String(sd.component).match(/:(\d+)$/);
+            if (cidMatch) allKnownCids.push(parseInt(cidMatch[1]));
+          }
+        }
+        const actualNextCid = allKnownCids.length > 0 ? Math.max(...allKnownCids) + 1 : 100;
+
+        if (addresses.length > 0) {
+          const newAddrs = addresses.filter(a => !existingAddrs.has(a));
+          if (newAddrs.length > 0) {
+            toast({ title: `Adding ${newAddrs.length} DS18B20 sensor(s)...` });
+            for (const addr of newAddrs) {
+              const cid = actualNextCid + addedCount;
+              try {
+                const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", {
+                  type: "ds18b20", attrs: { cid, addr },
+                });
+                if (addResult?.error) {
+                  log.push(`AddPeripheral ${addr} CID ${cid}: ERROR - ${JSON.stringify(addResult.error)}`);
+                  toast({ title: `Sensor ${addr} error`, description: addResult.error.message || JSON.stringify(addResult.error), variant: "destructive" });
+                } else {
+                  log.push(`AddPeripheral ${addr} CID ${cid}: OK`);
+                  addedCount++;
+                }
+              } catch (e: any) {
+                log.push(`AddPeripheral ${addr} CID ${cid} FAILED: ${e.message}`);
+              }
+            }
+          } else {
+            toast({ title: "All DS18B20 sensors already registered", description: `${addresses.length} on bus, all added.` });
+          }
+        } else {
+          toast({ title: "No DS18B20 sensors found on OneWire bus", description: "Make sure the sensor is connected to the add-on board.", variant: "destructive" });
+        }
+      } else {
+        toast({ title: `Adding ${typeLabels[peripheralType] || peripheralType}...` });
+        try {
+          const addResult = await doShellyRpc(device, "SensorAddon.AddPeripheral", {
+            type: peripheralType, attrs: { cid: nextCid },
+          });
+          if (addResult?.error) {
+            log.push(`AddPeripheral ${peripheralType} CID ${nextCid}: ERROR - ${JSON.stringify(addResult.error)}`);
+            toast({ title: "Failed to add peripheral", description: addResult.error.message || JSON.stringify(addResult.error), variant: "destructive" });
+          } else {
+            log.push(`AddPeripheral ${peripheralType} CID ${nextCid}: OK`);
+            addedCount++;
+            toast({ title: `${typeLabels[peripheralType] || peripheralType} added!`, description: `Registered as CID ${nextCid}` });
+          }
+        } catch (e: any) {
+          log.push(`AddPeripheral ${peripheralType} FAILED: ${e.message}`);
+          toast({ title: "Failed to add peripheral", description: e.message, variant: "destructive" });
         }
       }
 
       log.push(`Total added: ${addedCount}`);
 
       if (addedCount > 0) {
-        toast({ title: "Step 3: Rebooting...", description: "Waiting 15 seconds for sensors to initialize." });
+        toast({ title: "Rebooting device...", description: "Waiting 15 seconds for sensors to initialize." });
         try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
         await new Promise(r => setTimeout(r, 15000));
       }
@@ -603,14 +615,14 @@ export default function CustomerDetail() {
         ...prev,
         [device.id]: { ...prev[device.id], scanLog: log.join("\n") },
       }));
-      toast({ title: addedCount > 0 ? `Added ${addedCount} sensor(s)` : "Scan complete", description: addedCount > 0 ? "Check sensor readings above." : "No new sensors were added. Check scan log in Raw Data." });
+      toast({ title: addedCount > 0 ? `Added ${addedCount} peripheral(s)` : "Complete", description: addedCount > 0 ? "Check sensor readings above." : "No new peripherals added." });
     } catch (err: any) {
       log.push(`EXCEPTION: ${err.message}`);
       setAddonStatus(prev => ({
         ...prev,
         [device.id]: { ...prev[device.id], scanLog: log.join("\n") },
       }));
-      toast({ title: "Sensor scan failed", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to add peripheral", description: err.message, variant: "destructive" });
     } finally {
       setAddonLoading(prev => ({ ...prev, [device.id]: false }));
     }
@@ -2149,9 +2161,10 @@ export default function CustomerDetail() {
                                                 }
                                               } catch {}
                                               try { await doShellyRpc(device, "Shelly.Reboot"); } catch {}
-                                              toast({ title: "Rebooting...", description: "Waiting 15 seconds, then re-registering sensor." });
+                                              toast({ title: "Peripherals removed", description: "Rebooting. Use 'Add Peripheral' to re-add sensors." });
                                               await new Promise(r => setTimeout(r, 15000));
-                                              await scanAndAddSensors(device);
+                                              await checkAddonStatus(device);
+                                              await pollDeviceLocally(device);
                                             } catch (err: any) {
                                               toast({ title: "Error", description: err.message, variant: "destructive" });
                                             } finally {
@@ -2161,8 +2174,8 @@ export default function CustomerDetail() {
                                           disabled={addonLoading[device.id]}
                                           data-testid={`button-remove-rescan-${device.id}`}
                                         >
-                                          {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <RotateCw className="w-3 h-3 mr-1" />}
-                                          Remove & Re-register Sensor
+                                          {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Trash2 className="w-3 h-3 mr-1" />}
+                                          Remove All Peripherals
                                         </Button>
                                       </div>
                                     )}
@@ -2181,7 +2194,7 @@ export default function CustomerDetail() {
                                   </Button>
                                 )}
                                 {status.addonEnabled && status.sensors.length === 0 && (
-                                  <p className="text-[11px] text-amber-600">Add-On enabled but no sensors registered. Tap below to scan and add sensors.</p>
+                                  <p className="text-[11px] text-amber-600">Add-On enabled but no peripherals registered. Tap below to add sensors.</p>
                                 )}
                                 {status.addonEnabled && (
                                   <div className="space-y-1.5">
@@ -2191,12 +2204,12 @@ export default function CustomerDetail() {
                                     <Button
                                       size="sm"
                                       className="w-full h-7 text-xs"
-                                      onClick={() => scanAndAddSensors(device)}
+                                      onClick={() => setPeripheralDialog({ open: true, deviceId: device.id, selectedType: "dht22" })}
                                       disabled={addonLoading[device.id]}
-                                      data-testid={`button-scan-sensors-${device.id}`}
+                                      data-testid={`button-add-peripheral-${device.id}`}
                                     >
-                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Search className="w-3 h-3 mr-1" />}
-                                      {status.sensors.length > 0 ? "Add More Sensors" : "Scan & Register Sensors"}
+                                      {addonLoading[device.id] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Plus className="w-3 h-3 mr-1" />}
+                                      Add Peripheral
                                     </Button>
                                     <Button
                                       size="sm"
@@ -2582,6 +2595,68 @@ export default function CustomerDetail() {
           </CardContent>
         </Card>
       )}
+      <Dialog open={peripheralDialog.open} onOpenChange={(open) => setPeripheralDialog(prev => ({ ...prev, open }))}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add Peripheral</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">Select the type of peripheral to add to this Shelly device.</p>
+          <div className="space-y-2 mt-2">
+            {[
+              { value: "dht22", label: "Temperature & Humidity (DHT22)", icon: "🌡💧" },
+              { value: "ds18b20", label: "Temperature (DS18B20)", icon: "🌡" },
+              { value: "digital_in", label: "Digital Input", icon: "🔌" },
+              { value: "analog_in", label: "Analog Input", icon: "📊" },
+              { value: "voltmeter", label: "Voltmeter", icon: "⚡" },
+            ].map(opt => (
+              <label
+                key={opt.value}
+                className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                  peripheralDialog.selectedType === opt.value
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:bg-accent/50"
+                }`}
+                data-testid={`radio-peripheral-${opt.value}`}
+              >
+                <input
+                  type="radio"
+                  name="peripheralType"
+                  value={opt.value}
+                  checked={peripheralDialog.selectedType === opt.value}
+                  onChange={() => setPeripheralDialog(prev => ({ ...prev, selectedType: opt.value }))}
+                  className="accent-primary"
+                />
+                <span className="text-lg">{opt.icon}</span>
+                <span className="text-sm font-medium">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2 mt-4">
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={() => setPeripheralDialog(prev => ({ ...prev, open: false }))}
+              data-testid="button-cancel-peripheral"
+            >
+              Cancel
+            </Button>
+            <Button
+              className="flex-1"
+              disabled={!peripheralDialog.selectedType || addonLoading[peripheralDialog.deviceId]}
+              onClick={async () => {
+                const device = shellyDevices?.find((d: ShellyDevice) => d.id === peripheralDialog.deviceId);
+                if (!device) return;
+                setPeripheralDialog(prev => ({ ...prev, open: false }));
+                await addPeripheral(device, peripheralDialog.selectedType);
+              }}
+              data-testid="button-confirm-add-peripheral"
+            >
+              {addonLoading[peripheralDialog.deviceId] ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Plus className="w-4 h-4 mr-1" />}
+              Add Peripheral
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
