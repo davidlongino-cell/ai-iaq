@@ -3118,5 +3118,15 @@ Example response:
     }
   });
 
+  app.get("/api/health", (_req, res) => {
+    res.json({ ok: true, ts: Date.now() });
+  });
+
+  if (process.env.NODE_ENV === "production") {
+    setInterval(() => {
+      fetch("https://hvacpro.replit.app/api/health").catch(() => {});
+    }, 4 * 60 * 1000);
+  }
+
   return httpServer;
 }
