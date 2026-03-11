@@ -3,7 +3,7 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 
-function resolveUrl(url: string): string {
+export function resolveUrl(url: string): string {
   if (url.startsWith("http")) return url;
   return `${API_BASE}${url}`;
 }

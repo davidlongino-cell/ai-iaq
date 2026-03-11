@@ -43,7 +43,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { Customer, Equipment, TestSession, Report, ShellyDevice, PredictiveAlert } from "@shared/schema";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
@@ -53,7 +53,7 @@ function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
     queryKey: ["/api/equipment", equipId, "warranty"],
     queryFn: async () => {
-      const res = await fetch(`/api/equipment/${equipId}/warranty`);
+      const res = await fetch(resolveUrl(`/api/equipment/${equipId}/warranty`));
       return res.json();
     },
   });
@@ -118,7 +118,7 @@ export default function CustomerDetail() {
   const { data: equipmentList } = useQuery<Equipment[]>({
     queryKey: ["/api/customers", params.id, "equipment"],
     queryFn: async () => {
-      const res = await fetch(`/api/customers/${params.id}/equipment`);
+      const res = await fetch(resolveUrl(`/api/customers/${params.id}/equipment`));
       return res.json();
     },
     enabled: !!params.id,
@@ -127,7 +127,7 @@ export default function CustomerDetail() {
   const { data: sessions } = useQuery<TestSession[]>({
     queryKey: ["/api/customers", params.id, "sessions"],
     queryFn: async () => {
-      const res = await fetch(`/api/customers/${params.id}/sessions`);
+      const res = await fetch(resolveUrl(`/api/customers/${params.id}/sessions`));
       return res.json();
     },
     enabled: !!params.id,
@@ -174,17 +174,13 @@ export default function CustomerDetail() {
 
   const { data: shellyDevicesList } = useQuery<ShellyDevice[]>({
     queryKey: ["/api/shelly/devices/customer", params.id],
-    queryFn: async () => {
-      const res = await fetch(`/api/shelly/devices/customer/${params.id}`);
-      return res.json();
-    },
     enabled: !!params.id,
   });
 
   const { data: shellyHistory } = useQuery<any[]>({
     queryKey: ["/api/shelly/readings/customer", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/shelly/readings/customer/${params.id}?hours=24`);
+      const res = await fetch(resolveUrl(`/api/shelly/readings/customer/${params.id}?hours=24`));
       return res.json();
     },
     enabled: !!params.id && (shellyDevicesList?.length ?? 0) > 0,
@@ -194,7 +190,7 @@ export default function CustomerDetail() {
   const { data: customerAlerts } = useQuery<PredictiveAlert[]>({
     queryKey: ["/api/predictive/alerts/customer", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/predictive/alerts/customer/${params.id}`);
+      const res = await fetch(resolveUrl(`/api/predictive/alerts/customer/${params.id}`));
       if (!res.ok) return [];
       return res.json();
     },
@@ -285,7 +281,7 @@ export default function CustomerDetail() {
         setAddonStatus(prev => ({ ...prev, [device.id]: localResult }));
         return;
       }
-      const res = await fetch(`/api/shelly/devices/${device.id}/addon`);
+      const res = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/addon`));
       const result = await res.json();
       setAddonStatus(prev => ({ ...prev, [device.id]: { ...result, source: "server" } }));
     } catch (err: any) {
@@ -347,7 +343,7 @@ export default function CustomerDetail() {
 
     const tryServerStatus = async (): Promise<any> => {
       try {
-        const res = await fetch(`/api/shelly/devices/${device.id}/status`);
+        const res = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/status`));
         if (res.ok) {
           const data = await res.json();
           if (data && data.online) return { _fromServer: true, ...data };
@@ -466,9 +462,9 @@ export default function CustomerDetail() {
       toast({ title: "Device rebooted", description: "Check if sensors are now detected." });
     } catch (err: any) {
       try {
-        await fetch(`/api/shelly/devices/${device.id}/addon/enable`, { method: "POST" });
+        await fetch(resolveUrl(`/api/shelly/devices/${device.id}/addon/enable`), { method: "POST" });
         toast({ title: "Add-On enabled via server", description: "Rebooting..." });
-        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+        await fetch(resolveUrl(`/api/shelly/devices/${device.id}/reboot`), { method: "POST" });
         await new Promise(r => setTimeout(r, 12000));
         await checkAddonStatus(device);
       } catch (e2: any) {
@@ -755,7 +751,7 @@ export default function CustomerDetail() {
         } catch {}
       }
       if (!rebooted) {
-        await fetch(`/api/shelly/devices/${device.id}/reboot`, { method: "POST" });
+        await fetch(resolveUrl(`/api/shelly/devices/${device.id}/reboot`), { method: "POST" });
       }
       toast({ title: "Rebooting", description: "Device will restart in ~10 seconds..." });
       await new Promise(r => setTimeout(r, 12000));
@@ -2297,10 +2293,10 @@ export default function CustomerDetail() {
                                         onClick={async () => {
                                           setAddonLoading(prev => ({ ...prev, [device.id]: true }));
                                           try {
-                                            const fwRes = await fetch(`/api/shelly/devices/${device.id}/firmware`);
+                                            const fwRes = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/firmware`));
                                             const fwData = await fwRes.json();
                                             if (fwData.hasUpdate) {
-                                              const updateRes = await fetch(`/api/shelly/devices/${device.id}/firmware/update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stage: "stable" }) });
+                                              const updateRes = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/firmware/update`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stage: "stable" }) });
                                               const updateData = await updateRes.json();
                                               toast({ title: "⬆ Firmware Updating", description: updateData.message || `Updating to ${fwData.stableUpdate}` });
                                             } else {
