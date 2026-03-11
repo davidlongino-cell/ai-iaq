@@ -466,7 +466,7 @@ export async function processWebhookData(
     };
 
     await db.update(shellyDevices)
-      .set({ lastStatus: updated })
+      .set({ lastStatus: updated, webhookConfigured: "true" })
       .where(eq(shellyDevices.id, deviceDbId));
 
     const lastInsert = lastReadingInsert.get(deviceDbId) || 0;
@@ -645,7 +645,10 @@ export async function processStatusPush(
   };
 
   await db.update(shellyDevices)
-    .set({ lastStatus: { ...result, relayOn: pushData.relayOn } as any })
+    .set({
+      lastStatus: { ...result, relayOn: pushData.relayOn } as any,
+      webhookConfigured: "true",
+    })
     .where(eq(shellyDevices.id, deviceDbId));
 
   const lastInsert = lastReadingInsert.get(deviceDbId) || 0;
