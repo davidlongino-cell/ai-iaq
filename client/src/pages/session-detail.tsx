@@ -558,11 +558,11 @@ export default function SessionDetail() {
                           <p className="font-semibold">{latestReading.condenserAmperage ?? "--"} A</p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground">AHU Voltage</p>
+                          <p className="text-xs text-muted-foreground">{session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Voltage</p>
                           <p className="font-semibold">{latestReading.ahuVoltage ?? "--"} V</p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground">AHU Amps</p>
+                          <p className="text-xs text-muted-foreground">{session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Amps</p>
                           <p className="font-semibold">{latestReading.ahuAmperage ?? "--"} A</p>
                         </div>
                       </div>

@@ -139,7 +139,8 @@ export function runDiagnostics(
   systemType: string,
   nominalTonnage: number | null,
   nominalAirflow: number | null,
-  meteringDevice: string | null
+  meteringDevice: string | null,
+  indoorUnitType?: string | null
 ): DiagnosticCheck[] {
   const checks: DiagnosticCheck[] = [];
   const isTXV = meteringDevice === "TXV" || meteringDevice === "EEV";
@@ -303,17 +304,22 @@ export function runDiagnostics(
   }
 
   if (reading.ahuVoltage != null) {
+    const is240V = indoorUnitType?.includes("240V") || indoorUnitType?.includes("Air Handler") || indoorUnitType?.includes("Electric");
+    const nominalV = is240V ? 240 : 120;
+    const vMin = Math.round(nominalV * 0.9);
+    const vMax = Math.round(nominalV * 1.05);
+    const unitLabel = indoorUnitType?.includes("Furnace") ? "Furnace" : "Air Handler";
     let status: DiagnosticCheck["status"] = "pass";
-    let message = "AHU voltage in range";
+    let message = `${unitLabel} voltage in range (${nominalV}V nominal)`;
     let severity: DiagnosticCheck["severity"] = "info";
-    if (reading.ahuVoltage < 108 && reading.ahuVoltage > 10) {
+    if (reading.ahuVoltage < vMin && reading.ahuVoltage > 10) {
       status = "fail"; severity = "critical";
-      message = "AHU voltage too low.";
-    } else if (reading.ahuVoltage > 132) {
+      message = `${unitLabel} voltage too low for ${nominalV}V nominal.`;
+    } else if (reading.ahuVoltage > vMax) {
       status = "fail"; severity = "critical";
-      message = "AHU voltage too high.";
+      message = `${unitLabel} voltage too high for ${nominalV}V nominal.`;
     }
-    checks.push({ category: "Electrical System", parameter: "AHU Voltage", value: reading.ahuVoltage, unit: "V", status, targetMin: 108, targetMax: 132, message, severity });
+    checks.push({ category: "Electrical System", parameter: `${unitLabel} Voltage`, value: reading.ahuVoltage, unit: "V", status, targetMin: vMin, targetMax: vMax, message, severity });
   }
 
   if (reading.outdoorAirTemp != null) {
@@ -481,13 +487,15 @@ export function getPotentialCauses(check: DiagnosticCheck, allChecks: Diagnostic
       break;
 
     case "AHU Voltage":
-      if (check.value !== null && check.value < 108) {
+    case "Air Handler Voltage":
+    case "Furnace Voltage":
+      if (check.value !== null && check.targetMin != null && check.value < check.targetMin) {
         causes.push(
           { cause: "Undersized wire gauge or long circuit run", action: "Verify wire gauge meets NEC requirements for the circuit distance." },
-          { cause: "Loose wiring connections", action: "Check connections at panel, junction boxes, and air handler terminals." },
+          { cause: "Loose wiring connections", action: "Check connections at panel, junction boxes, and unit terminals." },
           { cause: "Utility supply voltage issue", action: "Measure voltage at the main panel under load conditions." },
         );
-      } else if (check.value !== null && check.value > 132) {
+      } else if (check.value !== null && check.targetMax != null && check.value > check.targetMax) {
         causes.push(
           { cause: "Utility supply voltage high", action: "Check main panel voltage. Contact utility if excessive." },
           { cause: "Incorrect transformer tap", action: "Verify transformer is on correct tap for actual supply voltage." },
@@ -549,7 +557,6 @@ export function generateStructuredRecommendations(checks: DiagnosticCheck[]): Hv
   const esp = get("Total External Static Pressure");
   const dlt = get("Discharge Line Temp");
   const cv = get("Condenser Voltage");
-  const av = get("AHU Voltage");
   const af = get("Estimated Airflow");
 
   const shVal = sh?.value ?? null;
@@ -694,14 +701,17 @@ export function generateStructuredRecommendations(checks: DiagnosticCheck[]): Hv
     });
   }
 
-  if (av && (av.status === "fail" || av.status === "warning") && av.value !== null) {
-    const v = av.value;
+  const avCheck = checks.find(c => c.parameter.includes("Voltage") && (c.parameter.includes("Air Handler") || c.parameter.includes("Furnace")));
+  if (avCheck && (avCheck.status === "fail" || avCheck.status === "warning") && avCheck.value !== null) {
+    const v = avCheck.value;
+    const nomV = avCheck.targetMin && avCheck.targetMax ? Math.round((avCheck.targetMin + avCheck.targetMax) / 2) : 120;
+    const unitLabel = avCheck.parameter.includes("Furnace") ? "Furnace" : "Air handler";
     recs.push({
-      priority: v < 108 || v > 132 ? "critical" : "medium",
+      priority: "critical",
       category: "Electrical",
-      title: `AHU Voltage ${v < 120 ? "Low" : "High"}`,
-      detail: `Air handler voltage of ${v}V is outside the acceptable ±10% range for 120V nominal (108-132V). Check electrical connections, circuit breaker, wire gauge for the run length, and verify the transformer output if the AHU uses a step-down transformer. Incorrect voltage affects blower motor speed and can damage ECM motor controllers.`,
-      rootCause: "Voltage irregularity at the air handler affecting motor performance."
+      title: `${unitLabel} Voltage ${v < nomV ? "Low" : "High"}`,
+      detail: `${unitLabel} voltage of ${v}V is outside the acceptable ±10% range for ${nomV}V nominal (${avCheck.targetMin}-${avCheck.targetMax}V). Check electrical connections, circuit breaker, wire gauge for the run length, and verify the transformer output. Incorrect voltage affects blower motor speed and can damage ECM motor controllers.`,
+      rootCause: `Voltage irregularity at the ${unitLabel.toLowerCase()} affecting motor performance.`
     });
   }
 

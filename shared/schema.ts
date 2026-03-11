@@ -67,6 +67,7 @@ export const testSessions = pgTable("test_sessions", {
   nominalAirflow: real("nominal_airflow"),
   seerRating: text("seer_rating"),
   meteringDevice: text("metering_device"),
+  indoorUnitType: text("indoor_unit_type"),
   customerName: text("customer_name"),
   customerAddress: text("customer_address"),
   technicianName: text("technician_name"),
@@ -220,6 +221,13 @@ export const insertSessionImageSchema = createInsertSchema(sessionImages).omit({
 
 export type InsertSessionImage = z.infer<typeof insertSessionImageSchema>;
 export type SessionImage = typeof sessionImages.$inferSelect;
+
+export const INDOOR_UNIT_TYPES = [
+  "Air Handler (240V)",
+  "Furnace - Gas (120V)",
+  "Furnace - Electric (240V)",
+  "Furnace - Oil (120V)",
+] as const;
 
 export const SYSTEM_TYPES = [
   "Air Conditioner - Split System",

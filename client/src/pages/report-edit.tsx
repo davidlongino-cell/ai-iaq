@@ -54,7 +54,8 @@ export default function ReportEdit() {
         session.systemType,
         session.nominalTonnage,
         session.nominalAirflow ?? 400,
-        session.meteringDevice
+        session.meteringDevice,
+        session.indoorUnitType
       ) : [];
       const liveStatus = getOverallStatus(liveChecks);
       const diagnosticData = liveChecks.map(c => ({
@@ -289,7 +290,7 @@ export default function ReportEdit() {
     ["supplyStaticPressure", "Supply Static (inH₂O)"],
     ["returnStaticPressure", "Return Static (inH₂O)"],
     ["totalExternalStaticPressure", "Total Ext. Static (inH₂O)"],
-    ["ahuVoltage", "AHU Voltage"],
+    ["ahuVoltage", session?.indoorUnitType?.includes("Furnace") ? "Furnace Voltage" : "AHU Voltage"],
     ["ahuAmperage", "AHU Amperage"],
     ["ahuPowerFactor", "AHU Power Factor"],
     ["ahuPower", "AHU Power (W)"],
@@ -486,7 +487,8 @@ export default function ReportEdit() {
             session.systemType,
             session.nominalTonnage,
             session.nominalAirflow ?? 400,
-            session.meteringDevice
+            session.meteringDevice,
+            session.indoorUnitType
           ) : [];
           const liveStatus = getOverallStatus(liveChecks);
           const liveStructured = generateStructuredRecommendations(liveChecks);

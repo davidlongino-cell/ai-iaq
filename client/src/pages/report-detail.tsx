@@ -355,10 +355,10 @@ export default function ReportDetail() {
                     <DataRow label="Return Static (inH₂O)" value={readingsSummary.returnStaticPressure} />
                     <DataRow label="Total Ext. Static (inH₂O)" value={readingsSummary.totalExternalStaticPressure} />
                     <Separator className="my-2" />
-                    <DataRow label="AHU Voltage" value={readingsSummary.ahuVoltage} />
-                    <DataRow label="AHU Amperage" value={readingsSummary.ahuAmperage} />
-                    <DataRow label="AHU Power Factor" value={readingsSummary.ahuPowerFactor} />
-                    <DataRow label="AHU Power (W)" value={readingsSummary.ahuPower} />
+                    <DataRow label={`${session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Voltage`} value={readingsSummary.ahuVoltage} />
+                    <DataRow label={`${session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Amperage`} value={readingsSummary.ahuAmperage} />
+                    <DataRow label={`${session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Power Factor`} value={readingsSummary.ahuPowerFactor} />
+                    <DataRow label={`${session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Power (W)`} value={readingsSummary.ahuPower} />
                   </div>
                 </CardContent>
               </Card>
@@ -375,6 +375,7 @@ export default function ReportDetail() {
                     {session && (
                       <>
                         <DataRow label="System Type" value={session.systemType} />
+                        <DataRow label="Indoor Unit" value={session.indoorUnitType} />
                         <DataRow label="Nominal Tonnage" value={session.nominalTonnage} />
                         <DataRow label="Refrigerant" value={session.refrigerantType} />
                         <DataRow label="Nom. Airflow (SCFM/Ton)" value={session.nominalAirflow ?? 400} />

@@ -39,7 +39,7 @@ import {
   ShieldQuestion,
 } from "lucide-react";
 import type { TestSession, Reading } from "@shared/schema";
-import { SYSTEM_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
+import { SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
 import { getSatTemp, calculateSuperheat, calculateSubcooling, calculatePerformance, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, runDiagnostics, runQuickCheckDiagnostics, generateStructuredRecommendations, generateQuickCheckRecommendations, getOverallStatus, getPotentialCauses, getQuickCheckPotentialCauses } from "@/lib/hvac-diagnostics";
 import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
@@ -914,6 +914,7 @@ export default function Gauges() {
             <CardContent className="p-4 space-y-0">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">System Configuration</p>
               <ConfigSelect label="System Type" field="systemType" value={session?.systemType} options={SYSTEM_TYPES} />
+              <ConfigSelect label="Indoor Unit" field="indoorUnitType" value={session?.indoorUnitType} options={INDOOR_UNIT_TYPES as unknown as string[]} />
               <ConfigSelect label="Refrigerant" field="refrigerantType" value={session?.refrigerantType} options={REFRIGERANT_TYPES} />
               <ConfigSelect label="Nominal Tonnage" field="nominalTonnage" value={session?.nominalTonnage} options={NOMINAL_TONNAGES} displayFn={(v) => `${v} Ton`} />
               <ConfigSelect label="Airflow / Ton" field="nominalAirflow" value={session?.nominalAirflow || 400} options={AIRFLOW_PER_TON} displayFn={(v) => `${v} CFM/Ton`} />
@@ -1190,7 +1191,7 @@ export default function Gauges() {
                 <DataRow label="Power Factor" value={latestReading?.condenserPowerFactor?.toFixed(2)} />
                 <DataRow label="Power" value={latestReading?.condenserPower?.toFixed(0)} unit="W" />
                 <div className="border-t my-2" />
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Air Handler</p>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{session?.indoorUnitType?.includes("Furnace") ? "Furnace" : "Air Handler"}</p>
                 <DataRow label="Voltage" value={latestReading?.ahuVoltage?.toFixed(0)} unit="V" />
                 <DataRow label="Amperage" value={latestReading?.ahuAmperage?.toFixed(1)} unit="A" />
                 <DataRow label="Power Factor" value={latestReading?.ahuPowerFactor?.toFixed(2)} />
@@ -1216,7 +1217,8 @@ export default function Gauges() {
             session.systemType,
             session.nominalTonnage,
             session.nominalAirflow ?? 400,
-            session.meteringDevice
+            session.meteringDevice,
+            session.indoorUnitType
           )) : [];
         const hasNoData = !latestReading || checks.length === 0;
         const overallStatus = hasNoData ? "fail" : getOverallStatus(checks);

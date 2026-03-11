@@ -2493,7 +2493,7 @@ export default function Readings() {
                       </Button>
                     </div>
                     <div className="space-y-2 border rounded-lg p-3 bg-muted/20">
-                      <p className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">Supply Opening (AHU)</p>
+                      <p className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">Supply Opening ({selectedSession?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"})</p>
                       {numField("supplyVelocityFpm", "Velocity (FPM)", "", "FPM")}
                       <div className="grid grid-cols-2 gap-2">
                         {numField("supplyOpeningWidth", "Width (in)", "", "in")}
@@ -2566,7 +2566,7 @@ export default function Readings() {
                   {hasElectrical && (
                   <>
                   {(hasTemperature || hasAirflow || hasStaticPressure) && <Separator className="my-4" />}
-                  <p className="text-xs text-muted-foreground mb-3">AHU Electrical:</p>
+                  <p className="text-xs text-muted-foreground mb-3">{selectedSession?.indoorUnitType?.includes("Furnace") ? "Furnace" : "AHU"} Electrical:</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {numField("ahuVoltage", "Voltage", "", "V")}
                     {numField("ahuAmperage", "Amperage", "", "A")}

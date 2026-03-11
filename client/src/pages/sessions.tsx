@@ -33,7 +33,7 @@ import {
 import { Link } from "wouter";
 import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp } from "lucide-react";
 import { useState } from "react";
-import { insertTestSessionSchema, SYSTEM_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
+import { insertTestSessionSchema, SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
 import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -288,6 +288,28 @@ export default function Sessions() {
                       )}
                     />
                   </div>
+                  <FormField
+                    control={form.control}
+                    name="indoorUnitType"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Indoor Unit Type</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ""}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-indoor-unit-type">
+                              <SelectValue placeholder="Select indoor unit" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {INDOOR_UNIT_TYPES.map((type) => (
+                              <SelectItem key={type} value={type}>{type}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   {needsRefrigeration && (
                   <div className="grid grid-cols-2 gap-4">
                     <FormField
