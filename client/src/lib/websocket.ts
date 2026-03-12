@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 type MessageHandler = (data: any) => void;
 
 let ws: WebSocket | null = null;
@@ -6,13 +8,7 @@ let currentRole: string | null = null;
 const handlers = new Set<MessageHandler>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isNative = typeof window !== "undefined" && (
-  window.location.protocol === "capacitor:" ||
-  (window as any).Capacitor?.isNativePlatform?.() === true ||
-  (!window.location.hostname.includes("replit") &&
-   !window.location.hostname.includes("127.0.0.1") &&
-   window.location.port === "")
-);
+const isNative = Capacitor.isNativePlatform();
 
 function getWsUrl() {
   if (isNative) {

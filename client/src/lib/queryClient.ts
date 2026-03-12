@@ -1,12 +1,7 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { Capacitor } from "@capacitor/core";
 
-const isNative = typeof window !== "undefined" && (
-  window.location.protocol === "capacitor:" ||
-  (window as any).Capacitor?.isNativePlatform?.() === true ||
-  (!window.location.hostname.includes("replit") &&
-   !window.location.hostname.includes("127.0.0.1") &&
-   window.location.port === "")
-);
+const isNative = Capacitor.isNativePlatform();
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 
 export function resolveUrl(url: string): string {
