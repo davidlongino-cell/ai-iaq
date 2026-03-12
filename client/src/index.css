@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+[class*="replit"][class*="banner"],
+[id*="replit"][id*="banner"],
+[data-replit-banner],
+div[style*="position: fixed"][style*="z-index"]:has(a[href*="replit"]),
+#__replit_dev_banner {
+  display: none !important;
+  visibility: hidden !important;
+  height: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+}
+
 /* LIGHT MODE */
 :root {
   --button-outline: rgba(0,0,0, .10);
