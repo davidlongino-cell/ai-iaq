@@ -20,99 +20,260 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: linear-gradient(145deg, #0c1220 0%, #1a1a2e 50%, #0f172a 100%);
-        transition: opacity 0.4s ease, visibility 0.4s ease;
+        background: linear-gradient(160deg, #070d1a 0%, #0d1b2a 30%, #1b2a4a 60%, #0f172a 100%);
+        transition: opacity 0.5s ease, visibility 0.5s ease;
+        overflow: hidden;
       }
       #splash-screen.fade-out {
         opacity: 0;
         visibility: hidden;
       }
-      .splash-logo {
-        width: 80px;
-        height: 80px;
-        margin-bottom: 24px;
-        animation: splash-pulse 2s ease-in-out infinite;
+
+      .splash-particles {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
       }
-      .splash-logo svg {
+      .particle {
+        position: absolute;
+        border-radius: 50%;
+        opacity: 0;
+        animation: particle-drift linear infinite;
+      }
+      .particle.sm { width: 3px; height: 3px; background: rgba(96, 165, 250, 0.4); }
+      .particle.md { width: 5px; height: 5px; background: rgba(56, 189, 248, 0.3); }
+      .particle.lg { width: 7px; height: 7px; background: rgba(52, 211, 153, 0.25); }
+      .particle.xl { width: 4px; height: 4px; background: rgba(167, 139, 250, 0.35); }
+
+      @keyframes particle-drift {
+        0% { transform: translate(0, 0) scale(0); opacity: 0; }
+        10% { opacity: 1; transform: translate(10px, -5px) scale(1); }
+        90% { opacity: 0.6; }
+        100% { transform: translate(200px, -40px) scale(0.3); opacity: 0; }
+      }
+
+      .wind-line {
+        position: absolute;
+        height: 1px;
+        border-radius: 2px;
+        opacity: 0;
+        animation: wind-sweep ease-in-out infinite;
+      }
+      @keyframes wind-sweep {
+        0% { transform: translateX(-100%) scaleX(0.3); opacity: 0; }
+        20% { opacity: 1; }
+        80% { opacity: 0.5; }
+        100% { transform: translateX(100vw) scaleX(1); opacity: 0; }
+      }
+
+      .splash-logo-container {
+        position: relative;
+        width: 120px;
+        height: 120px;
+        margin-bottom: 28px;
+      }
+      .splash-logo-glow {
+        position: absolute;
+        inset: -20px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, transparent 70%);
+        animation: glow-pulse 3s ease-in-out infinite;
+      }
+      @keyframes glow-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.6; }
+        50% { transform: scale(1.15); opacity: 1; }
+      }
+      .splash-logo-svg {
+        position: relative;
         width: 100%;
         height: 100%;
+        z-index: 1;
       }
-      .splash-title {
-        font-family: 'Inter', 'DM Sans', sans-serif;
-        font-size: 28px;
-        font-weight: 700;
-        color: #ffffff;
-        letter-spacing: -0.5px;
-        margin-bottom: 4px;
+
+      .splash-brand-row {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 6px;
       }
-      .splash-tagline {
+      .splash-ai {
         font-family: 'Inter', 'DM Sans', sans-serif;
-        font-size: 14px;
-        color: #64748b;
-        letter-spacing: 1px;
-        text-transform: uppercase;
-        margin-bottom: 4px;
-      }
-      .splash-brand {
-        font-family: 'Inter', 'DM Sans', sans-serif;
-        font-size: 36px;
-        font-weight: 800;
-        background: linear-gradient(135deg, #60a5fa 0%, #38bdf8 50%, #34d399 100%);
+        font-size: 48px;
+        font-weight: 900;
+        background: linear-gradient(135deg, #a78bfa 0%, #818cf8 50%, #60a5fa 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
         background-clip: text;
-        letter-spacing: -0.5px;
-        margin-bottom: 8px;
+        letter-spacing: -1px;
+        line-height: 1;
+      }
+      .splash-iaq {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 48px;
+        font-weight: 900;
+        background: linear-gradient(135deg, #38bdf8 0%, #22d3ee 40%, #34d399 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        letter-spacing: 2px;
+        line-height: 1;
+      }
+      .splash-tagline {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 13px;
+        color: #64748b;
+        letter-spacing: 3px;
+        text-transform: uppercase;
+        margin-bottom: 12px;
       }
       .splash-subtitle {
         font-family: 'Inter', 'DM Sans', sans-serif;
-        font-size: 13px;
+        font-size: 14px;
         color: #94a3b8;
         letter-spacing: 0.3px;
-        margin-bottom: 36px;
-        font-style: italic;
+        margin-bottom: 40px;
+        text-align: center;
+        max-width: 280px;
+        line-height: 1.5;
       }
       .splash-loader {
-        width: 40px;
-        height: 40px;
-        border: 3px solid rgba(59, 130, 246, 0.15);
-        border-top-color: #3b82f6;
+        width: 36px;
+        height: 36px;
+        border: 2px solid rgba(59, 130, 246, 0.1);
+        border-top-color: #60a5fa;
+        border-right-color: #34d399;
         border-radius: 50%;
-        animation: splash-spin 0.8s linear infinite;
+        animation: splash-spin 1s linear infinite;
       }
       .splash-status {
         font-family: 'Inter', 'DM Sans', sans-serif;
         font-size: 11px;
-        color: #64748b;
-        margin-top: 16px;
-        letter-spacing: 0.3px;
+        color: #475569;
+        margin-top: 14px;
+        letter-spacing: 0.5px;
+      }
+      .splash-powered {
+        position: absolute;
+        bottom: 40px;
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 10px;
+        color: #334155;
+        letter-spacing: 1px;
+        text-transform: uppercase;
       }
       @keyframes splash-spin {
         to { transform: rotate(360deg); }
-      }
-      @keyframes splash-pulse {
-        0%, 100% { transform: scale(1); opacity: 1; }
-        50% { transform: scale(1.05); opacity: 0.9; }
       }
     </style>
   </head>
   <body>
     <div id="splash-screen">
-      <div class="splash-logo">
-        <svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect x="4" y="4" width="72" height="72" rx="16" fill="#1e3a5f" stroke="#3b82f6" stroke-width="2"/>
-          <path d="M24 52V28l16-8 16 8v24l-16 8-16-8z" fill="#1e40af" opacity="0.4"/>
-          <path d="M40 20v40M24 28l16 8 16-8M24 52l16-8 16 8" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="40" cy="40" r="6" fill="#3b82f6" opacity="0.8"/>
-          <path d="M34 40h-6M46 40h6M40 34v-6M40 46v6" stroke="#93c5fd" stroke-width="1.5" stroke-linecap="round"/>
+      <div class="splash-particles">
+        <div class="particle sm" style="left:5%;top:20%;animation-duration:4s;animation-delay:0s"></div>
+        <div class="particle md" style="left:15%;top:45%;animation-duration:5s;animation-delay:0.5s"></div>
+        <div class="particle lg" style="left:8%;top:65%;animation-duration:6s;animation-delay:1s"></div>
+        <div class="particle sm" style="left:25%;top:30%;animation-duration:4.5s;animation-delay:1.5s"></div>
+        <div class="particle xl" style="left:3%;top:80%;animation-duration:5.5s;animation-delay:2s"></div>
+        <div class="particle md" style="left:20%;top:55%;animation-duration:4s;animation-delay:2.5s"></div>
+        <div class="particle sm" style="left:10%;top:35%;animation-duration:5s;animation-delay:3s"></div>
+        <div class="particle lg" style="left:30%;top:70%;animation-duration:6.5s;animation-delay:0.8s"></div>
+        <div class="particle xl" style="left:12%;top:15%;animation-duration:5s;animation-delay:1.8s"></div>
+        <div class="particle sm" style="left:22%;top:85%;animation-duration:4.2s;animation-delay:3.5s"></div>
+        <div class="particle md" style="left:35%;top:25%;animation-duration:5.8s;animation-delay:0.3s"></div>
+        <div class="particle sm" style="left:40%;top:75%;animation-duration:4.8s;animation-delay:2.2s"></div>
+
+        <div class="wind-line" style="top:25%;width:120px;background:linear-gradient(90deg,transparent,rgba(96,165,250,0.3),transparent);animation-duration:3s;animation-delay:0s"></div>
+        <div class="wind-line" style="top:45%;width:180px;background:linear-gradient(90deg,transparent,rgba(56,189,248,0.2),transparent);animation-duration:4s;animation-delay:1s"></div>
+        <div class="wind-line" style="top:60%;width:140px;background:linear-gradient(90deg,transparent,rgba(52,211,153,0.25),transparent);animation-duration:3.5s;animation-delay:2s"></div>
+        <div class="wind-line" style="top:35%;width:100px;background:linear-gradient(90deg,transparent,rgba(167,139,250,0.2),transparent);animation-duration:4.5s;animation-delay:0.5s"></div>
+        <div class="wind-line" style="top:75%;width:160px;background:linear-gradient(90deg,transparent,rgba(96,165,250,0.15),transparent);animation-duration:3.8s;animation-delay:1.5s"></div>
+        <div class="wind-line" style="top:15%;width:90px;background:linear-gradient(90deg,transparent,rgba(34,211,238,0.2),transparent);animation-duration:5s;animation-delay:2.5s"></div>
+      </div>
+
+      <div class="splash-logo-container">
+        <div class="splash-logo-glow"></div>
+        <svg class="splash-logo-svg" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#60a5fa"/>
+              <stop offset="100%" stop-color="#34d399"/>
+            </linearGradient>
+            <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#a78bfa"/>
+              <stop offset="100%" stop-color="#38bdf8"/>
+            </linearGradient>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="2" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+
+          <circle cx="60" cy="60" r="52" fill="#0d1b2a" stroke="url(#g1)" stroke-width="1.5" opacity="0.8"/>
+          <circle cx="60" cy="60" r="44" fill="none" stroke="#1e3a5f" stroke-width="0.5" stroke-dasharray="4 6"/>
+
+          <g filter="url(#glow)" opacity="0.7">
+            <path d="M25 62 Q 40 55, 55 58 Q 70 61, 95 54" stroke="url(#g1)" stroke-width="1.5" fill="none" stroke-linecap="round">
+              <animate attributeName="d" values="M25 62 Q 40 55, 55 58 Q 70 61, 95 54;M25 58 Q 40 52, 55 56 Q 70 58, 95 50;M25 62 Q 40 55, 55 58 Q 70 61, 95 54" dur="4s" repeatCount="indefinite"/>
+            </path>
+            <path d="M20 70 Q 38 64, 58 66 Q 78 68, 100 62" stroke="url(#g2)" stroke-width="1" fill="none" stroke-linecap="round" opacity="0.5">
+              <animate attributeName="d" values="M20 70 Q 38 64, 58 66 Q 78 68, 100 62;M20 66 Q 38 60, 58 63 Q 78 65, 100 58;M20 70 Q 38 64, 58 66 Q 78 68, 100 62" dur="5s" repeatCount="indefinite"/>
+            </path>
+            <path d="M30 54 Q 45 48, 60 50 Q 75 52, 90 46" stroke="#60a5fa" stroke-width="0.8" fill="none" stroke-linecap="round" opacity="0.4">
+              <animate attributeName="d" values="M30 54 Q 45 48, 60 50 Q 75 52, 90 46;M30 50 Q 45 44, 60 47 Q 75 49, 90 42;M30 54 Q 45 48, 60 50 Q 75 52, 90 46" dur="3.5s" repeatCount="indefinite"/>
+            </path>
+          </g>
+
+          <g filter="url(#glow)">
+            <circle cx="42" cy="56" r="2" fill="#60a5fa" opacity="0.8">
+              <animate attributeName="cx" values="42;90;42" dur="6s" repeatCount="indefinite"/>
+              <animate attributeName="cy" values="56;50;56" dur="6s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.8;0.2;0.8" dur="6s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="55" cy="63" r="1.5" fill="#38bdf8" opacity="0.6">
+              <animate attributeName="cx" values="55;95;55" dur="5s" repeatCount="indefinite"/>
+              <animate attributeName="cy" values="63;55;63" dur="5s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.6;0.1;0.6" dur="5s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="35" cy="68" r="1.8" fill="#34d399" opacity="0.5">
+              <animate attributeName="cx" values="35;85;35" dur="7s" repeatCount="indefinite"/>
+              <animate attributeName="cy" values="68;58;68" dur="7s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.5;0.15;0.5" dur="7s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="65" cy="52" r="1.2" fill="#a78bfa" opacity="0.7">
+              <animate attributeName="cx" values="65;100;65" dur="4.5s" repeatCount="indefinite"/>
+              <animate attributeName="cy" values="52;46;52" dur="4.5s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.7;0.2;0.7" dur="4.5s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="48" cy="60" r="1" fill="#22d3ee" opacity="0.6">
+              <animate attributeName="cx" values="48;92;48" dur="5.5s" repeatCount="indefinite"/>
+              <animate attributeName="cy" values="60;52;60" dur="5.5s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.6;0.1;0.6" dur="5.5s" repeatCount="indefinite"/>
+            </circle>
+          </g>
+
+          <g opacity="0.6">
+            <rect x="50" y="74" width="20" height="16" rx="2" fill="none" stroke="#475569" stroke-width="1"/>
+            <rect x="54" y="78" width="12" height="8" rx="1" fill="none" stroke="#475569" stroke-width="0.5"/>
+            <line x1="56" y1="90" x2="56" y2="94" stroke="#475569" stroke-width="0.8"/>
+            <line x1="64" y1="90" x2="64" y2="94" stroke="#475569" stroke-width="0.8"/>
+            <path d="M54 74 L54 71 Q54 69, 56 69 L64 69 Q66 69, 66 71 L66 74" stroke="#475569" stroke-width="0.8" fill="none"/>
+          </g>
+
+          <text x="60" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="14" font-weight="800" fill="url(#g2)" letter-spacing="1">AI</text>
+          <text x="60" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="14" font-weight="800" fill="url(#g2)" letter-spacing="1" opacity="0.3" filter="url(#glow)">AI</text>
         </svg>
       </div>
-      <div class="splash-title">HVAC Pro</div>
+
       <div class="splash-tagline">Welcome to</div>
-      <div class="splash-brand">Enjoy IAQ</div>
+      <div class="splash-brand-row">
+        <span class="splash-ai">AI</span>
+        <span class="splash-iaq">IAQ</span>
+      </div>
       <div class="splash-subtitle">AI Innovation in How We Execute Comfort</div>
       <div class="splash-loader"></div>
       <div class="splash-status">Connecting to server...</div>
+      <div class="splash-powered">Absolute Best Air</div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
