@@ -41,6 +41,9 @@ import {
   Search,
   Layers,
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Gauge,
 } from "lucide-react";
 import type { Customer, Equipment, TestSession, Report, ShellyDevice, PredictiveAlert } from "@shared/schema";
 import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
@@ -209,6 +212,7 @@ export default function CustomerDetail() {
 
   const [addonStatus, setAddonStatus] = useState<Record<string, any>>({});
   const [addonLoading, setAddonLoading] = useState<Record<string, boolean>>({});
+  const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({});
   const [localSensorRoles, setLocalSensorRoles] = useState<Record<string, Record<string, string>>>({});
 
   const checkAddonStatus = useCallback(async (device: ShellyDevice) => {
@@ -1791,87 +1795,157 @@ export default function CustomerDetail() {
                 const isOnline = data?.online === true;
                 const lastPoll = data?.lastPollAt ? new Date(data.lastPollAt) : null;
                 const isPolling = !live && monitoringActive;
+                const isExpanded = expandedDevices[device.id] ?? false;
+
+                const tonnage = equipmentList?.find(eq => eq.nominalTonnage)?.nominalTonnage ?? null;
+                const ratedSeer = equipmentList?.find(eq => eq.seerRating)?.seerRating ?? null;
+                const livePower = data?.apower ?? null;
+                let liveSeer: number | null = null;
+                if (tonnage && livePower && livePower > 50) {
+                  const btuPerHour = tonnage * 12000;
+                  liveSeer = btuPerHour / livePower;
+                }
+
                 return (
                   <div key={device.id} className={`border rounded-lg overflow-hidden ${isOnline ? 'border-emerald-500/30' : 'border-red-400/30'}`} data-testid={`card-gateway-${device.id}`}>
-                    <div className={`px-3 py-2 flex items-center justify-between ${isOnline ? 'bg-emerald-500/5' : 'bg-red-500/5'}`}>
-                      <div className="flex items-center gap-2">
-                        {isPolling ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                        ) : isOnline && data?._fromServer ? (
-                          <div className="relative">
-                            <Globe className="w-4 h-4 text-emerald-500" />
-                            <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-                          </div>
-                        ) : isOnline ? (
-                          <div className="relative">
-                            <Wifi className="w-4 h-4 text-emerald-500" />
-                            <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-                          </div>
-                        ) : (
-                          <WifiOff className="w-4 h-4 text-red-400" />
-                        )}
-                        {renamingDeviceId === device.id ? (
-                          <form
-                            className="flex items-center gap-1 flex-1"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              if (renameValue.trim()) {
-                                renameGatewayMutation.mutate({ id: device.id, name: renameValue.trim() });
-                              }
-                            }}
-                          >
-                            <Input
-                              autoFocus
-                              value={renameValue}
-                              onChange={(e) => setRenameValue(e.target.value)}
-                              placeholder="e.g. Attic AHU, Front Office"
-                              className="h-7 text-sm flex-1"
-                              data-testid={`input-rename-gateway-${device.id}`}
-                            />
-                            <Button type="submit" size="icon" variant="ghost" className="h-7 w-7" disabled={renameGatewayMutation.isPending} data-testid={`button-save-rename-${device.id}`}>
-                              <Save className="w-3 h-3" />
-                            </Button>
-                            <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setRenamingDeviceId(null); setRenameValue(""); }} data-testid={`button-cancel-rename-${device.id}`}>
-                              <ArrowLeft className="w-3 h-3" />
-                            </Button>
-                          </form>
-                        ) : (
-                          <>
-                            <span className="font-medium text-sm">{device.name}</span>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-6 w-6"
-                              onClick={() => { setRenamingDeviceId(device.id); setRenameValue(device.name); }}
-                              data-testid={`button-rename-gateway-${device.id}`}
-                            >
-                              <Edit className="w-3 h-3" />
-                            </Button>
-                          </>
-                        )}
-                        <Badge variant="outline" className="text-[10px]">{device.deviceIp}</Badge>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7"
-                          onClick={() => pollDeviceLocally(device)}
-                          data-testid={`button-poll-gateway-${device.id}`}
-                        >
-                          <Radio className="w-3 h-3" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-red-500 hover:text-red-600"
-                          onClick={() => deleteGatewayMutation.mutate(device.id)}
-                          data-testid={`button-delete-gateway-${device.id}`}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </Button>
+                    <div
+                      className={`px-3 py-2 cursor-pointer select-none ${isOnline ? 'bg-emerald-500/5' : 'bg-red-500/5'}`}
+                      onClick={() => setExpandedDevices(prev => ({ ...prev, [device.id]: !prev[device.id] }))}
+                      data-testid={`button-toggle-gateway-${device.id}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {isPolling ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-blue-500 shrink-0" />
+                          ) : isOnline && data?._fromServer ? (
+                            <div className="relative shrink-0">
+                              <Globe className="w-4 h-4 text-emerald-500" />
+                              <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                            </div>
+                          ) : isOnline ? (
+                            <div className="relative shrink-0">
+                              <Wifi className="w-4 h-4 text-emerald-500" />
+                              <div className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+                            </div>
+                          ) : (
+                            <WifiOff className="w-4 h-4 text-red-400 shrink-0" />
+                          )}
+                          <span className="font-medium text-sm truncate">{device.name}</span>
+                          <Badge variant="outline" className="text-[10px] shrink-0">{device.deviceIp}</Badge>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 ml-2">
+                          {data && !isExpanded && (
+                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                              {livePower != null && (
+                                <span className="flex items-center gap-0.5">
+                                  <Zap className="w-3 h-3 text-amber-500" />
+                                  {livePower.toFixed(0)}W
+                                </span>
+                              )}
+                              {data.voltage != null && (
+                                <span>{data.voltage.toFixed(0)}V</span>
+                              )}
+                              {liveSeer != null && (
+                                <span className={`font-semibold flex items-center gap-0.5 ${liveSeer >= (parseFloat(ratedSeer || "0") * 0.8) ? "text-emerald-600" : liveSeer >= (parseFloat(ratedSeer || "0") * 0.6) ? "text-amber-600" : "text-red-500"}`}>
+                                  <Gauge className="w-3 h-3" />
+                                  {liveSeer.toFixed(1)} EER
+                                </span>
+                              )}
+                              {data.sensors?.length > 0 && (
+                                <span>{data.sensors.length} sensors</span>
+                              )}
+                            </div>
+                          )}
+                          {isExpanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+                        </div>
                       </div>
                     </div>
+                    {isExpanded && (
+                      <>
+                    <div className="px-3 py-1.5 flex items-center justify-end gap-1 border-t bg-muted/20">
+                      {renamingDeviceId === device.id ? (
+                        <form
+                          className="flex items-center gap-1 flex-1"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (renameValue.trim()) {
+                              renameGatewayMutation.mutate({ id: device.id, name: renameValue.trim() });
+                            }
+                          }}
+                        >
+                          <Input
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            placeholder="e.g. Attic AHU, Front Office"
+                            className="h-7 text-sm flex-1"
+                            data-testid={`input-rename-gateway-${device.id}`}
+                          />
+                          <Button type="submit" size="icon" variant="ghost" className="h-7 w-7" disabled={renameGatewayMutation.isPending} data-testid={`button-save-rename-${device.id}`}>
+                            <Save className="w-3 h-3" />
+                          </Button>
+                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setRenamingDeviceId(null); setRenameValue(""); }} data-testid={`button-cancel-rename-${device.id}`}>
+                            <ArrowLeft className="w-3 h-3" />
+                          </Button>
+                        </form>
+                      ) : (
+                        <>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6"
+                            onClick={(e) => { e.stopPropagation(); setRenamingDeviceId(device.id); setRenameValue(device.name); }}
+                            data-testid={`button-rename-gateway-${device.id}`}
+                          >
+                            <Edit className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7"
+                            onClick={(e) => { e.stopPropagation(); pollDeviceLocally(device); }}
+                            data-testid={`button-poll-gateway-${device.id}`}
+                          >
+                            <Radio className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-red-500 hover:text-red-600"
+                            onClick={(e) => { e.stopPropagation(); deleteGatewayMutation.mutate(device.id); }}
+                            data-testid={`button-delete-gateway-${device.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+
+                    {liveSeer != null && tonnage && (
+                      <div className="px-3 py-2 border-t bg-gradient-to-r from-blue-500/5 to-emerald-500/5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Gauge className="w-4 h-4 text-blue-500" />
+                            <div>
+                              <div className="text-xs font-semibold">Live Efficiency</div>
+                              <div className="text-[10px] text-muted-foreground">{tonnage} ton system{ratedSeer ? ` · Rated ${ratedSeer} SEER` : ""}</div>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className={`text-lg font-bold tabular-nums ${liveSeer >= (parseFloat(ratedSeer || "0") * 0.8) ? "text-emerald-600" : liveSeer >= (parseFloat(ratedSeer || "0") * 0.6) ? "text-amber-600" : "text-red-500"}`}>
+                              {liveSeer.toFixed(1)}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">EER (live)</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {!liveSeer && livePower != null && livePower <= 50 && tonnage && (
+                      <div className="px-3 py-1.5 border-t bg-muted/20 text-[10px] text-muted-foreground flex items-center gap-1.5">
+                        <Gauge className="w-3 h-3" />
+                        System idle — EER calculated during active runtime ({livePower.toFixed(0)}W)
+                      </div>
+                    )}
                     {data && (
                       <div className="p-3 space-y-3">
                         {!isOnline && (
@@ -2474,6 +2548,8 @@ export default function CustomerDetail() {
                         {data?._fromServer && device.webhookConfigured === "true" && <span className="flex items-center gap-1 text-emerald-600"><Globe className="w-3 h-3" /> Remote</span>}
                         {!data?._fromServer && monitoringActive && isOnline && <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" /> Auto-refreshing</span>}
                       </div>
+                    )}
+                      </>
                     )}
                   </div>
                 );
