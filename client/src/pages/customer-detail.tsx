@@ -1872,8 +1872,14 @@ export default function CustomerDetail() {
                         </Button>
                       </div>
                     </div>
-                    {isOnline && data && (
+                    {data && (
                       <div className="p-3 space-y-3">
+                        {!isOnline && (
+                          <div className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-[11px]">
+                            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                            <span>Showing last known readings — device currently offline</span>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between bg-muted/30 rounded-lg p-3 border" data-testid={`relay-toggle-${device.id}`}>
                           <div className="flex items-center gap-2">
                             <div className={`w-2.5 h-2.5 rounded-full ${data.relayOn ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'}`} />
@@ -2357,7 +2363,7 @@ export default function CustomerDetail() {
                         </div>
                       </div>
                     )}
-                    {isOnline && (() => {
+                    {(() => {
                       const deviceHistory = (shellyHistory || []).filter((r: any) => r.deviceId === device.id);
                       if (deviceHistory.length < 2) return null;
                       const chartData = deviceHistory.map((r: any) => ({
@@ -2398,9 +2404,9 @@ export default function CustomerDetail() {
                         </div>
                       );
                     })()}
-                    {!isOnline && !isPolling && (
+                    {!data && !isPolling && (
                       <div className="p-3 text-center">
-                        <p className="text-xs text-muted-foreground">Device offline or no data received yet</p>
+                        <p className="text-xs text-muted-foreground">No data received yet</p>
                         <Button
                           size="sm"
                           variant="outline"
