@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { MapPin } from "lucide-react";
+import { resolveUrl } from "@/lib/queryClient";
 
 interface AddressAutocompleteProps {
   value: string;
@@ -41,7 +42,7 @@ export function AddressAutocomplete({ value, onChange, placeholder = "Service ad
       return;
     }
     try {
-      const res = await fetch(`/api/address-autocomplete?input=${encodeURIComponent(input)}`);
+      const res = await fetch(resolveUrl(`/api/address-autocomplete?input=${encodeURIComponent(input)}`));
       const data = await res.json();
       setSuggestions(data);
       setShowDropdown(data.length > 0);

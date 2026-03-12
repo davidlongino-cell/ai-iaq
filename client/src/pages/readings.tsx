@@ -41,7 +41,7 @@ import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { TestSession, Reading, InsertReading } from "@shared/schema";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { parseTestoJson, parseTestoCsv, parseTestoTjf, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, getSatPressure, runQuickCheckDiagnostics, getQuickCheckPotentialCauses, generateQuickCheckRecommendations } from "@/lib/hvac-diagnostics";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -135,7 +135,7 @@ export default function Readings() {
   const { data: editReading } = useQuery<Reading>({
     queryKey: ["/api/readings", editReadingId],
     queryFn: async () => {
-      const sessionReadings = await (await fetch(`/api/sessions/${preselectedSession}/readings`)).json();
+      const sessionReadings = await (await fetch(resolveUrl(`/api/sessions/${preselectedSession}/readings`))).json();
       return sessionReadings.find((r: Reading) => r.id === editReadingId);
     },
     enabled: !!editReadingId && !!preselectedSession,
@@ -732,7 +732,7 @@ export default function Readings() {
         res = await fetch("http://localhost:54000/api/data/live", { signal: controller.signal });
         clearTimeout(timeout);
       } else {
-        res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+        res = await fetch(resolveUrl(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`));
       }
       const data = await res.json();
       if (!res.ok) {
@@ -773,7 +773,7 @@ export default function Readings() {
     setWifiStatus("connecting");
     setWifiError("");
     try {
-      const res = await fetch(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`);
+      const res = await fetch(resolveUrl(`/api/testo/live?ip=${encodeURIComponent(testoIp)}`));
       const data = await res.json();
       if (!res.ok) {
         setWifiStatus("error");
@@ -890,7 +890,7 @@ export default function Readings() {
         try {
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 15000);
-          const res = await fetch(`/api/testo/discover?subnet=${subnet}`, { signal: controller.signal });
+          const res = await fetch(resolveUrl(`/api/testo/discover?subnet=${subnet}`), { signal: controller.signal });
           clearTimeout(timeout);
           const data = await res.json();
           if (data.found && data.found.length > 0) {

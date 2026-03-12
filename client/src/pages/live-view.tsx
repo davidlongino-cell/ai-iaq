@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams } from "wouter";
+import { resolveUrl } from "@/lib/queryClient";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -352,7 +353,7 @@ export default function LiveView() {
   };
 
   useEffect(() => {
-    fetch(`/api/shared/${params.token}`)
+    fetch(resolveUrl(`/api/shared/${params.token}`))
       .then((r) => {
         if (!r.ok) throw new Error("Session not found or link expired");
         return r.json();

@@ -35,7 +35,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import type { ShellyDevice, PredictiveAlert, PredictiveBaseline, PredictiveSnapshot } from "@shared/schema";
 
 interface HealthData {
@@ -174,7 +174,7 @@ export default function DeviceMonitor() {
   const { data: device, isLoading: deviceLoading } = useQuery<ShellyDevice | null>({
     queryKey: ["/api/shelly/devices", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/shelly/devices/${params.id}`);
+      const res = await fetch(resolveUrl(`/api/shelly/devices/${params.id}`));
       if (res.status === 404) return null;
       return res.json();
     },
@@ -189,7 +189,7 @@ export default function DeviceMonitor() {
   const { data: readings, isLoading: readingsLoading } = useQuery<any[]>({
     queryKey: ["/api/shelly/devices", params.id, "readings", timeRange],
     queryFn: async () => {
-      const res = await fetch(`/api/shelly/devices/${params.id}/readings?hours=${rangeToHours[timeRange]}`);
+      const res = await fetch(resolveUrl(`/api/shelly/devices/${params.id}/readings?hours=${rangeToHours[timeRange]}`));
       return res.json();
     },
     refetchInterval: 10000,
@@ -199,7 +199,7 @@ export default function DeviceMonitor() {
   const { data: healthData } = useQuery<HealthData>({
     queryKey: ["/api/predictive/health", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/predictive/health/${params.id}`);
+      const res = await fetch(resolveUrl(`/api/predictive/health/${params.id}`));
       if (!res.ok) return null;
       return res.json();
     },
@@ -210,7 +210,7 @@ export default function DeviceMonitor() {
   const { data: baselines } = useQuery<PredictiveBaseline[]>({
     queryKey: ["/api/predictive/baselines", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/predictive/baselines/${params.id}`);
+      const res = await fetch(resolveUrl(`/api/predictive/baselines/${params.id}`));
       if (!res.ok) return [];
       return res.json();
     },
@@ -220,7 +220,7 @@ export default function DeviceMonitor() {
   const { data: snapshots } = useQuery<PredictiveSnapshot[]>({
     queryKey: ["/api/predictive/snapshots", params.id],
     queryFn: async () => {
-      const res = await fetch(`/api/predictive/snapshots/${params.id}?hours=24`);
+      const res = await fetch(resolveUrl(`/api/predictive/snapshots/${params.id}?hours=24`));
       if (!res.ok) return [];
       return res.json();
     },

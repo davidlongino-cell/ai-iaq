@@ -1,3 +1,5 @@
+import { resolveUrl } from "@/lib/queryClient";
+
 export interface WeatherData {
   atmosphericPressure: number;
   elevation: number;
@@ -64,7 +66,7 @@ export async function getWeatherByAddress(address: string): Promise<WeatherData>
     return cachedWeather.data;
   }
 
-  const res = await fetch(`/api/geocode-weather?address=${encodeURIComponent(address)}`);
+  const res = await fetch(resolveUrl(`/api/geocode-weather?address=${encodeURIComponent(address)}`));
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: "Geocoding failed" }));
     throw new Error(err.message || "Could not get weather for address");

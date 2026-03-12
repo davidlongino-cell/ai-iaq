@@ -47,7 +47,7 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
 
-  const { data: customers, isLoading } = useQuery<Customer[]>({
+  const { data: customers, isLoading, error } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
   });
 
@@ -179,7 +179,14 @@ export default function Customers() {
         />
       </div>
 
-      {isLoading ? (
+      {error ? (
+        <Card>
+          <CardContent className="py-8 text-center">
+            <p className="text-destructive font-medium mb-1" data-testid="text-customers-error">Failed to load customers</p>
+            <p className="text-xs text-muted-foreground">{(error as Error).message}</p>
+          </CardContent>
+        </Card>
+      ) : isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
         </div>

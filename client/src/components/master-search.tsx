@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
 import { Search, Users, ClipboardList, FileText, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { resolveUrl } from "@/lib/queryClient";
 
 interface SearchResult {
   customers: { id: string; name: string; address: string | null; type: "customer" }[];
@@ -25,7 +26,7 @@ export function MasterSearch() {
     }
     setLoading(true);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const res = await fetch(resolveUrl(`/api/search?q=${encodeURIComponent(q)}`));
       const data = await res.json();
       setResults(data);
       setOpen(true);
