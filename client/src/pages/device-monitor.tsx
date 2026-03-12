@@ -68,6 +68,74 @@ function HealthScoreRing({ score, size = 80 }: { score: number; size?: number })
   );
 }
 
+function SpeedGauge({ value, max, label, unit, color = "#60a5fa", size = 90 }: { value: number; max: number; label: string; unit: string; color?: string; size?: number }) {
+  const clampedValue = Math.min(value, max);
+  const percent = max > 0 ? clampedValue / max : 0;
+  const radius = (size - 10) / 2;
+  const halfCircumference = Math.PI * radius;
+  const dashOffset = halfCircumference * (1 - percent);
+
+  const tickCount = 5;
+  const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
+    const angle = Math.PI + (Math.PI * i) / tickCount;
+    const innerR = radius - 6;
+    return {
+      x1: size / 2 + Math.cos(angle) * radius,
+      y1: size / 2 + Math.sin(angle) * radius,
+      x2: size / 2 + Math.cos(angle) * innerR,
+      y2: size / 2 + Math.sin(angle) * innerR,
+      labelVal: ((max * i) / tickCount).toFixed(0),
+      lx: size / 2 + Math.cos(angle) * (innerR - 8),
+      ly: size / 2 + Math.sin(angle) * (innerR - 8),
+    };
+  });
+
+  const needleAngle = Math.PI + Math.PI * percent;
+  const needleLen = radius - 14;
+  const nx = size / 2 + Math.cos(needleAngle) * needleLen;
+  const ny = size / 2 + Math.sin(needleAngle) * needleLen;
+
+  return (
+    <div className="flex flex-col items-center" data-testid={`gauge-${label.toLowerCase().replace(/\s/g, "-")}`}>
+      <svg width={size} height={size * 0.62} viewBox={`0 0 ${size} ${size * 0.62}`} className="overflow-visible">
+        <circle
+          cx={size / 2} cy={size / 2}
+          r={radius} fill="none"
+          stroke="currentColor" className="text-muted/20"
+          strokeWidth={6}
+          strokeDasharray={`${halfCircumference} ${halfCircumference}`}
+          strokeDashoffset={0}
+          transform={`rotate(180, ${size / 2}, ${size / 2})`}
+          strokeLinecap="round"
+        />
+        <circle
+          cx={size / 2} cy={size / 2}
+          r={radius} fill="none"
+          stroke={color}
+          strokeWidth={6}
+          strokeDasharray={`${halfCircumference} ${halfCircumference}`}
+          strokeDashoffset={dashOffset}
+          transform={`rotate(180, ${size / 2}, ${size / 2})`}
+          strokeLinecap="round"
+          className="transition-all duration-700 ease-out"
+        />
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/30" strokeWidth={1} />
+            <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" fill="currentColor" className="text-muted-foreground/50" fontSize={7}>{t.labelVal}</text>
+          </g>
+        ))}
+        <line x1={size / 2} y1={size / 2} x2={nx} y2={ny} stroke={color} strokeWidth={2} strokeLinecap="round" />
+        <circle cx={size / 2} cy={size / 2} r={3} fill={color} />
+      </svg>
+      <div className="text-center -mt-1">
+        <div className="text-base font-bold tabular-nums" style={{ color }}>{value > 0 ? value.toFixed(value < 10 ? 2 : value < 100 ? 1 : 0) : "0"}<span className="text-[10px] font-normal text-muted-foreground ml-0.5">{unit}</span></div>
+        <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-medium mt-0.5">{label}</div>
+      </div>
+    </div>
+  );
+}
+
 function getSeverityColor(severity: string) {
   switch (severity) {
     case "critical": return "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400";
@@ -111,6 +179,12 @@ export default function DeviceMonitor() {
       return res.json();
     },
   });
+
+  const { data: allDevices } = useQuery<ShellyDevice[]>({
+    queryKey: ["/api/shelly/devices"],
+  });
+
+  const siblingDevices = (allDevices || []).filter(d => d.customerId === device?.customerId && d.id !== device?.id);
 
   const { data: readings, isLoading: readingsLoading } = useQuery<any[]>({
     queryKey: ["/api/shelly/devices", params.id, "readings", timeRange],
@@ -239,7 +313,7 @@ export default function DeviceMonitor() {
             <Activity className="w-5 h-5" />
             {device.name}
           </h1>
-          <p className="text-sm text-muted-foreground flex items-center gap-2">
+          <div className="text-sm text-muted-foreground flex items-center gap-2">
             {device.deviceIp}
             {isOnline ? (
               <Badge variant="outline" className="text-[10px] bg-emerald-500/10 border-emerald-500/30 text-emerald-600">
@@ -250,9 +324,26 @@ export default function DeviceMonitor() {
                 <WifiOff className="w-3 h-3 mr-0.5" /> Offline
               </Badge>
             )}
-          </p>
+          </div>
         </div>
       </div>
+
+      {siblingDevices.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="sibling-devices">
+          {siblingDevices.map(sd => {
+            const sdStatus = sd.lastStatus as any;
+            const sdOnline = sdStatus?.online === true;
+            return (
+              <Link key={sd.id} href={`/device-monitor/${sd.id}`}>
+                <Button variant="outline" size="sm" className="text-xs h-7 gap-1" data-testid={`button-switch-device-${sd.id}`}>
+                  {sdOnline ? <Wifi className="w-3 h-3 text-emerald-500" /> : <WifiOff className="w-3 h-3 text-red-400" />}
+                  {sd.name}
+                </Button>
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-1.5" data-testid="time-range-buttons">
         {(["1h", "6h", "24h", "7d", "30d"] as TimeRange[]).map(range => (
@@ -594,32 +685,23 @@ export default function DeviceMonitor() {
       )}
 
       {stats.dataPoints > 0 && (
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Avg Power</div>
-            <div className="text-sm font-bold">{stats.avgPower.toFixed(0)}W</div>
-          </div>
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Max Power</div>
-            <div className="text-sm font-bold">{stats.maxPower.toFixed(0)}W</div>
-          </div>
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Max Current</div>
-            <div className="text-sm font-bold">{stats.maxCurrent.toFixed(2)}A</div>
-          </div>
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Min Voltage</div>
-            <div className="text-sm font-bold">{stats.minVoltage.toFixed(1)}V</div>
-          </div>
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Max Voltage</div>
-            <div className="text-sm font-bold">{stats.maxVoltage.toFixed(1)}V</div>
-          </div>
-          <div className="bg-muted/30 rounded-lg p-2 text-center">
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Data Points</div>
-            <div className="text-sm font-bold">{stats.dataPoints}</div>
-          </div>
-        </div>
+        <Card>
+          <CardHeader className="pb-1">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Gauge className="w-4 h-4" /> Performance Gauges
+              <Badge variant="outline" className="text-[10px] ml-auto">{stats.dataPoints} data points</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-4 py-2" data-testid="stats-gauges">
+              <SpeedGauge value={stats.avgPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Avg Power" unit="W" color="#60a5fa" />
+              <SpeedGauge value={stats.maxPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Max Power" unit="W" color="#f97316" />
+              <SpeedGauge value={stats.maxCurrent} max={Math.max(stats.maxCurrent * 1.5, 10)} label="Max Current" unit="A" color="#a78bfa" />
+              <SpeedGauge value={stats.minVoltage} max={260} label="Min Voltage" unit="V" color="#34d399" />
+              <SpeedGauge value={stats.maxVoltage} max={260} label="Max Voltage" unit="V" color="#fbbf24" />
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       <Card>
