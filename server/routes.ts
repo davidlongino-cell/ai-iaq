@@ -2908,32 +2908,23 @@ Example response:
     try {
       const allDevices = await db.select().from(shellyDevices)
         .where(eq(shellyDevices.isActive, "true"));
-      const twoMinAgo = Date.now() - 2 * 60 * 1000;
-      const serverBaseUrl = "https://hvacpro.replit.app";
+      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
       for (const device of allDevices) {
         const status = device.lastStatus as any;
-        const lastPush = status?.lastPollAt ? new Date(status.lastPollAt).getTime() : 0;
-        if (lastPush < twoMinAgo) {
-          if (status?.online) {
+        if (status?.online && status?.lastPollAt) {
+          const lastPush = new Date(status.lastPollAt).getTime();
+          if (lastPush < fiveMinAgo) {
             await db.update(shellyDevices)
               .set({ lastStatus: { ...status, online: false } })
               .where(eq(shellyDevices.id, device.id));
-          }
-          if (device.deviceIp) {
-            console.log(`[shelly-watchdog] Device ${device.deviceName || device.id} silent for >2min, re-deploying push script...`);
-            try {
-              await deployShellyScript(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
-              console.log(`[shelly-watchdog] Re-deployed script to ${device.deviceName || device.id}`);
-            } catch (redeployErr: any) {
-              console.log(`[shelly-watchdog] Could not redeploy to ${device.deviceName || device.id}: ${redeployErr.message}`);
-            }
+            console.log(`[shelly-heartbeat] Marked ${device.deviceName || device.id} offline (no push in 5min)`);
           }
         }
       }
     } catch (err: any) {
       console.error(`[shelly-heartbeat] Error:`, err.message);
     }
-  }, 2 * 60 * 1000);
+  }, 3 * 60 * 1000);
 
   app.post("/api/shelly/push/:deviceId", (req, res) => {
     res.json({ ok: true });

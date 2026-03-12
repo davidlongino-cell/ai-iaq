@@ -607,8 +607,8 @@ function postStatus(){
     });
   });
 }
-Timer.set(10000,true,postStatus);
-Timer.set(2000,false,postStatus);
+Timer.set(30000,true,postStatus);
+Timer.set(3000,false,postStatus);
 `;
 
   try {
