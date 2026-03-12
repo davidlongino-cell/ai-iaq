@@ -427,33 +427,48 @@ export default function CustomerDetail() {
   }, [isNativeApp]);
 
   const doShellyRpc = useCallback(async (device: ShellyDevice, method: string, body?: any) => {
-    if (Capacitor.isNativePlatform()) {
-      const { CapacitorHttp } = await import("@capacitor/core");
-      const resp = await CapacitorHttp.post({
-        url: `http://${device.deviceIp}/rpc`,
-        headers: { "Content-Type": "application/json" },
-        data: { id: 1, method, params: body || {} },
-        connectTimeout: 8000,
-        readTimeout: 8000,
-      });
-      if (resp.status === 200) {
-        const d = resp.data;
-        if (d?.error) return d;
-        return d?.result ?? d;
+    console.log(`[Shelly RPC] ${method} -> ${device.deviceIp || "no IP"}`);
+
+    if (Capacitor.isNativePlatform() && device.deviceIp) {
+      try {
+        const { CapacitorHttp } = await import("@capacitor/core");
+        const resp = await CapacitorHttp.post({
+          url: `http://${device.deviceIp}/rpc`,
+          headers: { "Content-Type": "application/json" },
+          data: { id: 1, method, params: body || {} },
+          connectTimeout: 8000,
+          readTimeout: 8000,
+        });
+        console.log(`[Shelly RPC] Local response status: ${resp.status}`);
+        if (resp.status === 200) {
+          const d = typeof resp.data === "string" ? JSON.parse(resp.data) : resp.data;
+          console.log(`[Shelly RPC] Local response data:`, JSON.stringify(d).substring(0, 200));
+          if (d?.error) return d;
+          return d?.result ?? d;
+        }
+        throw new Error(`Shelly returned HTTP ${resp.status}`);
+      } catch (e: any) {
+        console.error(`[Shelly RPC] Local failed: ${e.message}`);
+        toast({ title: "Local connection failed", description: `${method}: ${e.message}. Make sure you're on the same WiFi as the Shelly device (${device.deviceIp}).`, variant: "destructive" });
+        throw e;
       }
-      throw new Error(`HTTP ${resp.status}`);
     }
-    const resp = await fetch(`http://${device.deviceIp}/rpc`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: 1, method, params: body || {} }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const json = await resp.json();
-    if (json?.error) return json;
-    return json.result ?? json;
-  }, []);
+
+    if (!Capacitor.isNativePlatform() && device.deviceIp) {
+      const resp = await fetch(`http://${device.deviceIp}/rpc`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: 1, method, params: body || {} }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      if (json?.error) return json;
+      return json.result ?? json;
+    }
+
+    throw new Error(`Cannot reach device — no IP address configured`);
+  }, [toast]);
 
   const enableAddonLocally = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));

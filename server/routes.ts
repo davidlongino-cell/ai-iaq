@@ -3113,6 +3113,39 @@ Example response:
     }
   });
 
+  app.post("/api/shelly/devices/:id/cloud-rpc", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      const { method, params } = req.body;
+      if (!method) return res.status(400).json({ message: "method is required" });
+
+      if (device.deviceIp) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
+          const localRes = await fetch(`http://${device.deviceIp}/rpc`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: 1, method, params: params || {} }),
+            signal: controller.signal,
+          });
+          clearTimeout(timeout);
+          if (localRes.ok) {
+            const json = await localRes.json();
+            return res.json(json.result ?? json);
+          }
+        } catch (e: any) {
+          console.log(`[Shelly RPC] Server-side local call failed for ${method}: ${e.message}`);
+        }
+      }
+
+      res.status(502).json({ message: "Device not reachable from server. Use local network on your phone." });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/predictive/alerts/summary", async (_req, res) => {
     try {
       const alerts = await db.select({
