@@ -9,5 +9,5 @@ xcuserdata
 capacitor-cordova-ios-plugins
 
 # Generated Config files
-App/App/capacitor.config.json
+# App/App/capacitor.config.json  -- tracked so production URL stays in sync
 App/App/config.xml
