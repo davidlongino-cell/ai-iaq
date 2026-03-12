@@ -2526,7 +2526,7 @@ export default function CustomerDetail() {
                                 const result = await res.json();
                                 if (result.configured) {
                                   toast({ title: "Remote Monitoring Enabled!", description: "Device will push data every 60 seconds from anywhere." });
-                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                  queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
                                 } else {
                                   toast({ title: "Setup Issue", description: result.script?.message || "Could not deploy script. Make sure you're on the same WiFi.", variant: "destructive" });
                                 }
@@ -2557,37 +2557,17 @@ export default function CustomerDetail() {
                             disabled={addonLoading[`cloud-${device.id}`]}
                             onClick={async () => {
                               setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: true }));
-                              toast({ title: "Discovering cloud devices...", description: "Connecting to Shelly Cloud API" });
+                              toast({ title: "Syncing with Shelly Cloud...", description: "Discovering and linking devices automatically" });
                               try {
-                                const configRes = await apiRequest("GET", "/api/shelly/cloud/configured");
-                                const configData = await configRes.json();
-                                if (!configData.configured) {
-                                  toast({ title: "Cloud Not Configured", description: "Shelly Cloud auth key not set on server.", variant: "destructive" });
-                                  setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
-                                  return;
-                                }
-                                const discoverRes = await apiRequest("POST", "/api/shelly/cloud/discover", { server: "shelly-245-eu.shelly.cloud" });
-                                const discoverData = await discoverRes.json();
-                                if (!discoverData.devices || discoverData.devices.length === 0) {
-                                  toast({ title: "No Cloud Devices Found", description: "Make sure your Shelly devices are connected to the Shelly Cloud.", variant: "destructive" });
-                                  setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
-                                  return;
-                                }
-                                const match = discoverData.devices.find((d: any) =>
-                                  d.name?.toLowerCase().includes(device.name.toLowerCase()) ||
-                                  device.name?.toLowerCase().includes(d.name?.toLowerCase()) ||
-                                  d.id?.includes(device.deviceIp?.replace(/\./g, ""))
-                                ) || discoverData.devices[0];
-                                const linkRes = await apiRequest("POST", `/api/shelly/devices/${device.id}/link-cloud`, {
-                                  cloudDeviceId: match.id,
-                                  cloudServer: match.server || "shelly-245-eu.shelly.cloud",
-                                });
-                                const linkData = await linkRes.json();
-                                if (linkData.ok) {
-                                  toast({ title: "Cloud Linked!", description: `Linked to ${match.name || match.id}. Cloud polling is now active.` });
-                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                const res = await apiRequest("POST", "/api/shelly/cloud/auto-link", { server: "shelly-245-eu.shelly.cloud" });
+                                const result = await res.json();
+                                if (result.linked > 0) {
+                                  toast({ title: "Cloud Linked!", description: `${result.linked} device${result.linked > 1 ? "s" : ""} linked to Shelly Cloud.` });
+                                  queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+                                } else if (result.message) {
+                                  toast({ title: "Cloud Error", description: result.message, variant: "destructive" });
                                 } else {
-                                  toast({ title: "Link Failed", description: linkData.message || "Could not link device to cloud.", variant: "destructive" });
+                                  toast({ title: "No Match Found", description: "Could not auto-match this device to a cloud device. Try linking manually.", variant: "destructive" });
                                 }
                               } catch (e: any) {
                                 toast({ title: "Cloud Error", description: e.message || "Failed to connect to Shelly Cloud", variant: "destructive" });
@@ -2616,7 +2596,7 @@ export default function CustomerDetail() {
                                 const data = await res.json();
                                 if (data.online) {
                                   toast({ title: "Cloud Poll Success", description: "Got fresh data from Shelly Cloud" });
-                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                  queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
                                 } else {
                                   toast({ title: "Device Offline", description: "Cloud reports device is offline", variant: "destructive" });
                                 }

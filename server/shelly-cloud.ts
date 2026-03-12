@@ -218,6 +218,60 @@ export async function discoverCloudDevices(server: string): Promise<ShellyCloudD
   return getCloudDevices(server);
 }
 
+export async function autoLinkAllDevices(server: string): Promise<{ linked: number; skipped: number; errors: string[] }> {
+  if (!SHELLY_CLOUD_AUTH_KEY) {
+    throw new Error("Shelly Cloud auth key not configured");
+  }
+
+  const cloudDevices = await getCloudDevices(server);
+  if (cloudDevices.length === 0) {
+    return { linked: 0, skipped: 0, errors: ["No cloud devices found"] };
+  }
+
+  const allDbDevices = await db.select().from(shellyDevices);
+  const unlinkable = allDbDevices.filter(d => d.cloudEnabled !== "true" || !d.cloudDeviceId);
+
+  let linked = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  for (const dbDevice of unlinkable) {
+    const match = cloudDevices.find(cd =>
+      cd.id === dbDevice.cloudDeviceId ||
+      (dbDevice.deviceIp && cd.id.includes(dbDevice.deviceIp.replace(/\./g, ""))) ||
+      cd.name?.toLowerCase() === dbDevice.name?.toLowerCase()
+    );
+
+    if (!match) {
+      if (cloudDevices.length === 1 && unlinkable.length === 1) {
+        const solo = cloudDevices[0];
+        try {
+          await db.update(shellyDevices)
+            .set({ cloudDeviceId: solo.id, cloudServer: solo.server || server, cloudEnabled: "true" })
+            .where(eq(shellyDevices.id, dbDevice.id));
+          linked++;
+        } catch (e: any) {
+          errors.push(`Failed to link ${dbDevice.name}: ${e.message}`);
+        }
+      } else {
+        skipped++;
+      }
+      continue;
+    }
+
+    try {
+      await db.update(shellyDevices)
+        .set({ cloudDeviceId: match.id, cloudServer: match.server || server, cloudEnabled: "true" })
+        .where(eq(shellyDevices.id, dbDevice.id));
+      linked++;
+    } catch (e: any) {
+      errors.push(`Failed to link ${dbDevice.name}: ${e.message}`);
+    }
+  }
+
+  return { linked, skipped, errors };
+}
+
 export function isCloudConfigured(): boolean {
   return !!SHELLY_CLOUD_AUTH_KEY;
 }

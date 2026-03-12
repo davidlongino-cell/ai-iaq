@@ -16,7 +16,7 @@ import {
 import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
-import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured } from "./shelly-cloud";
+import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured, autoLinkAllDevices } from "./shelly-cloud";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -3098,6 +3098,16 @@ Example response:
         .returning();
       if (!device) return res.status(404).json({ message: "Device not found" });
       res.json({ ok: true, device });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/cloud/auto-link", async (req, res) => {
+    try {
+      const server = req.body.server || "shelly-245-eu.shelly.cloud";
+      const result = await autoLinkAllDevices(server);
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
