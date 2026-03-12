@@ -22,7 +22,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Link } from "wouter";
+import { useLocation } from "wouter";
 import { Plus, Users, Search, MapPin, Phone, Mail, ArrowRight, Wrench } from "lucide-react";
 import type { Customer } from "@shared/schema";
 import { insertCustomerSchema } from "@shared/schema";
@@ -31,6 +31,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
 
 export default function Customers() {
+  const [, navigate] = useLocation();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -169,38 +170,36 @@ export default function Customers() {
       ) : (
         <div className="space-y-2">
           {filtered.map(customer => (
-            <Link key={customer.id} href={`/customers/${customer.id}`}>
-              <Card className="cursor-pointer hover:bg-accent/50 transition-colors" data-testid={`card-customer-${customer.id}`}>
-                <CardContent className="py-3 px-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                      <Users className="w-5 h-5 text-primary" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold truncate" data-testid={`text-customer-name-${customer.id}`}>{customer.name}</p>
-                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                        {customer.address && (
-                          <span className="flex items-center gap-1 truncate">
-                            <MapPin className="w-3 h-3" /> {customer.address}
-                          </span>
-                        )}
-                        {customer.phone && (
-                          <span className="flex items-center gap-1">
-                            <Phone className="w-3 h-3" /> {customer.phone}
-                          </span>
-                        )}
-                        {customer.email && (
-                          <span className="flex items-center gap-1">
-                            <Mail className="w-3 h-3" /> {customer.email}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            <Card key={customer.id} className="cursor-pointer hover:bg-accent/50 transition-colors" data-testid={`card-customer-${customer.id}`} onClick={() => navigate(`/customers/${customer.id}`)}>
+              <CardContent className="py-3 px-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                    <Users className="w-5 h-5 text-primary" />
                   </div>
-                </CardContent>
-              </Card>
-            </Link>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold truncate" data-testid={`text-customer-name-${customer.id}`}>{customer.name}</p>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {customer.address && (
+                        <span className="flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3" /> {customer.address}
+                        </span>
+                      )}
+                      {customer.phone && (
+                        <span className="flex items-center gap-1">
+                          <Phone className="w-3 h-3" /> {customer.phone}
+                        </span>
+                      )}
+                      {customer.email && (
+                        <span className="flex items-center gap-1">
+                          <Mail className="w-3 h-3" /> {customer.email}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                </div>
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}

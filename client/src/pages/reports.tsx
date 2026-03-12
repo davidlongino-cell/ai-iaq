@@ -2,11 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "wouter";
+import { useLocation } from "wouter";
 import { FileText, ArrowRight, Calendar } from "lucide-react";
 import type { Report } from "@shared/schema";
 
 export default function Reports() {
+  const [, navigate] = useLocation();
   const { data: reports, isLoading } = useQuery<Report[]>({
     queryKey: ["/api/reports"],
   });
@@ -26,36 +27,34 @@ export default function Reports() {
         ) : reports && reports.length > 0 ? (
           <div className="space-y-3">
             {reports.map((report) => (
-              <Link key={report.id} href={`/reports/${report.id}`}>
-                <Card className="hover-elevate cursor-pointer" data-testid={`card-report-${report.id}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-4 min-w-0">
-                        <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10 shrink-0">
-                          <FileText className="w-5 h-5 text-primary" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold truncate">{report.title}</p>
-                          {report.summary && (
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate">{report.summary}</p>
-                          )}
-                        </div>
+              <Card key={report.id} className="hover-elevate cursor-pointer" data-testid={`card-report-${report.id}`} onClick={() => navigate(`/reports/${report.id}`)}>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10 shrink-0">
+                        <FileText className="w-5 h-5 text-primary" />
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <Calendar className="w-3 h-3" />
-                          {new Date(report.createdAt).toLocaleDateString()}
-                        </div>
-                        <StatusBadge
-                          status={report.overallStatus as any}
-                          size="sm"
-                        />
-                        <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">{report.title}</p>
+                        {report.summary && (
+                          <p className="text-xs text-muted-foreground mt-0.5 truncate">{report.summary}</p>
+                        )}
                       </div>
                     </div>
-                  </CardContent>
-                </Card>
-              </Link>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Calendar className="w-3 h-3" />
+                        {new Date(report.createdAt).toLocaleDateString()}
+                      </div>
+                      <StatusBadge
+                        status={report.overallStatus as any}
+                        size="sm"
+                      />
+                      <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
             ))}
           </div>
         ) : (

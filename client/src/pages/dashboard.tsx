@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   ClipboardList,
   Gauge,
@@ -20,6 +20,7 @@ import {
 import type { TestSession, DiagnosticResult, Report } from "@shared/schema";
 
 export default function Dashboard() {
+  const [, navigate] = useLocation();
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions"],
   });
@@ -56,101 +57,93 @@ export default function Dashboard() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Link href="/sessions">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10">
-                      <ClipboardList className="w-5 h-5 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground font-medium">Active Sessions</p>
-                      {loadingSessions ? (
-                        <Skeleton className="h-7 w-12 mt-0.5" />
-                      ) : (
-                        <p className="text-2xl font-bold tabular-nums" data-testid="text-active-sessions">
-                          {activeSessions.length}
-                        </p>
-                      )}
-                    </div>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/sessions")} data-testid="card-active-sessions">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10">
+                    <ClipboardList className="w-5 h-5 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Active Sessions</p>
+                    {loadingSessions ? (
+                      <Skeleton className="h-7 w-12 mt-0.5" />
+                    ) : (
+                      <p className="text-2xl font-bold tabular-nums" data-testid="text-active-sessions">
+                        {activeSessions.length}
+                      </p>
+                    )}
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </Link>
+              </div>
+            </CardContent>
+          </Card>
 
-          <Link href="/sessions">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-10 h-10 rounded-md bg-emerald-500/10">
-                      <Gauge className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground font-medium">Completed</p>
-                      {loadingSessions ? (
-                        <Skeleton className="h-7 w-12 mt-0.5" />
-                      ) : (
-                        <p className="text-2xl font-bold tabular-nums" data-testid="text-completed-sessions">
-                          {completedSessions.length}
-                        </p>
-                      )}
-                    </div>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/sessions")} data-testid="card-completed-sessions">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-md bg-emerald-500/10">
+                    <Gauge className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Completed</p>
+                    {loadingSessions ? (
+                      <Skeleton className="h-7 w-12 mt-0.5" />
+                    ) : (
+                      <p className="text-2xl font-bold tabular-nums" data-testid="text-completed-sessions">
+                        {completedSessions.length}
+                      </p>
+                    )}
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </Link>
+              </div>
+            </CardContent>
+          </Card>
 
-          <Link href="/diagnostics">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-10 h-10 rounded-md bg-amber-500/10">
-                      <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground font-medium">Warnings</p>
-                      {loadingDiagnostics ? (
-                        <Skeleton className="h-7 w-12 mt-0.5" />
-                      ) : (
-                        <p className="text-2xl font-bold tabular-nums" data-testid="text-warnings">
-                          {warningCount}
-                        </p>
-                      )}
-                    </div>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/diagnostics")} data-testid="card-warnings">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-md bg-amber-500/10">
+                    <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Warnings</p>
+                    {loadingDiagnostics ? (
+                      <Skeleton className="h-7 w-12 mt-0.5" />
+                    ) : (
+                      <p className="text-2xl font-bold tabular-nums" data-testid="text-warnings">
+                        {warningCount}
+                      </p>
+                    )}
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </Link>
+              </div>
+            </CardContent>
+          </Card>
 
-          <Link href="/diagnostics">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-10 h-10 rounded-md bg-red-500/10">
-                      <FileText className="w-5 h-5 text-red-600 dark:text-red-400" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground font-medium">Failures</p>
-                      {loadingDiagnostics ? (
-                        <Skeleton className="h-7 w-12 mt-0.5" />
-                      ) : (
-                        <p className="text-2xl font-bold tabular-nums" data-testid="text-failures">
-                          {failCount}
-                        </p>
-                      )}
-                    </div>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/diagnostics")} data-testid="card-failures">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-10 h-10 rounded-md bg-red-500/10">
+                    <FileText className="w-5 h-5 text-red-600 dark:text-red-400" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground font-medium">Failures</p>
+                    {loadingDiagnostics ? (
+                      <Skeleton className="h-7 w-12 mt-0.5" />
+                    ) : (
+                      <p className="text-2xl font-bold tabular-nums" data-testid="text-failures">
+                        {failCount}
+                      </p>
+                    )}
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </Link>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -176,32 +169,29 @@ export default function Dashboard() {
               ) : sessions && sessions.length > 0 ? (
                 <div className="space-y-2">
                   {sessions.slice(0, 5).map((session) => (
-                    <Link
+                    <div
                       key={session.id}
-                      href={`/sessions/${session.id}`}
+                      className="flex items-center justify-between gap-2 p-3 rounded-md hover-elevate cursor-pointer bg-muted/30"
+                      data-testid={`card-session-${session.id}`}
+                      onClick={() => navigate(`/sessions/${session.id}`)}
                     >
-                      <div
-                        className="flex items-center justify-between gap-2 p-3 rounded-md hover-elevate cursor-pointer bg-muted/30"
-                        data-testid={`card-session-${session.id}`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 shrink-0">
-                            <Thermometer className="w-4 h-4 text-primary" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium truncate">{session.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {session.systemType} - {session.refrigerantType}
-                            </p>
-                          </div>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 shrink-0">
+                          <Thermometer className="w-4 h-4 text-primary" />
                         </div>
-                        <StatusBadge
-                          status={session.status === "active" ? "info" : session.status === "completed" ? "pass" : "warning"}
-                          label={session.status}
-                          size="sm"
-                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{session.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {session.systemType} - {session.refrigerantType}
+                          </p>
+                        </div>
                       </div>
-                    </Link>
+                      <StatusBadge
+                        status={session.status === "active" ? "info" : session.status === "completed" ? "pass" : "warning"}
+                        label={session.status}
+                        size="sm"
+                      />
+                    </div>
                   ))}
                 </div>
               ) : (
@@ -240,8 +230,9 @@ export default function Dashboard() {
                   {recentDiagnostics.slice(0, 6).map((diag) => (
                     <div
                       key={diag.id}
-                      className="flex items-center justify-between gap-2 p-3 rounded-md bg-muted/30"
+                      className="flex items-center justify-between gap-2 p-3 rounded-md hover-elevate cursor-pointer bg-muted/30"
                       data-testid={`card-diagnostic-${diag.id}`}
+                      onClick={() => navigate(`/sessions/${diag.sessionId}`)}
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{diag.parameter}</p>
@@ -267,53 +258,47 @@ export default function Dashboard() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Link href="/gauges">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-md bg-blue-500/10 shrink-0">
-                  <Thermometer className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Temperature</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Suction, discharge, liquid, ambient readings
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/gauges")} data-testid="card-temperature">
+            <CardContent className="p-5 flex items-center gap-4">
+              <div className="flex items-center justify-center w-12 h-12 rounded-md bg-blue-500/10 shrink-0">
+                <Thermometer className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">Temperature</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Suction, discharge, liquid, ambient readings
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
-          <Link href="/gauges">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-md bg-violet-500/10 shrink-0">
-                  <Droplets className="w-6 h-6 text-violet-600 dark:text-violet-400" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Refrigerant</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Superheat, subcooling, charge analysis
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/gauges")} data-testid="card-refrigerant">
+            <CardContent className="p-5 flex items-center gap-4">
+              <div className="flex items-center justify-center w-12 h-12 rounded-md bg-violet-500/10 shrink-0">
+                <Droplets className="w-6 h-6 text-violet-600 dark:text-violet-400" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">Refrigerant</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Superheat, subcooling, charge analysis
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
-          <Link href="/readings">
-            <Card className="hover-elevate cursor-pointer">
-              <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-md bg-teal-500/10 shrink-0">
-                  <Wind className="w-6 h-6 text-teal-600 dark:text-teal-400" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Airflow</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Static pressure, temp split, CFM
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
+          <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/readings")} data-testid="card-airflow">
+            <CardContent className="p-5 flex items-center gap-4">
+              <div className="flex items-center justify-center w-12 h-12 rounded-md bg-teal-500/10 shrink-0">
+                <Wind className="w-6 h-6 text-teal-600 dark:text-teal-400" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">Airflow</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Static pressure, temp split, CFM
+                </p>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
