@@ -4,6 +4,8 @@ import "./index.css";
 
 const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
+const splashStart = Date.now();
+const MIN_SPLASH_MS = 2500;
 
 function updateSplashStatus(text: string) {
   const el = document.querySelector("#splash-screen .splash-status");
@@ -11,11 +13,15 @@ function updateSplashStatus(text: string) {
 }
 
 function dismissSplash() {
-  const splash = document.getElementById("splash-screen");
-  if (splash) {
-    splash.classList.add("fade-out");
-    setTimeout(() => splash.remove(), 500);
-  }
+  const elapsed = Date.now() - splashStart;
+  const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
+  setTimeout(() => {
+    const splash = document.getElementById("splash-screen");
+    if (splash) {
+      splash.classList.add("fade-out");
+      setTimeout(() => splash.remove(), 500);
+    }
+  }, remaining);
 }
 
 async function checkServerReady(maxRetries = 5): Promise<boolean> {
@@ -63,7 +69,7 @@ async function boot() {
 
   updateSplashStatus("Loading application...");
   createRoot(document.getElementById("root")!).render(<App />);
-  setTimeout(dismissSplash, 300);
+  dismissSplash();
 }
 
 boot();
