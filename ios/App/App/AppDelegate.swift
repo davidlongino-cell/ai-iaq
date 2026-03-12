@@ -10,6 +10,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var messageHandlerAdded = false
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let dataStore = WKWebsiteDataStore.default()
+        let dataTypes: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeFetchCache
+        ]
+        dataStore.removeData(ofTypes: dataTypes, modifiedSince: Date.distantPast) {
+            NSLog("[HVAC Pro] WKWebView cache cleared on launch")
+        }
         return true
     }
 
