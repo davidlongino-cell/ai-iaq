@@ -334,7 +334,7 @@ export default function DeviceMonitor() {
             const sdStatus = sd.lastStatus as any;
             const sdOnline = sdStatus?.online === true;
             return (
-              <Link key={sd.id} href={`/device-monitor/${sd.id}`}>
+              <Link key={sd.id} href={`/monitoring/${sd.id}`}>
                 <Button variant="outline" size="sm" className="text-xs h-7 gap-1" data-testid={`button-switch-device-${sd.id}`}>
                   {sdOnline ? <Wifi className="w-3 h-3 text-emerald-500" /> : <WifiOff className="w-3 h-3 text-red-400" />}
                   {sd.name}
