@@ -20,6 +20,8 @@ import {
   CheckCircle2,
   ShieldCheck,
   ShieldAlert,
+  Gauge,
+  Signal,
 } from "lucide-react";
 
 interface GradeBreakdown {
@@ -97,14 +99,6 @@ function getGradeLabel(grade: number): string {
   return "Critical";
 }
 
-function getGradeBorderClass(grade: number | null): string {
-  if (grade === null) return "border-l-muted-foreground/30";
-  if (grade >= 8) return "border-l-emerald-500";
-  if (grade >= 6) return "border-l-amber-500";
-  if (grade >= 4) return "border-l-orange-500";
-  return "border-l-red-500";
-}
-
 function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number | null): string {
   const coolingSplit = returnF - supplyF;
   const heatingSplit = supplyF - returnF;
@@ -115,42 +109,23 @@ function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number
   return "unknown";
 }
 
-const stateConfig: Record<string, { label: string; icon: typeof Wind; color: string }> = {
-  cooling: { label: "Cooling", icon: Wind, color: "text-blue-400 bg-blue-500/10" },
-  heating: { label: "Heating", icon: Zap, color: "text-orange-400 bg-orange-500/10" },
-  off_or_fan_only: { label: "Idle", icon: Activity, color: "text-muted-foreground bg-muted/50" },
-  unknown: { label: "Unknown", icon: Activity, color: "text-muted-foreground bg-muted/50" },
-};
-
 interface SensorReading {
   role: string;
   label: string;
   value: string;
   numValue: number | null;
   unit: string;
-  icon: typeof Thermometer;
   colorClass: string;
 }
 
-function extractSensorData(devices: MonitoringEntry["shellyDevices"]): {
-  sensors: SensorReading[];
-  state: string | null;
-  coolingSplit: number | null;
-  anyOnline: boolean;
-  voltage: number | null;
-  power: number | null;
-  healthScore: number | null;
-} {
+function extractSensorData(devices: MonitoringEntry["shellyDevices"]) {
   if (!devices || devices.length === 0) {
-    return { sensors: [], state: null, coolingSplit: null, anyOnline: false, voltage: null, power: null, healthScore: null };
+    return { sensors: [] as SensorReading[], state: null as string | null, coolingSplit: null as number | null, anyOnline: false, voltage: null as number | null, power: null as number | null, healthScore: null as number | null };
   }
 
-  const roleLabels: Record<string, string> = { supply: "Supply", return: "Return", suction: "Suction", liquid: "Liquid", humidity: "Humidity" };
+  const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity" };
   const roleColors: Record<string, string> = {
-    supply: "text-cyan-400", return: "text-blue-400", suction: "text-purple-400", liquid: "text-teal-400", humidity: "text-emerald-400",
-  };
-  const roleIcons: Record<string, typeof Thermometer> = {
-    supply: Thermometer, return: Thermometer, suction: Thermometer, liquid: Droplets, humidity: Droplets,
+    supply: "text-cyan-300", return: "text-blue-300", suction: "text-violet-300", liquid: "text-teal-300", humidity: "text-emerald-300",
   };
 
   const allSensors: SensorReading[] = [];
@@ -176,15 +151,7 @@ function extractSensorData(devices: MonitoringEntry["shellyDevices"]): {
       const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
       const value = numValue != null ? numValue.toFixed(1) : "—";
       const unit = isTemp ? "°F" : "%";
-      allSensors.push({
-        role,
-        label,
-        value,
-        numValue,
-        unit,
-        icon: roleIcons[role] || Thermometer,
-        colorClass: roleColors[role] || "text-muted-foreground",
-      });
+      allSensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-300" });
     }
   }
 
@@ -202,226 +169,193 @@ function extractSensorData(devices: MonitoringEntry["shellyDevices"]): {
   return { sensors: allSensors, state, coolingSplit, anyOnline, voltage, power, healthScore };
 }
 
-function StatCard({ label, value, unit, icon: Icon, color, subtext }: {
-  label: string;
+function MiniSparkline({ color = "#60a5fa" }: { color?: string }) {
+  return (
+    <svg viewBox="0 0 80 24" className="w-full h-6 opacity-40" preserveAspectRatio="none">
+      <path
+        d={`M0 18 Q10 14, 16 16 Q24 18, 32 12 Q40 6, 48 10 Q56 14, 64 8 Q72 4, 80 6`}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d={`M0 18 Q10 14, 16 16 Q24 18, 32 12 Q40 6, 48 10 Q56 14, 64 8 Q72 4, 80 6 L80 24 L0 24 Z`}
+        fill={color}
+        opacity="0.1"
+      />
+    </svg>
+  );
+}
+
+function HeroStatCard({ value, label, gradient, sparkColor }: {
   value: string;
-  unit?: string;
-  icon: typeof Thermometer;
-  color: string;
-  subtext?: string;
+  label: string;
+  gradient: string;
+  sparkColor: string;
 }) {
   return (
-    <div className="flex items-center gap-3 min-w-0">
-      <div className={`flex items-center justify-center w-9 h-9 rounded-lg ${color} shrink-0`}>
-        <Icon className="w-4 h-4" />
+    <div className={`relative rounded-xl p-4 overflow-hidden ${gradient}`}>
+      <div className="relative z-10">
+        <p className="text-2xl font-bold text-white tracking-tight">{value}</p>
+        <p className="text-xs text-white/70 font-medium mt-0.5">{label}</p>
       </div>
-      <div className="min-w-0">
-        <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium truncate">{label}</p>
-        <p className="text-lg font-bold tabular-nums leading-tight">
-          {value}<span className="text-xs text-muted-foreground font-normal">{unit}</span>
-        </p>
-        {subtext && <p className="text-[10px] text-muted-foreground truncate">{subtext}</p>}
+      <div className="absolute bottom-0 left-0 right-0">
+        <MiniSparkline color={sparkColor} />
       </div>
     </div>
   );
 }
 
-function CustomerStatCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
+function SensorTile({ label, value, unit, colorClass, icon }: {
+  label: string;
+  value: string;
+  unit: string;
+  colorClass: string;
+  icon: string;
+}) {
+  const iconMap: Record<string, string> = {
+    supply: "🌬️", return: "🔄", suction: "❄️", liquid: "💧", humidity: "💦",
+  };
+  return (
+    <div className="bg-slate-800/60 rounded-lg p-3 border border-slate-700/50 backdrop-blur-sm">
+      <div className="flex items-center gap-1.5 mb-1">
+        <span className="text-sm">{iconMap[icon] || "🌡️"}</span>
+        <span className="text-[10px] text-slate-400 uppercase tracking-wider font-medium">{label}</span>
+      </div>
+      <p className={`text-xl font-bold tabular-nums ${colorClass}`}>
+        {value}<span className="text-xs text-slate-500 font-normal ml-0.5">{unit}</span>
+      </p>
+    </div>
+  );
+}
+
+function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
   const { customer, operatingGrade, equipment } = entry;
-  const { sensors, state, coolingSplit, anyOnline, voltage, power, healthScore } = extractSensorData(entry.shellyDevices);
+  const { sensors, state, coolingSplit, anyOnline, voltage, healthScore } = extractSensorData(entry.shellyDevices);
 
   const isCooling = state === "cooling";
   const isHeating = state === "heating";
-  const activeSplit = coolingSplit != null ? (isCooling ? coolingSplit : isHeating ? -coolingSplit : null) : null;
 
-  let splitStatus: "good" | "warn" | "bad" | null = null;
-  if (isCooling && activeSplit != null) {
-    splitStatus = activeSplit >= 16 && activeSplit <= 22 ? "good" : activeSplit >= 10 && activeSplit <= 25 ? "warn" : "bad";
-  } else if (isHeating && activeSplit != null) {
-    const heatSplit = Math.abs(activeSplit);
-    splitStatus = heatSplit >= 25 && heatSplit <= 60 ? "good" : heatSplit >= 15 ? "warn" : "bad";
+  let splitStatus = "";
+  if (isCooling && coolingSplit != null) {
+    splitStatus = coolingSplit >= 16 && coolingSplit <= 22 ? "Normal" : coolingSplit >= 10 ? "Watch" : "Alert";
   }
 
-  const splitColor = splitStatus === "good" ? "text-emerald-400" : splitStatus === "warn" ? "text-amber-400" : splitStatus === "bad" ? "text-red-400" : "text-muted-foreground";
-  const SplitIcon = isCooling ? TrendingDown : isHeating ? TrendingUp : Activity;
-  const stateInfo = state ? stateConfig[state] || stateConfig.unknown : null;
-  const StateIcon = stateInfo?.icon || Activity;
+  const stateLabel = state === "cooling" ? "Cooling" : state === "heating" ? "Heating" : state === "off_or_fan_only" ? "Idle" : state ? "Active" : null;
+  const stateGradient = isCooling ? "from-blue-600 to-cyan-500" : isHeating ? "from-orange-600 to-amber-500" : "from-slate-600 to-slate-500";
 
   const equipDesc = equipment.length > 0
-    ? [equipment[0].make, equipment[0].model].filter(Boolean).join(" ") || equipment[0].unitType || "HVAC Unit"
-    : "No Equipment";
+    ? [equipment[0].make, equipment[0].model].filter(Boolean).join(" ") || equipment[0].unitType || "HVAC System"
+    : "HVAC System";
+
+  const gradePercent = operatingGrade != null ? (operatingGrade / 10) * 100 : 0;
+  const gradeStroke = operatingGrade != null
+    ? operatingGrade >= 8 ? "#34d399" : operatingGrade >= 6 ? "#fbbf24" : operatingGrade >= 4 ? "#fb923c" : "#f87171"
+    : "#475569";
 
   return (
-    <Card
-      className={`border-l-4 ${getGradeBorderClass(operatingGrade)} hover:bg-accent/50 transition-colors cursor-pointer group`}
+    <div
+      className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800/95 to-slate-900 border border-slate-700/50 overflow-hidden cursor-pointer group hover:border-slate-600/70 transition-all duration-300 shadow-lg shadow-black/20"
       data-testid={`card-monitor-${customer.id}`}
       onClick={onNavigate}
     >
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between mb-3">
+      <div className="p-4 pb-3">
+        <div className="flex items-start justify-between">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 mb-0.5">
-              <h3 className="font-semibold text-base truncate" data-testid={`text-customer-name-${customer.id}`}>
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-base text-white truncate" data-testid={`text-customer-name-${customer.id}`}>
                 {customer.name}
               </h3>
-              <ChevronRight className="w-4 h-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+              {anyOnline ? (
+                <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Live
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                  Offline
+                </span>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground truncate">{equipDesc}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{equipDesc}</p>
           </div>
-          <div className="flex items-center gap-2 shrink-0 ml-2">
-            {anyOnline ? (
-              <Badge variant="outline" className="text-[10px] bg-emerald-500/10 border-emerald-500/30 text-emerald-400 px-1.5 py-0.5" data-testid={`badge-online-${customer.id}`}>
-                <Wifi className="w-3 h-3 mr-0.5" /> Online
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="text-[10px] bg-muted/50 border-muted text-muted-foreground px-1.5 py-0.5" data-testid={`badge-offline-${customer.id}`}>
-                <WifiOff className="w-3 h-3 mr-0.5" /> Offline
-              </Badge>
-            )}
-            {operatingGrade !== null && (
-              <div className={`flex items-center gap-1 text-sm font-bold ${getGradeColor(operatingGrade)}`} data-testid={`text-grade-${customer.id}`}>
-                {operatingGrade}/10
-              </div>
-            )}
-          </div>
-        </div>
 
-        {stateInfo && (
-          <div className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-md mb-3 ${stateInfo.color}`} data-testid={`badge-state-${customer.id}`}>
-            <StateIcon className="w-3.5 h-3.5" />
-            {stateInfo.label}
-            {coolingSplit != null && (
-              <span className="ml-1 opacity-80">
-                ({isCooling ? "Δ" : "Δ"}{Math.abs(coolingSplit).toFixed(1)}°F)
+          <div className="flex items-center gap-3 shrink-0 ml-3">
+            {stateLabel && (
+              <span className={`text-[10px] font-semibold text-white px-2 py-1 rounded-full bg-gradient-to-r ${stateGradient}`} data-testid={`badge-state-${customer.id}`}>
+                {stateLabel}
               </span>
             )}
+            <div className="relative w-12 h-12" data-testid={`gauge-grade-${customer.id}`}>
+              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
+                <circle cx="18" cy="18" r="14" fill="none" stroke="#1e293b" strokeWidth="3" />
+                <circle
+                  cx="18" cy="18" r="14" fill="none"
+                  stroke={gradeStroke}
+                  strokeWidth="3"
+                  strokeDasharray={`${gradePercent * 0.88} 88`}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className={`text-sm font-bold ${operatingGrade != null ? getGradeColor(operatingGrade) : "text-slate-500"}`}>
+                  {operatingGrade ?? "—"}
+                </span>
+              </div>
+            </div>
           </div>
-        )}
+        </div>
+      </div>
 
-        {sensors.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 mb-3" data-testid={`sensor-grid-${customer.id}`}>
-            {sensors.slice(0, 4).map((s, i) => (
-              <StatCard
+      {sensors.length > 0 && (
+        <div className="px-4 pb-3">
+          <div className="grid grid-cols-2 gap-2" data-testid={`sensor-grid-${customer.id}`}>
+            {sensors.map((s, i) => (
+              <SensorTile
                 key={i}
                 label={s.label}
                 value={s.value}
                 unit={s.unit}
-                icon={s.icon}
-                color={`${s.colorClass.replace("text-", "bg-").replace("-400", "-500/10")} ${s.colorClass}`}
+                colorClass={s.colorClass}
+                icon={s.role}
               />
             ))}
           </div>
-        )}
-
-        {sensors.length > 4 && (
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            {sensors.slice(4).map((s, i) => (
-              <StatCard
-                key={i + 4}
-                label={s.label}
-                value={s.value}
-                unit={s.unit}
-                icon={s.icon}
-                color={`${s.colorClass.replace("text-", "bg-").replace("-400", "-500/10")} ${s.colorClass}`}
-              />
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-3 pt-2 border-t border-border/50 flex-wrap">
-          {coolingSplit != null && (
-            <div className={`flex items-center gap-1 text-xs font-medium ${splitColor}`} data-testid={`text-split-${customer.id}`}>
-              <SplitIcon className="w-3.5 h-3.5" />
-              {isCooling ? "Cool" : isHeating ? "Heat" : ""} Split: {Math.abs(coolingSplit).toFixed(1)}°F
-            </div>
-          )}
-          {voltage != null && (
-            <div className="flex items-center gap-1 text-xs text-muted-foreground" data-testid={`text-voltage-${customer.id}`}>
-              <Zap className="w-3 h-3" />
-              {voltage.toFixed(1)}V
-            </div>
-          )}
-          {healthScore != null && (
-            <div className={`flex items-center gap-1 text-xs font-medium ${healthScore >= 80 ? "text-emerald-400" : healthScore >= 60 ? "text-amber-400" : "text-red-400"}`} data-testid={`text-health-${customer.id}`}>
-              {healthScore >= 80 ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
-              Health: {healthScore}%
-            </div>
-          )}
-          {operatingGrade !== null && (
-            <div className={`flex items-center gap-1 text-xs font-medium ml-auto ${getGradeColor(operatingGrade)}`}>
-              {operatingGrade >= 7 ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-              {getGradeLabel(operatingGrade)}
-            </div>
-          )}
         </div>
-      </CardContent>
-    </Card>
-  );
-}
+      )}
 
-function DashboardStats({ data }: { data: MonitoringEntry[] }) {
-  const total = data.length;
-  const online = data.filter(e => {
-    const { anyOnline } = extractSensorData(e.shellyDevices);
-    return anyOnline;
-  }).length;
-  const warnings = data.filter(e => e.operatingGrade != null && e.operatingGrade < 5).length;
-  const good = data.filter(e => e.operatingGrade != null && e.operatingGrade >= 7).length;
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="dashboard-stats">
-      <Card>
-        <CardContent className="p-3">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 text-primary">
-              <Monitor className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Systems</p>
-              <p className="text-xl font-bold" data-testid="stat-total">{total}</p>
-            </div>
+      <div className="px-4 pb-3 flex items-center gap-3 flex-wrap">
+        {coolingSplit != null && (
+          <div className={`flex items-center gap-1.5 text-xs font-semibold ${
+            splitStatus === "Normal" ? "text-emerald-400" : splitStatus === "Watch" ? "text-amber-400" : "text-red-400"
+          }`} data-testid={`text-split-${customer.id}`}>
+            {isCooling ? <TrendingDown className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
+            ΔT {Math.abs(coolingSplit).toFixed(1)}°F
+            <span className="text-[10px] opacity-70 font-normal ml-0.5">{splitStatus}</span>
           </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-3">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400">
-              <Wifi className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Online</p>
-              <p className="text-xl font-bold text-emerald-400" data-testid="stat-online">{online}</p>
-            </div>
+        )}
+        {voltage != null && (
+          <div className="flex items-center gap-1 text-xs text-slate-400">
+            <Zap className="w-3 h-3 text-amber-400" />
+            {voltage.toFixed(1)}V
           </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-3">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Good</p>
-              <p className="text-xl font-bold text-emerald-400" data-testid="stat-good">{good}</p>
-            </div>
+        )}
+        {healthScore != null && (
+          <div className={`flex items-center gap-1 text-xs font-medium ${healthScore >= 80 ? "text-emerald-400" : healthScore >= 60 ? "text-amber-400" : "text-red-400"}`} data-testid={`text-health-${customer.id}`}>
+            {healthScore >= 80 ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
+            {healthScore}%
           </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-3">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-orange-500/10 text-orange-400">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Alerts</p>
-              <p className="text-xl font-bold text-orange-400" data-testid="stat-warnings">{warnings}</p>
-            </div>
+        )}
+        {operatingGrade != null && (
+          <div className={`flex items-center gap-1 text-xs font-medium ml-auto ${getGradeColor(operatingGrade)}`}>
+            {operatingGrade >= 7 ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+            {getGradeLabel(operatingGrade)}
           </div>
-        </CardContent>
-      </Card>
+        )}
+        <ChevronRight className="w-4 h-4 text-slate-600 group-hover:text-slate-400 transition-colors ml-auto" />
+      </div>
     </div>
   );
 }
@@ -437,19 +371,20 @@ export default function Monitoring() {
 
   const monitoredCustomers = (monitoringData || []).filter(entry => entry.hasRemoteMonitoring);
 
+  const online = monitoredCustomers.filter(e => {
+    const { anyOnline } = extractSensorData(e.shellyDevices);
+    return anyOnline;
+  }).length;
+  const good = monitoredCustomers.filter(e => e.operatingGrade != null && e.operatingGrade >= 7).length;
+  const warnings = monitoredCustomers.filter(e => e.operatingGrade != null && e.operatingGrade < 5).length;
+
   const filtered = monitoredCustomers.filter((entry) => {
     if (!search) return true;
     const q = search.toLowerCase();
     return (
       entry.customer.name.toLowerCase().includes(q) ||
       (entry.customer.address || "").toLowerCase().includes(q) ||
-      (entry.customer.phone || "").includes(q) ||
-      (entry.customer.email || "").toLowerCase().includes(q) ||
-      entry.equipment.some(
-        (eq) =>
-          (eq.make || "").toLowerCase().includes(q) ||
-          (eq.model || "").toLowerCase().includes(q)
-      )
+      entry.equipment.some(eq => (eq.make || "").toLowerCase().includes(q) || (eq.model || "").toLowerCase().includes(q))
     );
   });
 
@@ -457,24 +392,55 @@ export default function Monitoring() {
 
   return (
     <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-4">
-      <div>
-        <h1 className="text-xl font-bold flex items-center gap-2" data-testid="text-monitoring-title">
-          <Monitor className="w-5 h-5" />
-          Live Monitoring
-        </h1>
-        <p className="text-xs text-muted-foreground mt-0.5">Real-time equipment status</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold flex items-center gap-2 text-white" data-testid="text-monitoring-title">
+            <Monitor className="w-5 h-5" />
+            Live Monitoring
+          </h1>
+          <p className="text-[11px] text-slate-400 mt-0.5">Real-time HVAC system health</p>
+        </div>
+        <Badge variant="outline" className="text-[10px] border-slate-600 text-slate-400">
+          <Signal className="w-3 h-3 mr-1" />
+          Auto-refresh 10s
+        </Badge>
       </div>
 
       {isLoading ? (
         <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-16 rounded-lg" />)}
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-20 rounded-xl" />)}
           </div>
-          {[1, 2].map(i => <Skeleton key={i} className="h-48 rounded-lg" />)}
+          {[1, 2].map(i => <Skeleton key={i} className="h-56 rounded-2xl" />)}
         </div>
       ) : (
         <>
-          <DashboardStats data={monitoredCustomers} />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="dashboard-stats">
+            <HeroStatCard
+              value={`${monitoredCustomers.length}`}
+              label="Total Systems"
+              gradient="bg-gradient-to-br from-violet-600 to-purple-700"
+              sparkColor="#c4b5fd"
+            />
+            <HeroStatCard
+              value={`${online}/${monitoredCustomers.length}`}
+              label="Online Now"
+              gradient="bg-gradient-to-br from-emerald-600 to-teal-700"
+              sparkColor="#6ee7b7"
+            />
+            <HeroStatCard
+              value={`${good}`}
+              label="Running Good"
+              gradient="bg-gradient-to-br from-blue-600 to-indigo-700"
+              sparkColor="#93c5fd"
+            />
+            <HeroStatCard
+              value={`${warnings}`}
+              label="Need Attention"
+              gradient="bg-gradient-to-br from-orange-600 to-rose-700"
+              sparkColor="#fdba74"
+            />
+          </div>
 
           {monitoredCustomers.length > 3 && (
             <div className="relative">
@@ -483,7 +449,7 @@ export default function Monitoring() {
                 placeholder="Search customers..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-700 bg-slate-800/50 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-500/50"
                 data-testid="input-search-monitoring"
               />
             </div>
@@ -491,7 +457,7 @@ export default function Monitoring() {
 
           <div className="space-y-3" data-testid="customer-cards">
             {sorted.map(entry => (
-              <CustomerStatCard
+              <CustomerDashCard
                 key={entry.customer.id}
                 entry={entry}
                 onNavigate={() => {
@@ -505,12 +471,11 @@ export default function Monitoring() {
           </div>
 
           {sorted.length === 0 && (
-            <Card>
-              <CardContent className="p-8 text-center text-muted-foreground">
-                <Monitor className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">No monitored systems found</p>
-              </CardContent>
-            </Card>
+            <div className="rounded-2xl bg-slate-800/50 border border-slate-700/50 p-8 text-center">
+              <Monitor className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+              <p className="text-sm text-slate-400">No monitored systems found</p>
+              <p className="text-xs text-slate-500 mt-1">Add Shelly devices to customers to enable monitoring</p>
+            </div>
           )}
         </>
       )}
