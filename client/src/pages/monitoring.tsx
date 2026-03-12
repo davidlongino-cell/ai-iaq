@@ -116,11 +116,23 @@ interface SensorReading {
   numValue: number | null;
   unit: string;
   colorClass: string;
+  deviceName: string;
 }
 
-function extractSensorData(devices: MonitoringEntry["shellyDevices"]) {
+interface DeviceGroup {
+  deviceId: string;
+  name: string;
+  online: boolean;
+  voltage: number | null;
+  healthScore: number | null;
+  sensors: SensorReading[];
+  state: string | null;
+  coolingSplit: number | null;
+}
+
+function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { groups: DeviceGroup[]; anyOnline: boolean } {
   if (!devices || devices.length === 0) {
-    return { sensors: [] as SensorReading[], state: null as string | null, coolingSplit: null as number | null, anyOnline: false, voltage: null as number | null, power: null as number | null, healthScore: null as number | null };
+    return { groups: [], anyOnline: false };
   }
 
   const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity" };
@@ -128,20 +140,16 @@ function extractSensorData(devices: MonitoringEntry["shellyDevices"]) {
     supply: "text-cyan-300", return: "text-blue-300", suction: "text-violet-300", liquid: "text-teal-300", humidity: "text-emerald-300",
   };
 
-  const allSensors: SensorReading[] = [];
   let anyOnline = false;
-  let voltage: number | null = null;
-  let power: number | null = null;
-  let healthScore: number | null = null;
+  const groups: DeviceGroup[] = [];
 
   for (const dev of devices) {
     if (dev.online) anyOnline = true;
-    if (dev.voltage) voltage = dev.voltage;
-    if (dev.apower) power = dev.apower;
-    if (dev.healthScore != null) healthScore = dev.healthScore;
-    if (!dev.online || dev.sensors.length === 0) continue;
+    if (dev.sensors.length === 0) continue;
 
     const roles = dev.sensorRoles || {};
+    const sensors: SensorReading[] = [];
+
     for (const s of dev.sensors) {
       const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
       const role = roles[sensorKey];
@@ -151,22 +159,33 @@ function extractSensorData(devices: MonitoringEntry["shellyDevices"]) {
       const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
       const value = numValue != null ? numValue.toFixed(1) : "—";
       const unit = isTemp ? "°F" : "%";
-      allSensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-300" });
+      sensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-300", deviceName: dev.name });
     }
+
+    let state: string | null = null;
+    let coolingSplit: number | null = null;
+    const supplyS = sensors.find(s => s.role === "supply");
+    const returnS = sensors.find(s => s.role === "return");
+    const suctionS = sensors.find(s => s.role === "suction");
+
+    if (supplyS?.numValue != null && returnS?.numValue != null) {
+      state = inferStateFromTemps(supplyS.numValue, returnS.numValue, suctionS?.numValue);
+      coolingSplit = returnS.numValue - supplyS.numValue;
+    }
+
+    groups.push({
+      deviceId: dev.deviceId,
+      name: dev.name,
+      online: dev.online,
+      voltage: dev.voltage,
+      healthScore: dev.healthScore ?? null,
+      sensors,
+      state,
+      coolingSplit,
+    });
   }
 
-  let state: string | null = null;
-  let coolingSplit: number | null = null;
-  const supplyS = allSensors.find(s => s.role === "supply");
-  const returnS = allSensors.find(s => s.role === "return");
-  const suctionS = allSensors.find(s => s.role === "suction");
-
-  if (supplyS?.numValue != null && returnS?.numValue != null) {
-    state = inferStateFromTemps(supplyS.numValue, returnS.numValue, suctionS?.numValue);
-    coolingSplit = returnS.numValue - supplyS.numValue;
-  }
-
-  return { sensors: allSensors, state, coolingSplit, anyOnline, voltage, power, healthScore };
+  return { groups, anyOnline };
 }
 
 function MiniSparkline({ color = "#60a5fa" }: { color?: string }) {
@@ -230,20 +249,86 @@ function SensorTile({ label, value, unit, colorClass, icon }: {
   );
 }
 
-function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
-  const { customer, operatingGrade, equipment } = entry;
-  const { sensors, state, coolingSplit, anyOnline, voltage, healthScore } = extractSensorData(entry.shellyDevices);
-
-  const isCooling = state === "cooling";
-  const isHeating = state === "heating";
+function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: number }) {
+  const isCooling = group.state === "cooling";
+  const isHeating = group.state === "heating";
 
   let splitStatus = "";
-  if (isCooling && coolingSplit != null) {
-    splitStatus = coolingSplit >= 16 && coolingSplit <= 22 ? "Normal" : coolingSplit >= 10 ? "Watch" : "Alert";
+  if (isCooling && group.coolingSplit != null) {
+    splitStatus = group.coolingSplit >= 16 && group.coolingSplit <= 22 ? "Normal" : group.coolingSplit >= 10 ? "Watch" : "Alert";
   }
 
-  const stateLabel = state === "cooling" ? "Cooling" : state === "heating" ? "Heating" : state === "off_or_fan_only" ? "Idle" : state ? "Active" : null;
+  const stateLabel = group.state === "cooling" ? "Cooling" : group.state === "heating" ? "Heating" : group.state === "off_or_fan_only" ? "Idle" : group.state ? "Active" : null;
   const stateGradient = isCooling ? "from-blue-600 to-cyan-500" : isHeating ? "from-orange-600 to-amber-500" : "from-slate-600 to-slate-500";
+
+  return (
+    <div className="px-4 pb-3">
+      <div className="flex items-center gap-2 mb-2">
+        <Monitor className="w-3.5 h-3.5 text-slate-500" />
+        <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">{group.name}</span>
+        {group.online ? (
+          <span className="flex items-center gap-1 text-[9px] font-medium text-emerald-400 ml-auto">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Live
+          </span>
+        ) : (
+          <span className="flex items-center gap-1 text-[9px] font-medium text-slate-500 ml-auto">
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+            Last Known
+          </span>
+        )}
+        {stateLabel && (
+          <span className={`text-[9px] font-semibold text-white px-1.5 py-0.5 rounded-full bg-gradient-to-r ${stateGradient}`}>
+            {stateLabel}
+          </span>
+        )}
+      </div>
+
+      {group.sensors.length > 0 && (
+        <div className="grid grid-cols-2 gap-2" data-testid={`sensor-grid-${customerId}-${group.deviceId}`}>
+          {group.sensors.map((s, i) => (
+            <SensorTile
+              key={i}
+              label={s.label}
+              value={s.value}
+              unit={s.unit}
+              colorClass={s.colorClass}
+              icon={s.role}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-3 flex-wrap mt-2">
+        {group.coolingSplit != null && (
+          <div className={`flex items-center gap-1.5 text-xs font-semibold ${
+            splitStatus === "Normal" ? "text-emerald-400" : splitStatus === "Watch" ? "text-amber-400" : "text-red-400"
+          }`}>
+            {isCooling ? <TrendingDown className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
+            ΔT {Math.abs(group.coolingSplit).toFixed(1)}°F
+            <span className="text-[10px] opacity-70 font-normal ml-0.5">{splitStatus}</span>
+          </div>
+        )}
+        {group.voltage != null && (
+          <div className="flex items-center gap-1 text-xs text-slate-400">
+            <Zap className="w-3 h-3 text-amber-400" />
+            {group.voltage.toFixed(1)}V
+          </div>
+        )}
+        {group.healthScore != null && (
+          <div className={`flex items-center gap-1 text-xs font-medium ${group.healthScore >= 80 ? "text-emerald-400" : group.healthScore >= 60 ? "text-amber-400" : "text-red-400"}`}>
+            {group.healthScore >= 80 ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
+            {group.healthScore}%
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
+  const { customer, operatingGrade, equipment } = entry;
+  const { groups, anyOnline } = extractDeviceGroups(entry.shellyDevices);
 
   const equipDesc = equipment.length > 0
     ? [equipment[0].make, equipment[0].model].filter(Boolean).join(" ") || equipment[0].unitType || "HVAC System"
@@ -280,14 +365,10 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
               )}
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">{equipDesc}</p>
+            <p className="text-[10px] text-slate-500">{groups.length} monitor{groups.length !== 1 ? "s" : ""}</p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0 ml-3">
-            {stateLabel && (
-              <span className={`text-[10px] font-semibold text-white px-2 py-1 rounded-full bg-gradient-to-r ${stateGradient}`} data-testid={`badge-state-${customer.id}`}>
-                {stateLabel}
-              </span>
-            )}
             <div className="relative w-12 h-12" data-testid={`gauge-grade-${customer.id}`}>
               <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
                 <circle cx="18" cy="18" r="14" fill="none" stroke="#1e293b" strokeWidth="3" />
@@ -309,47 +390,18 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
         </div>
       </div>
 
-      {sensors.length > 0 && (
-        <div className="px-4 pb-3">
-          <div className="grid grid-cols-2 gap-2" data-testid={`sensor-grid-${customer.id}`}>
-            {sensors.map((s, i) => (
-              <SensorTile
-                key={i}
-                label={s.label}
-                value={s.value}
-                unit={s.unit}
-                colorClass={s.colorClass}
-                icon={s.role}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      {groups.length > 1 && <div className="mx-4 border-t border-slate-700/40" />}
 
-      <div className="px-4 pb-3 flex items-center gap-3 flex-wrap">
-        {coolingSplit != null && (
-          <div className={`flex items-center gap-1.5 text-xs font-semibold ${
-            splitStatus === "Normal" ? "text-emerald-400" : splitStatus === "Watch" ? "text-amber-400" : "text-red-400"
-          }`} data-testid={`text-split-${customer.id}`}>
-            {isCooling ? <TrendingDown className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
-            ΔT {Math.abs(coolingSplit).toFixed(1)}°F
-            <span className="text-[10px] opacity-70 font-normal ml-0.5">{splitStatus}</span>
-          </div>
-        )}
-        {voltage != null && (
-          <div className="flex items-center gap-1 text-xs text-slate-400">
-            <Zap className="w-3 h-3 text-amber-400" />
-            {voltage.toFixed(1)}V
-          </div>
-        )}
-        {healthScore != null && (
-          <div className={`flex items-center gap-1 text-xs font-medium ${healthScore >= 80 ? "text-emerald-400" : healthScore >= 60 ? "text-amber-400" : "text-red-400"}`} data-testid={`text-health-${customer.id}`}>
-            {healthScore >= 80 ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
-            {healthScore}%
-          </div>
-        )}
+      {groups.map((group, idx) => (
+        <div key={group.deviceId}>
+          {idx > 0 && <div className="mx-4 border-t border-dashed border-slate-700/30 my-1" />}
+          <DeviceSection group={group} customerId={customer.id} />
+        </div>
+      ))}
+
+      <div className="px-4 pb-3 flex items-center gap-3">
         {operatingGrade != null && (
-          <div className={`flex items-center gap-1 text-xs font-medium ml-auto ${getGradeColor(operatingGrade)}`}>
+          <div className={`flex items-center gap-1 text-xs font-medium ${getGradeColor(operatingGrade)}`}>
             {operatingGrade >= 7 ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
             {getGradeLabel(operatingGrade)}
           </div>
@@ -372,7 +424,7 @@ export default function Monitoring() {
   const monitoredCustomers = (monitoringData || []).filter(entry => entry.hasRemoteMonitoring);
 
   const online = monitoredCustomers.filter(e => {
-    const { anyOnline } = extractSensorData(e.shellyDevices);
+    const { anyOnline } = extractDeviceGroups(e.shellyDevices);
     return anyOnline;
   }).length;
   const good = monitoredCustomers.filter(e => e.operatingGrade != null && e.operatingGrade >= 7).length;
