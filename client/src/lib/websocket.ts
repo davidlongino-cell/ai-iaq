@@ -6,7 +6,13 @@ let currentRole: string | null = null;
 const handlers = new Set<MessageHandler>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
+const isNative = typeof window !== "undefined" && (
+  window.location.protocol === "capacitor:" ||
+  (window as any).Capacitor?.isNativePlatform?.() === true ||
+  (!window.location.hostname.includes("replit") &&
+   !window.location.hostname.includes("127.0.0.1") &&
+   window.location.port === "")
+);
 
 function getWsUrl() {
   if (isNative) {
