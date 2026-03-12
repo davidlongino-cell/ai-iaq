@@ -5,7 +5,7 @@ import "./index.css";
 const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 const splashStart = Date.now();
-const MIN_SPLASH_MS = 2000;
+const MIN_SPLASH_MS = 800;
 
 function updateSplashStatus(text: string) {
   const el = document.querySelector("#splash-screen .splash-status");
@@ -27,13 +27,16 @@ function dismissSplash() {
 async function checkServerReady(maxRetries = 3): Promise<boolean> {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store", signal: controller.signal });
+      clearTimeout(timeout);
       if (res.ok) {
         const data = await res.json();
         if (data.ok) return true;
       }
     } catch {}
-    await new Promise(r => setTimeout(r, 1500));
+    await new Promise(r => setTimeout(r, 800));
   }
   return false;
 }
@@ -49,7 +52,7 @@ function detectHoldingPage(): boolean {
 async function boot() {
   if (isNative && detectHoldingPage()) {
     updateSplashStatus("Starting server...");
-    const ready = await checkServerReady(6);
+    const ready = await checkServerReady(4);
     if (ready) {
       window.location.reload();
       return;
@@ -57,12 +60,14 @@ async function boot() {
   }
 
   if (isNative) {
-    const ready = await checkServerReady(2);
+    updateSplashStatus("Connecting...");
+    const ready = await checkServerReady(1);
     if (!ready) {
       console.warn("[AI IAQ] Server not reachable, proceeding with cached data...");
     }
   }
 
+  updateSplashStatus("Loading app...");
   createRoot(document.getElementById("root")!).render(<App />);
   dismissSplash();
 }
