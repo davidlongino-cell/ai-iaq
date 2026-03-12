@@ -1,6 +1,9 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
-const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
+const isNative = typeof window !== "undefined" &&
+  !window.location.hostname.includes("replit") &&
+  !window.location.hostname.includes("localhost") &&
+  window.location.protocol !== "http:";
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 
 export function resolveUrl(url: string): string {
