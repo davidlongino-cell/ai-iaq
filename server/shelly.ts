@@ -4,7 +4,7 @@ import { eq, and, lt, desc, gte } from "drizzle-orm";
 import { runPredictiveAnalysis } from "./predictive-engine";
 
 const lastReadingInsert = new Map<string, number>();
-const READING_THROTTLE_MS = 5 * 60 * 1000;
+const READING_THROTTLE_MS = 60 * 1000;
 
 export interface ShellyPollResult {
   online: boolean;
@@ -576,7 +576,7 @@ export async function deployShellyScript(
 let PUSH_URL="${statusUrl}";
 let CMD_URL="${cmdUrl}";
 let fails=0;
-let MAX_FAILS=10;
+let cmdCycle=0;
 function postStatus(){
   Shelly.call("Shelly.GetStatus",{},function(res,err){
     if(err||!res){fails++;return;}
@@ -588,24 +588,27 @@ function postStatus(){
       if(k.indexOf("temperature:")===0){let sid=Number(k.split(":")[1]);d.sensors.push({id:sid,type:"temperature",tC:res[k].tC,tF:res[k].tF});}
       if(k.indexOf("humidity:")===0){let sid=Number(k.split(":")[1]);d.sensors.push({id:sid,type:"humidity",rh:res[k].rh});}
     }
-    Shelly.call("HTTP.POST",{url:PUSH_URL,body:JSON.stringify(d),content_type:"application/json",timeout:15},function(pr,pe){
+    Shelly.call("HTTP.POST",{url:PUSH_URL,body:JSON.stringify(d),content_type:"application/json",timeout:20},function(pr,pe){
       if(pe){fails++;return;}
       fails=0;
-      Shelly.call("HTTP.GET",{url:CMD_URL,timeout:10},function(cr){
-        if(cr&&cr.body&&cr.body.length>2){
-          try{
-            let cmds=JSON.parse(cr.body);
-            for(let c=0;c<cmds.length;c++){
-              if(cmds[c].command==="switch.set"){Shelly.call("Switch.Set",{id:0,on:cmds[c].on});}
-            }
-          }catch(e){}
-        }
-      });
+      cmdCycle++;
+      if(cmdCycle%6===0){
+        Shelly.call("HTTP.GET",{url:CMD_URL,timeout:10},function(cr){
+          if(cr&&cr.body&&cr.body.length>2){
+            try{
+              let cmds=JSON.parse(cr.body);
+              for(let c=0;c<cmds.length;c++){
+                if(cmds[c].command==="switch.set"){Shelly.call("Switch.Set",{id:0,on:cmds[c].on});}
+              }
+            }catch(e){}
+          }
+        });
+      }
     });
   });
 }
-Timer.set(60000,true,postStatus);
-Timer.set(5000,false,postStatus);
+Timer.set(10000,true,postStatus);
+Timer.set(2000,false,postStatus);
 `;
 
   try {

@@ -526,7 +526,7 @@ export default function Monitoring() {
 
   const { data: monitoringData, isLoading } = useQuery<MonitoringEntry[]>({
     queryKey: ["/api/customers/monitoring"],
-    refetchInterval: 15000,
+    refetchInterval: 10000,
   });
 
   const monitoredCustomers = (monitoringData || []).filter(entry => entry.hasRemoteMonitoring);

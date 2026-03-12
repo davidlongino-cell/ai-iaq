@@ -118,7 +118,7 @@ export default function DeviceMonitor() {
       const res = await fetch(`/api/shelly/devices/${params.id}/readings?hours=${rangeToHours[timeRange]}`);
       return res.json();
     },
-    refetchInterval: 30000,
+    refetchInterval: 10000,
     enabled: !!device,
   });
 
@@ -129,7 +129,7 @@ export default function DeviceMonitor() {
       if (!res.ok) return null;
       return res.json();
     },
-    refetchInterval: 30000,
+    refetchInterval: 10000,
     enabled: !!device,
   });
 

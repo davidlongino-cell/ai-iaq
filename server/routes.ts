@@ -2908,22 +2908,32 @@ Example response:
     try {
       const allDevices = await db.select().from(shellyDevices)
         .where(eq(shellyDevices.isActive, "true"));
-      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
+      const twoMinAgo = Date.now() - 2 * 60 * 1000;
+      const serverBaseUrl = "https://hvacpro.replit.app";
       for (const device of allDevices) {
         const status = device.lastStatus as any;
-        if (status?.online && status?.lastPollAt) {
-          const lastPush = new Date(status.lastPollAt).getTime();
-          if (lastPush < fiveMinAgo) {
+        const lastPush = status?.lastPollAt ? new Date(status.lastPollAt).getTime() : 0;
+        if (lastPush < twoMinAgo) {
+          if (status?.online) {
             await db.update(shellyDevices)
               .set({ lastStatus: { ...status, online: false } })
               .where(eq(shellyDevices.id, device.id));
+          }
+          if (device.deviceIp) {
+            console.log(`[shelly-watchdog] Device ${device.deviceName || device.id} silent for >2min, re-deploying push script...`);
+            try {
+              await deployShellyScript(device.deviceIp, device.id, serverBaseUrl, device.authUser, device.authPass);
+              console.log(`[shelly-watchdog] Re-deployed script to ${device.deviceName || device.id}`);
+            } catch (redeployErr: any) {
+              console.log(`[shelly-watchdog] Could not redeploy to ${device.deviceName || device.id}: ${redeployErr.message}`);
+            }
           }
         }
       }
     } catch (err: any) {
       console.error(`[shelly-heartbeat] Error:`, err.message);
     }
-  }, 3 * 60 * 1000);
+  }, 2 * 60 * 1000);
 
   app.post("/api/shelly/push/:deviceId", (req, res) => {
     res.json({ ok: true });
