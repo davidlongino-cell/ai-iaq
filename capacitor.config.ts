@@ -5,6 +5,7 @@ const config: CapacitorConfig = {
   appName: 'HVAC Pro',
   webDir: 'dist/public',
   server: {
+    url: 'https://hvacpro.replit.app',
     androidScheme: 'https',
     iosScheme: 'https',
     cleartext: true
