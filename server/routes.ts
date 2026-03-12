@@ -3145,9 +3145,11 @@ Example response:
   });
 
   if (process.env.NODE_ENV === "production") {
-    setInterval(() => {
+    const selfPing = () => {
       fetch("https://hvacpro.replit.app/api/health").catch(() => {});
-    }, 4 * 60 * 1000);
+    };
+    setTimeout(selfPing, 10_000);
+    setInterval(selfPing, 2 * 60 * 1000);
   }
 
   return httpServer;
