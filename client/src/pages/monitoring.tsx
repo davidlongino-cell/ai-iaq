@@ -126,6 +126,7 @@ interface DeviceGroup {
   name: string;
   online: boolean;
   voltage: number | null;
+  power: number | null;
   healthScore: number | null;
   sensors: SensorReading[];
   state: string | null;
@@ -180,6 +181,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       name: dev.name,
       online: dev.online,
       voltage: dev.voltage,
+      power: dev.apower,
       healthScore: dev.healthScore ?? null,
       sensors,
       state,
@@ -251,7 +253,12 @@ function SensorTile({ label, value, unit, colorClass, icon }: {
   );
 }
 
-function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: number }) {
+function calcLiveEer(tonnage: number | null, power: number | null): number | null {
+  if (!tonnage || !power || power <= 50) return null;
+  return (tonnage * 12000) / power;
+}
+
+function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: DeviceGroup; customerId: number; tonnage: number | null; ratedSeer: string | null }) {
   const isCooling = group.state === "cooling";
   const isHeating = group.state === "heating";
 
@@ -262,6 +269,12 @@ function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: 
 
   const stateLabel = group.state === "cooling" ? "Cooling" : group.state === "heating" ? "Heating" : group.state === "off_or_fan_only" ? "Idle" : group.state ? "Active" : null;
   const stateGradient = isCooling ? "from-blue-600 to-cyan-500" : isHeating ? "from-orange-600 to-amber-500" : "from-slate-600 to-slate-500";
+
+  const liveEer = calcLiveEer(tonnage, group.power);
+  const ratedNum = parseFloat(ratedSeer || "0");
+  const eerColor = liveEer != null
+    ? liveEer >= ratedNum * 0.8 ? "text-emerald-400" : liveEer >= ratedNum * 0.6 ? "text-amber-400" : "text-red-400"
+    : "text-slate-500";
 
   return (
     <div className="px-4 pb-3">
@@ -302,6 +315,19 @@ function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: 
       )}
 
       <div className="flex items-center gap-3 flex-wrap mt-2">
+        {liveEer != null && (
+          <div className={`flex items-center gap-1.5 text-xs font-bold ${eerColor}`} data-testid={`eer-live-${customerId}-${group.deviceId}`}>
+            <Gauge className="w-3.5 h-3.5" />
+            EER {liveEer.toFixed(1)}
+            {ratedSeer && <span className="text-[10px] opacity-60 font-normal">/ {ratedSeer} rated</span>}
+          </div>
+        )}
+        {liveEer == null && tonnage && group.power != null && group.power <= 50 && (
+          <div className="flex items-center gap-1 text-[10px] text-slate-500">
+            <Gauge className="w-3 h-3" />
+            Idle — EER at runtime
+          </div>
+        )}
         {group.coolingSplit != null && (
           <div className={`flex items-center gap-1.5 text-xs font-semibold ${
             splitStatus === "Normal" ? "text-emerald-400" : splitStatus === "Watch" ? "text-amber-400" : "text-red-400"
@@ -315,6 +341,12 @@ function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: 
           <div className="flex items-center gap-1 text-xs text-slate-400">
             <Zap className="w-3 h-3 text-amber-400" />
             {group.voltage.toFixed(1)}V
+          </div>
+        )}
+        {group.power != null && group.power > 0 && (
+          <div className="flex items-center gap-1 text-xs text-slate-400">
+            <Activity className="w-3 h-3 text-blue-400" />
+            {group.power.toFixed(0)}W
           </div>
         )}
         {group.healthScore != null && (
@@ -342,6 +374,16 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
   const gradeStroke = operatingGrade != null
     ? operatingGrade >= 8 ? "#34d399" : operatingGrade >= 6 ? "#fbbf24" : operatingGrade >= 4 ? "#fb923c" : "#f87171"
     : "#475569";
+
+  const tonnage = equipment.find(eq => eq.nominalTonnage)?.nominalTonnage ?? null;
+  const ratedSeer = equipment.find(eq => eq.seerRating)?.seerRating ?? null;
+
+  const totalPower = groups.reduce((sum, g) => sum + (g.power ?? 0), 0);
+  const bestEer = calcLiveEer(tonnage, totalPower > 50 ? totalPower : null);
+  const ratedNum = parseFloat(ratedSeer || "0");
+  const eerColor = bestEer != null
+    ? bestEer >= ratedNum * 0.8 ? "text-emerald-400" : bestEer >= ratedNum * 0.6 ? "text-amber-400" : "text-red-400"
+    : "text-slate-500";
 
   const allSensors = groups.flatMap(g => g.sensors);
   const anyState = groups.find(g => g.state)?.state ?? null;
@@ -389,6 +431,18 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
             <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
               <span>{groups.length} monitor{groups.length !== 1 ? "s" : ""}</span>
               <span>{allSensors.length} sensor{allSensors.length !== 1 ? "s" : ""}</span>
+              {bestEer != null && (
+                <span className={`font-bold flex items-center gap-0.5 ${eerColor}`}>
+                  <Gauge className="w-3 h-3" />
+                  EER {bestEer.toFixed(1)}
+                </span>
+              )}
+              {bestEer == null && tonnage && totalPower <= 50 && (
+                <span className="flex items-center gap-0.5 text-slate-500">
+                  <Gauge className="w-3 h-3" />
+                  Idle
+                </span>
+              )}
               {operatingGrade != null && (
                 <span className={`font-medium ${getGradeColor(operatingGrade)}`}>
                   {getGradeLabel(operatingGrade)}
@@ -427,7 +481,7 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
           {groups.map((group, idx) => (
             <div key={group.deviceId}>
               {idx > 0 && <div className="mx-4 border-t border-dashed border-slate-700/30 my-1" />}
-              <DeviceSection group={group} customerId={customer.id} />
+              <DeviceSection group={group} customerId={customer.id} tonnage={tonnage} ratedSeer={ratedSeer} />
             </div>
           ))}
 
