@@ -146,6 +146,8 @@
                 <true/>
                 <key>NSAllowsArbitraryLoadsInWebContent</key>
                 <true/>
+                <key>NSAllowsArbitraryLoads</key>
+                <true/>
                 <key>NSExceptionDomains</key>
                 <dict>
                         <key>192.168.33.1</key>
@@ -154,6 +156,24 @@
                                 <true/>
                                 <key>NSIncludesSubdomains</key>
                                 <true/>
+                        </dict>
+                        <key>hvacpro.replit.app</key>
+                        <dict>
+                                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                                <false/>
+                                <key>NSIncludesSubdomains</key>
+                                <true/>
+                                <key>NSExceptionMinimumTLSVersion</key>
+                                <string>TLSv1.2</string>
+                        </dict>
+                        <key>replit.app</key>
+                        <dict>
+                                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                                <false/>
+                                <key>NSIncludesSubdomains</key>
+                                <true/>
+                                <key>NSExceptionMinimumTLSVersion</key>
+                                <string>TLSv1.2</string>
                         </dict>
                 </dict>
         </dict>
