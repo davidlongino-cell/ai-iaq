@@ -342,6 +342,9 @@ export const shellyDevices = pgTable("shelly_devices", {
       aux_heat?: Record<string, number>;
     };
   }>(),
+  cloudDeviceId: text("cloud_device_id"),
+  cloudServer: text("cloud_server"),
+  cloudEnabled: text("cloud_enabled").default("false"),
   healthScore: integer("health_score").default(100),
   isActive: text("is_active").notNull().default("true"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

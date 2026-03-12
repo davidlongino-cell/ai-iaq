@@ -51,7 +51,7 @@ import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud } from "lucide-react";
 
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
@@ -2543,10 +2543,101 @@ export default function CustomerDetail() {
                         </div>
                       </div>
                     )}
+                    {!device.cloudEnabled || device.cloudEnabled !== "true" ? (
+                      <div className="px-3 py-2 bg-blue-500/10 border-t border-blue-500/20">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Cloud className="w-3.5 h-3.5 text-blue-600" />
+                            <span className="text-xs text-blue-700 font-medium">Cloud not linked</span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs h-7 border-blue-500/30 text-blue-700 hover:bg-blue-500/10"
+                            disabled={addonLoading[`cloud-${device.id}`]}
+                            onClick={async () => {
+                              setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: true }));
+                              toast({ title: "Discovering cloud devices...", description: "Connecting to Shelly Cloud API" });
+                              try {
+                                const configRes = await apiRequest("GET", "/api/shelly/cloud/configured");
+                                const configData = await configRes.json();
+                                if (!configData.configured) {
+                                  toast({ title: "Cloud Not Configured", description: "Shelly Cloud auth key not set on server.", variant: "destructive" });
+                                  setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
+                                  return;
+                                }
+                                const discoverRes = await apiRequest("POST", "/api/shelly/cloud/discover", { server: "shelly-245-eu.shelly.cloud" });
+                                const discoverData = await discoverRes.json();
+                                if (!discoverData.devices || discoverData.devices.length === 0) {
+                                  toast({ title: "No Cloud Devices Found", description: "Make sure your Shelly devices are connected to the Shelly Cloud.", variant: "destructive" });
+                                  setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
+                                  return;
+                                }
+                                const match = discoverData.devices.find((d: any) =>
+                                  d.name?.toLowerCase().includes(device.name.toLowerCase()) ||
+                                  device.name?.toLowerCase().includes(d.name?.toLowerCase()) ||
+                                  d.id?.includes(device.deviceIp?.replace(/\./g, ""))
+                                ) || discoverData.devices[0];
+                                const linkRes = await apiRequest("POST", `/api/shelly/devices/${device.id}/link-cloud`, {
+                                  cloudDeviceId: match.id,
+                                  cloudServer: match.server || "shelly-245-eu.shelly.cloud",
+                                });
+                                const linkData = await linkRes.json();
+                                if (linkData.ok) {
+                                  toast({ title: "Cloud Linked!", description: `Linked to ${match.name || match.id}. Cloud polling is now active.` });
+                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                } else {
+                                  toast({ title: "Link Failed", description: linkData.message || "Could not link device to cloud.", variant: "destructive" });
+                                }
+                              } catch (e: any) {
+                                toast({ title: "Cloud Error", description: e.message || "Failed to connect to Shelly Cloud", variant: "destructive" });
+                              }
+                              setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
+                            }}
+                            data-testid={`button-link-cloud-${device.id}`}
+                          >
+                            {addonLoading[`cloud-${device.id}`] ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Cloud className="w-3 h-3 mr-1" />}
+                            Link Cloud
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="px-3 py-1.5 bg-blue-500/10 border-t border-blue-500/20">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-blue-700 flex items-center gap-1"><Cloud className="w-3 h-3" /> Cloud Connected</span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-xs h-6 text-blue-600 hover:text-blue-800"
+                            onClick={async () => {
+                              setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: true }));
+                              try {
+                                const res = await apiRequest("POST", `/api/shelly/devices/${device.id}/cloud-poll`);
+                                const data = await res.json();
+                                if (data.online) {
+                                  toast({ title: "Cloud Poll Success", description: "Got fresh data from Shelly Cloud" });
+                                  queryClient.invalidateQueries({ queryKey: [`/api/shelly/devices/customer/${customerId}`] });
+                                } else {
+                                  toast({ title: "Device Offline", description: "Cloud reports device is offline", variant: "destructive" });
+                                }
+                              } catch (e: any) {
+                                toast({ title: "Cloud Poll Failed", description: e.message, variant: "destructive" });
+                              }
+                              setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: false }));
+                            }}
+                            data-testid={`button-cloud-poll-${device.id}`}
+                          >
+                            {addonLoading[`cloud-${device.id}`] ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                            Poll Cloud
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                     {lastPoll && (
                       <div className="px-3 py-1.5 bg-muted/30 text-[10px] text-muted-foreground/60 flex items-center justify-between">
                         <span>{data?._fromServer ? 'Last push: ' : 'Updated: '}{lastPoll.toLocaleTimeString()}</span>
                         {data?._fromServer && device.webhookConfigured === "true" && <span className="flex items-center gap-1 text-emerald-600"><Globe className="w-3 h-3" /> Remote</span>}
+                        {device.cloudEnabled === "true" && <span className="flex items-center gap-1 text-blue-600"><Cloud className="w-3 h-3" /> Cloud</span>}
                         {!data?._fromServer && monitoringActive && isOnline && <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" /> Auto-refreshing</span>}
                       </div>
                     )}

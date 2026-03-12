@@ -16,6 +16,7 @@ import {
 import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
+import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured } from "./shelly-cloud";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -2732,8 +2733,18 @@ Example response:
   app.post("/api/shelly/devices/:id/poll", async (req, res) => {
     try {
       const result = await pollAndUpdateDevice(req.params.id);
+      if (result && !result.online) {
+        const cloudResult = await pollDeviceViaCloud(req.params.id);
+        if (cloudResult && cloudResult.online) {
+          return res.json(cloudResult);
+        }
+      }
       res.json(result);
     } catch (err: any) {
+      try {
+        const cloudResult = await pollDeviceViaCloud(req.params.id);
+        if (cloudResult) return res.json(cloudResult);
+      } catch {}
       res.status(500).json({ message: err.message });
     }
   });
@@ -3003,6 +3014,90 @@ Example response:
     try {
       const result = await getServerDeviceStatus(req.params.id);
       res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/shelly/cloud/configured", async (_req, res) => {
+    res.json({ configured: isCloudConfigured() });
+  });
+
+  app.post("/api/shelly/cloud/discover", async (req, res) => {
+    try {
+      const { server } = req.body;
+      if (!server) return res.status(400).json({ message: "server is required (e.g. shelly-245-eu.shelly.cloud)" });
+      const devices = await discoverCloudDevices(server);
+      res.json({ devices });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/cloud/status", async (req, res) => {
+    try {
+      const { server, cloudDeviceId, sensorMapping } = req.body;
+      if (!server || !cloudDeviceId) return res.status(400).json({ message: "server and cloudDeviceId are required" });
+      const status = await getCloudDeviceStatus(server, cloudDeviceId, sensorMapping);
+      res.json(status);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/cloud-poll", async (req, res) => {
+    try {
+      const result = await pollDeviceViaCloud(req.params.id);
+      if (!result) return res.status(400).json({ message: "Cloud not configured for this device" });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/cloud-relay", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      if (!device.cloudDeviceId || !device.cloudServer) {
+        return res.status(400).json({ message: "Device not linked to Shelly Cloud" });
+      }
+      const { action } = req.body;
+      if (action !== "on" && action !== "off") {
+        return res.status(400).json({ message: "action must be 'on' or 'off'" });
+      }
+      const result = await cloudControlRelay(device.cloudServer, device.cloudDeviceId, 0, action === "on");
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/link-cloud", async (req, res) => {
+    try {
+      const { cloudDeviceId, cloudServer } = req.body;
+      if (!cloudDeviceId || !cloudServer) {
+        return res.status(400).json({ message: "cloudDeviceId and cloudServer are required" });
+      }
+      const [device] = await db.update(shellyDevices)
+        .set({ cloudDeviceId, cloudServer, cloudEnabled: "true" })
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json({ ok: true, device });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/shelly/devices/:id/unlink-cloud", async (req, res) => {
+    try {
+      const [device] = await db.update(shellyDevices)
+        .set({ cloudDeviceId: null, cloudServer: null, cloudEnabled: "false" })
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json({ ok: true, device });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
