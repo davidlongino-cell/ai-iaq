@@ -327,6 +327,7 @@ function DeviceSection({ group, customerId }: { group: DeviceGroup; customerId: 
 }
 
 function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
+  const [, nav] = useLocation();
   const { customer, operatingGrade, equipment } = entry;
   const { groups, anyOnline } = extractDeviceGroups(entry.shellyDevices);
 
@@ -349,7 +350,11 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
         <div className="flex items-start justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="font-bold text-base text-white truncate" data-testid={`text-customer-name-${customer.id}`}>
+              <h3
+                className="font-bold text-base text-white truncate hover:text-violet-300 hover:underline transition-colors"
+                data-testid={`text-customer-name-${customer.id}`}
+                onClick={(e) => { e.stopPropagation(); nav(`/customers/${customer.id}`); }}
+              >
                 {customer.name}
               </h3>
               {anyOnline ? (
