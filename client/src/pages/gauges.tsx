@@ -759,7 +759,8 @@ export default function Gauges() {
     try {
       const res = await apiRequest("POST", `/api/sessions/${selectedSessionId}/share`);
       const data = await res.json();
-      const url = `${window.location.origin}/live/${data.shareToken}`;
+      const origin = isCapacitorNative() ? "https://hvacpro.replit.app" : window.location.origin;
+      const url = `${origin}/live/${data.shareToken}`;
       setShareLink(url);
       await navigator.clipboard.writeText(url);
       setCopied(true);
