@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 export interface TestoProbe {
   deviceId: string;
   name: string;
@@ -351,8 +353,7 @@ export function convertPaToinH2O(pa: number): number {
 }
 
 export function isCapacitorNative(): boolean {
-  return typeof (window as any).Capacitor !== "undefined" &&
-    (window as any).Capacitor?.isNativePlatform?.() === true;
+  return Capacitor.isNativePlatform();
 }
 
 export function getConnectedDevices(): Map<string, TestoProbe> {

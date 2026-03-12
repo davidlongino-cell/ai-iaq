@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
+import { Capacitor } from "@capacitor/core";
 import { useGoBack } from "@/hooks/use-go-back";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -220,9 +221,9 @@ export default function CustomerDetail() {
     try {
       const tryLocal = async () => {
         try {
-          const cap = (window as any).Capacitor;
-          if (cap?.Plugins?.CapacitorHttp) {
-            const resp = await cap.Plugins.CapacitorHttp.get({
+          if (Capacitor.isNativePlatform()) {
+            const { CapacitorHttp } = await import("@capacitor/core");
+            const resp = await CapacitorHttp.get({
               url: `http://${device.deviceIp}/rpc/Shelly.GetStatus`,
               connectTimeout: 5000,
               readTimeout: 5000,
@@ -241,14 +242,14 @@ export default function CustomerDetail() {
               }
               let sysConfigData: any = null;
               let componentsData: any = null;
-              const sysConfig = await cap.Plugins.CapacitorHttp.get({
+              const sysConfig = await CapacitorHttp.get({
                 url: `http://${device.deviceIp}/rpc/Sys.GetConfig`,
                 connectTimeout: 5000,
                 readTimeout: 5000,
               });
               if (sysConfig.status === 200) sysConfigData = sysConfig.data;
               try {
-                const compResp = await cap.Plugins.CapacitorHttp.post({
+                const compResp = await CapacitorHttp.post({
                   url: `http://${device.deviceIp}/rpc`,
                   headers: { "Content-Type": "application/json" },
                   data: { id: 1, method: "Shelly.GetComponents", params: {} },
@@ -321,7 +322,7 @@ export default function CustomerDetail() {
   const pollFailCountRef = useRef<Record<string, number>>({});
   const lastPollResultRef = useRef<Record<string, boolean>>({});
 
-  const isNativeApp = typeof (window as any).Capacitor !== "undefined" && (window as any).Capacitor.isNativePlatform?.();
+  const isNativeApp = Capacitor.isNativePlatform();
 
   const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
     const tryNativeDirect = async (): Promise<any> => {
@@ -426,9 +427,9 @@ export default function CustomerDetail() {
   }, [isNativeApp]);
 
   const doShellyRpc = useCallback(async (device: ShellyDevice, method: string, body?: any) => {
-    const cap = (window as any).Capacitor;
-    if (cap?.Plugins?.CapacitorHttp) {
-      const resp = await cap.Plugins.CapacitorHttp.post({
+    if (Capacitor.isNativePlatform()) {
+      const { CapacitorHttp } = await import("@capacitor/core");
+      const resp = await CapacitorHttp.post({
         url: `http://${device.deviceIp}/rpc`,
         headers: { "Content-Type": "application/json" },
         data: { id: 1, method, params: body || {} },
@@ -729,11 +730,11 @@ export default function CustomerDetail() {
   const rebootDeviceLocally = useCallback(async (device: ShellyDevice) => {
     setAddonLoading(prev => ({ ...prev, [device.id]: true }));
     try {
-      const cap = (window as any).Capacitor;
       let rebooted = false;
-      if (cap?.Plugins?.CapacitorHttp) {
+      if (Capacitor.isNativePlatform()) {
         try {
-          await cap.Plugins.CapacitorHttp.post({
+          const { CapacitorHttp } = await import("@capacitor/core");
+          await CapacitorHttp.post({
             url: `http://${device.deviceIp}/rpc`,
             headers: { "Content-Type": "application/json" },
             data: { id: 1, method: "Shelly.Reboot", params: {} },
@@ -785,7 +786,7 @@ export default function CustomerDetail() {
   }, [shellyDevicesList, monitoringActive, pollDeviceLocally]);
 
   const checkShellyHotspot = async () => {
-    const useNative = typeof (window as any).Capacitor !== "undefined";
+    const useNative = Capacitor.isNativePlatform();
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         if (useNative) {
@@ -829,7 +830,7 @@ export default function CustomerDetail() {
     setConfigError(null);
     setSetupStep("new-configuring");
     try {
-      const useNative = typeof (window as any).Capacitor !== "undefined";
+      const useNative = Capacitor.isNativePlatform();
       const payload = {
         config: {
           sta: {
@@ -928,7 +929,7 @@ export default function CustomerDetail() {
               try {
                 const controller = new AbortController();
                 const timeout = setTimeout(() => controller.abort(), 1200);
-                const useNative = typeof (window as any).Capacitor !== "undefined";
+                const useNative = Capacitor.isNativePlatform();
                 let res: Response;
                 if (useNative) {
                   const { CapacitorHttp } = await import("@capacitor/core");
@@ -990,7 +991,7 @@ export default function CustomerDetail() {
     setTesting(true);
     setTestResult(null);
     try {
-      const useNative = typeof (window as any).Capacitor !== "undefined";
+      const useNative = Capacitor.isNativePlatform();
       let statusData: any = null;
 
       if (useNative) {
