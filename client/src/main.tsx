@@ -5,9 +5,23 @@ import "./index.css";
 const isNative = typeof window !== "undefined" && !window.location.hostname.includes("replit");
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 
+function updateSplashStatus(text: string) {
+  const el = document.querySelector("#splash-screen .splash-status");
+  if (el) el.textContent = text;
+}
+
+function dismissSplash() {
+  const splash = document.getElementById("splash-screen");
+  if (splash) {
+    splash.classList.add("fade-out");
+    setTimeout(() => splash.remove(), 500);
+  }
+}
+
 async function checkServerReady(maxRetries = 5): Promise<boolean> {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
+      updateSplashStatus(`Connecting to server... (${attempt + 1}/${maxRetries})`);
       const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
@@ -30,6 +44,7 @@ function detectHoldingPage(): boolean {
 
 async function boot() {
   if (isNative && detectHoldingPage()) {
+    updateSplashStatus("Waiting for server to start...");
     console.warn("[HVAC Pro] Detected Replit holding page — waiting for server...");
     const ready = await checkServerReady(8);
     if (ready) {
@@ -39,13 +54,16 @@ async function boot() {
   }
 
   if (isNative) {
+    updateSplashStatus("Connecting to server...");
     const ready = await checkServerReady(3);
     if (!ready) {
       console.warn("[HVAC Pro] Server not reachable, proceeding with cached data...");
     }
   }
 
+  updateSplashStatus("Loading application...");
   createRoot(document.getElementById("root")!).render(<App />);
+  setTimeout(dismissSplash, 300);
 }
 
 boot();

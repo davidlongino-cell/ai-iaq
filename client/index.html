@@ -11,8 +11,109 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Fira+Code:wght@300..700&family=Geist+Mono:wght@100..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400..700;1,400..700&family=Merriweather:ital,opsz,wght@0,18..144,300..900;1,18..144,300..900&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@100..900&family=Oxanium:wght@200..800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Roboto+Mono:ital,wght@0,100..700;1,100..700&family=Roboto:ital,wght@0,100..900;1,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&family=Source+Serif+4:ital,opsz,wght@0,8..60,200..900;1,8..60,200..900&family=Space+Grotesk:wght@300..700&family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+    <style>
+      #splash-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(145deg, #0c1220 0%, #1a1a2e 50%, #0f172a 100%);
+        transition: opacity 0.4s ease, visibility 0.4s ease;
+      }
+      #splash-screen.fade-out {
+        opacity: 0;
+        visibility: hidden;
+      }
+      .splash-logo {
+        width: 80px;
+        height: 80px;
+        margin-bottom: 24px;
+        animation: splash-pulse 2s ease-in-out infinite;
+      }
+      .splash-logo svg {
+        width: 100%;
+        height: 100%;
+      }
+      .splash-title {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 28px;
+        font-weight: 700;
+        color: #ffffff;
+        letter-spacing: -0.5px;
+        margin-bottom: 4px;
+      }
+      .splash-tagline {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 14px;
+        color: #64748b;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+      }
+      .splash-brand {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 36px;
+        font-weight: 800;
+        background: linear-gradient(135deg, #60a5fa 0%, #38bdf8 50%, #34d399 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        letter-spacing: -0.5px;
+        margin-bottom: 8px;
+      }
+      .splash-subtitle {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 13px;
+        color: #94a3b8;
+        letter-spacing: 0.3px;
+        margin-bottom: 36px;
+        font-style: italic;
+      }
+      .splash-loader {
+        width: 40px;
+        height: 40px;
+        border: 3px solid rgba(59, 130, 246, 0.15);
+        border-top-color: #3b82f6;
+        border-radius: 50%;
+        animation: splash-spin 0.8s linear infinite;
+      }
+      .splash-status {
+        font-family: 'Inter', 'DM Sans', sans-serif;
+        font-size: 11px;
+        color: #64748b;
+        margin-top: 16px;
+        letter-spacing: 0.3px;
+      }
+      @keyframes splash-spin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes splash-pulse {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.05); opacity: 0.9; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash-screen">
+      <div class="splash-logo">
+        <svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="4" y="4" width="72" height="72" rx="16" fill="#1e3a5f" stroke="#3b82f6" stroke-width="2"/>
+          <path d="M24 52V28l16-8 16 8v24l-16 8-16-8z" fill="#1e40af" opacity="0.4"/>
+          <path d="M40 20v40M24 28l16 8 16-8M24 52l16-8 16 8" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="40" cy="40" r="6" fill="#3b82f6" opacity="0.8"/>
+          <path d="M34 40h-6M46 40h6M40 34v-6M40 46v6" stroke="#93c5fd" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="splash-title">HVAC Pro</div>
+      <div class="splash-tagline">Welcome to</div>
+      <div class="splash-brand">Enjoy IAQ</div>
+      <div class="splash-subtitle">AI Innovation in How We Execute Comfort</div>
+      <div class="splash-loader"></div>
+      <div class="splash-status">Connecting to server...</div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
