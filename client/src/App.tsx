@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -7,7 +7,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, AlertTriangle, RefreshCw } from "lucide-react";
+import { Moon, Sun, AlertTriangle, RefreshCw, Home } from "lucide-react";
 import { MasterSearch } from "@/components/master-search";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import NotFound from "@/pages/not-found";
@@ -91,6 +91,21 @@ function Router() {
   );
 }
 
+function HomeButton() {
+  const [, navigate] = useLocation();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 shrink-0"
+      onClick={() => navigate("/")}
+      data-testid="button-home"
+    >
+      <Home className="h-4 w-4" />
+    </Button>
+  );
+}
+
 function AppLayout() {
   const style = {
     "--sidebar-width": "16rem",
@@ -103,6 +118,7 @@ function AppLayout() {
         <AppSidebar />
         <div className="flex flex-col flex-1 min-w-0">
           <header className="flex items-center gap-2 p-2 border-b shrink-0">
+            <HomeButton />
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             <MasterSearch />
             <ThemeToggle />
