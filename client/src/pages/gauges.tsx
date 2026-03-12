@@ -715,7 +715,7 @@ export default function Gauges() {
       if (msg.type === "reading_update") {
         queryClient.invalidateQueries({ queryKey: [`/api/sessions/${selectedSessionId}/readings`] });
       } else if (msg.type === "session_update") {
-        queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
       } else if (msg.type === "viewers") {
         setViewerCount(msg.count);
       } else if (msg.type === "viewer_joined" && msg.viewerId) {
@@ -777,11 +777,11 @@ export default function Gauges() {
       return res.json();
     },
     onSuccess: (updatedSession) => {
-      queryClient.setQueryData(["/api/sessions"], (old: TestSession[] | undefined) => {
+      queryClient.setQueryData(["/api/sessions?slim=true"], (old: TestSession[] | undefined) => {
         if (!old) return old;
         return old.map(s => s.id === updatedSession.id ? updatedSession : s);
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
       toast({ title: "Updated", description: "System configuration saved" });
     },
     onError: (err: any) => {
@@ -790,7 +790,7 @@ export default function Gauges() {
   });
 
   const { data: sessions } = useQuery<TestSession[]>({
-    queryKey: ["/api/sessions"],
+    queryKey: ["/api/sessions?slim=true"],
   });
 
   const activeSessions = sessions?.filter(s => s.status === "active") || [];

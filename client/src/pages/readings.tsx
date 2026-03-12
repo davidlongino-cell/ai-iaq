@@ -115,7 +115,7 @@ export default function Readings() {
   const autoApplyRef = useRef<((probes: Array<{ serial: string; model: string; label: string; readings: Record<string, number | string>; fields: string[] }>) => void) | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
-    queryKey: ["/api/sessions"],
+    queryKey: ["/api/sessions?slim=true"],
   });
 
   useEffect(() => {
@@ -436,7 +436,7 @@ export default function Readings() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "readings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId, "diagnostics"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
       queryClient.invalidateQueries({ queryKey: ["/api/diagnostics/recent"] });
       queryClient.invalidateQueries({ queryKey: ["/api/readings", editReadingId] });
       toast({ title: editReadingId ? "Reading Updated" : "Reading Saved", description: editReadingId ? "Measurement data has been updated and diagnostics recalculated." : "Measurement data has been recorded and diagnostics updated." });

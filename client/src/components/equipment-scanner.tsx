@@ -101,7 +101,7 @@ export function EquipmentScanner({ sessionId, unitType, onClose }: EquipmentScan
     },
     onSuccess: (data) => {
       setScanResult(data.equipmentData);
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", sessionId] });
       toast({ title: "Scan Complete", description: `${unitType === "outdoor" ? "Outdoor" : "Indoor"} unit data extracted successfully` });
     },

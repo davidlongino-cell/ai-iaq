@@ -405,8 +405,59 @@ export async function registerRoutes(
     res.type("text/plain").send(fs.readFileSync(filePath, "utf-8"));
   });
 
-  app.get("/api/sessions", async (_req, res) => {
+  app.get("/api/dashboard/summary", async (_req, res) => {
+    try {
+      const [sessions, diagnostics] = await Promise.all([
+        storage.getSessions(),
+        storage.getRecentDiagnostics(50),
+      ]);
+      const activeSessions = sessions.filter(s => s.status === "active").length;
+      const completedSessions = sessions.filter(s => s.status === "completed").length;
+      const warnings = diagnostics.filter(d => d.overallStatus === "warning").length;
+      const failures = diagnostics.filter(d => d.overallStatus === "fail").length;
+      const recentSessions = sessions.slice(0, 5).map(s => ({
+        id: s.id,
+        name: s.name,
+        status: s.status,
+        systemType: s.systemType,
+        refrigerantType: s.refrigerantType,
+      }));
+      const recentDiagnostics = diagnostics.slice(0, 6).map(d => ({
+        id: d.id,
+        sessionId: d.sessionId,
+        title: d.title,
+        overallStatus: d.overallStatus,
+        summary: d.summary,
+      }));
+      res.json({
+        activeSessions,
+        completedSessions,
+        warnings,
+        failures,
+        recentSessions,
+        recentDiagnostics,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sessions", async (req, res) => {
     const sessions = await storage.getSessions();
+    if (req.query.slim === "true") {
+      const slim = sessions.map(s => ({
+        id: s.id,
+        name: s.name,
+        status: s.status,
+        systemType: s.systemType,
+        refrigerantType: s.refrigerantType,
+        sessionMode: s.sessionMode,
+        customerName: s.customerName,
+        customerId: s.customerId,
+        createdAt: s.createdAt,
+      }));
+      return res.json(slim);
+    }
     res.json(sessions);
   });
 

@@ -13,30 +13,36 @@ import {
   Thermometer,
   Droplets,
   Wind,
-  Zap,
   TrendingUp,
   AlertTriangle,
 } from "lucide-react";
-import type { TestSession, DiagnosticResult, Report } from "@shared/schema";
+
+interface DashboardSummary {
+  activeSessions: number;
+  completedSessions: number;
+  warnings: number;
+  failures: number;
+  recentSessions: {
+    id: string;
+    name: string;
+    status: string;
+    systemType: string;
+    refrigerantType: string;
+  }[];
+  recentDiagnostics: {
+    id: string;
+    sessionId: string;
+    title: string;
+    overallStatus: string;
+    summary: string;
+  }[];
+}
 
 export default function Dashboard() {
   const [, navigate] = useLocation();
-  const { data: sessions, isLoading: loadingSessions } = useQuery<TestSession[]>({
-    queryKey: ["/api/sessions"],
+  const { data, isLoading } = useQuery<DashboardSummary>({
+    queryKey: ["/api/dashboard/summary"],
   });
-
-  const { data: recentDiagnostics, isLoading: loadingDiagnostics } = useQuery<DiagnosticResult[]>({
-    queryKey: ["/api/diagnostics/recent"],
-  });
-
-  const { data: reports, isLoading: loadingReports } = useQuery<Report[]>({
-    queryKey: ["/api/reports"],
-  });
-
-  const activeSessions = sessions?.filter((s) => s.status === "active") || [];
-  const completedSessions = sessions?.filter((s) => s.status === "completed") || [];
-  const failCount = recentDiagnostics?.filter((d) => d.status === "fail").length || 0;
-  const warningCount = recentDiagnostics?.filter((d) => d.status === "warning").length || 0;
 
   return (
     <div className="h-full overflow-auto">
@@ -66,11 +72,11 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground font-medium">Active Sessions</p>
-                    {loadingSessions ? (
+                    {isLoading ? (
                       <Skeleton className="h-7 w-12 mt-0.5" />
                     ) : (
                       <p className="text-2xl font-bold tabular-nums" data-testid="text-active-sessions">
-                        {activeSessions.length}
+                        {data?.activeSessions ?? 0}
                       </p>
                     )}
                   </div>
@@ -88,11 +94,11 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground font-medium">Completed</p>
-                    {loadingSessions ? (
+                    {isLoading ? (
                       <Skeleton className="h-7 w-12 mt-0.5" />
                     ) : (
                       <p className="text-2xl font-bold tabular-nums" data-testid="text-completed-sessions">
-                        {completedSessions.length}
+                        {data?.completedSessions ?? 0}
                       </p>
                     )}
                   </div>
@@ -110,11 +116,11 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground font-medium">Warnings</p>
-                    {loadingDiagnostics ? (
+                    {isLoading ? (
                       <Skeleton className="h-7 w-12 mt-0.5" />
                     ) : (
                       <p className="text-2xl font-bold tabular-nums" data-testid="text-warnings">
-                        {warningCount}
+                        {data?.warnings ?? 0}
                       </p>
                     )}
                   </div>
@@ -132,11 +138,11 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground font-medium">Failures</p>
-                    {loadingDiagnostics ? (
+                    {isLoading ? (
                       <Skeleton className="h-7 w-12 mt-0.5" />
                     ) : (
                       <p className="text-2xl font-bold tabular-nums" data-testid="text-failures">
-                        {failCount}
+                        {data?.failures ?? 0}
                       </p>
                     )}
                   </div>
@@ -160,15 +166,15 @@ export default function Dashboard() {
               </div>
             </CardHeader>
             <CardContent className="px-4 pb-4">
-              {loadingSessions ? (
+              {isLoading ? (
                 <div className="space-y-3">
                   {[1, 2, 3].map((i) => (
                     <Skeleton key={i} className="h-16 w-full" />
                   ))}
                 </div>
-              ) : sessions && sessions.length > 0 ? (
+              ) : data?.recentSessions && data.recentSessions.length > 0 ? (
                 <div className="space-y-2">
-                  {sessions.slice(0, 5).map((session) => (
+                  {data.recentSessions.map((session) => (
                     <div
                       key={session.id}
                       className="flex items-center justify-between gap-2 p-3 rounded-md hover-elevate cursor-pointer bg-muted/30"
@@ -219,15 +225,15 @@ export default function Dashboard() {
               </div>
             </CardHeader>
             <CardContent className="px-4 pb-4">
-              {loadingDiagnostics ? (
+              {isLoading ? (
                 <div className="space-y-3">
                   {[1, 2, 3].map((i) => (
                     <Skeleton key={i} className="h-14 w-full" />
                   ))}
                 </div>
-              ) : recentDiagnostics && recentDiagnostics.length > 0 ? (
+              ) : data?.recentDiagnostics && data.recentDiagnostics.length > 0 ? (
                 <div className="space-y-2">
-                  {recentDiagnostics.slice(0, 6).map((diag) => (
+                  {data.recentDiagnostics.map((diag) => (
                     <div
                       key={diag.id}
                       className="flex items-center justify-between gap-2 p-3 rounded-md hover-elevate cursor-pointer bg-muted/30"
@@ -235,12 +241,10 @@ export default function Dashboard() {
                       onClick={() => navigate(`/sessions/${diag.sessionId}`)}
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">{diag.parameter}</p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {diag.category} {diag.value != null ? `- ${diag.value} ${diag.unit || ""}` : ""}
-                        </p>
+                        <p className="text-sm font-medium truncate">{diag.title}</p>
+                        <p className="text-xs text-muted-foreground truncate">{diag.summary}</p>
                       </div>
-                      <StatusBadge status={diag.status as any} size="sm" />
+                      <StatusBadge status={diag.overallStatus as any} size="sm" />
                     </div>
                   ))}
                 </div>

@@ -84,8 +84,9 @@ export default function SessionDetail() {
       await apiRequest("PATCH", `/api/sessions/${id}`, { customerId: completeDialogCustomerId });
     }
     await apiRequest("PATCH", `/api/sessions/${id}`, { status: "completed" });
-    queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
     queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+    queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
     toast({ title: "Session Completed", description: "Session has been marked as completed." });
     setShowCompleteDialog(false);
     setCompleteDialogCustomerId("");
@@ -143,8 +144,9 @@ export default function SessionDetail() {
       await apiRequest("PATCH", `/api/sessions/${id}`, { status: "completed" });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
       toast({ title: "Session Completed", description: "Session has been marked as completed." });
     },
   });

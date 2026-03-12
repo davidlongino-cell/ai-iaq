@@ -55,7 +55,7 @@ export default function Sessions() {
   const { toast } = useToast();
 
   const { data: sessions, isLoading } = useQuery<TestSession[]>({
-    queryKey: ["/api/sessions"],
+    queryKey: ["/api/sessions?slim=true"],
   });
 
   const { data: customers } = useQuery<Customer[]>({
@@ -115,7 +115,8 @@ export default function Sessions() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
       setDialogOpen(false);
       form.reset();
       setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);

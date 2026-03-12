@@ -7,26 +7,35 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, AlertTriangle, RefreshCw, Home } from "lucide-react";
+import { Moon, Sun, AlertTriangle, RefreshCw, Home, Loader2 } from "lucide-react";
 import { MasterSearch } from "@/components/master-search";
-import { Component, type ErrorInfo, type ReactNode } from "react";
-import NotFound from "@/pages/not-found";
-import Dashboard from "@/pages/dashboard";
-import Sessions from "@/pages/sessions";
-import SessionDetail from "@/pages/session-detail";
-import Readings from "@/pages/readings";
-import Diagnostics from "@/pages/diagnostics";
-import Reports from "@/pages/reports";
-import ReportDetail from "@/pages/report-detail";
-import ReportEdit from "@/pages/report-edit";
-import Settings from "@/pages/settings";
-import Gauges from "@/pages/gauges";
-import LiveView from "@/pages/live-view";
-import Customers from "@/pages/customers";
-import CustomerDetail from "@/pages/customer-detail";
-import Monitoring from "@/pages/monitoring";
-import DeviceMonitor from "@/pages/device-monitor";
-import Alerts from "@/pages/alerts";
+import { Component, type ErrorInfo, type ReactNode, lazy, Suspense } from "react";
+
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const Sessions = lazy(() => import("@/pages/sessions"));
+const SessionDetail = lazy(() => import("@/pages/session-detail"));
+const Readings = lazy(() => import("@/pages/readings"));
+const Diagnostics = lazy(() => import("@/pages/diagnostics"));
+const Reports = lazy(() => import("@/pages/reports"));
+const ReportDetail = lazy(() => import("@/pages/report-detail"));
+const ReportEdit = lazy(() => import("@/pages/report-edit"));
+const Settings = lazy(() => import("@/pages/settings"));
+const Gauges = lazy(() => import("@/pages/gauges"));
+const LiveView = lazy(() => import("@/pages/live-view"));
+const Customers = lazy(() => import("@/pages/customers"));
+const CustomerDetail = lazy(() => import("@/pages/customer-detail"));
+const Monitoring = lazy(() => import("@/pages/monitoring"));
+const DeviceMonitor = lazy(() => import("@/pages/device-monitor"));
+const Alerts = lazy(() => import("@/pages/alerts"));
+const NotFound = lazy(() => import("@/pages/not-found"));
+
+function PageLoader() {
+  return (
+    <div className="flex items-center justify-center h-full min-h-[200px]">
+      <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: ReactNode }) {
@@ -70,24 +79,26 @@ function ThemeToggle() {
 
 function Router() {
   return (
-    <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/sessions" component={Sessions} />
-      <Route path="/sessions/:id" component={SessionDetail} />
-      <Route path="/monitoring" component={Monitoring} />
-      <Route path="/monitoring/:id" component={DeviceMonitor} />
-      <Route path="/alerts" component={Alerts} />
-      <Route path="/customers" component={Customers} />
-      <Route path="/customers/:id" component={CustomerDetail} />
-      <Route path="/readings" component={Readings} />
-      <Route path="/gauges" component={Gauges} />
-      <Route path="/diagnostics" component={Diagnostics} />
-      <Route path="/reports" component={Reports} />
-      <Route path="/reports/:id" component={ReportDetail} />
-      <Route path="/reports/:id/edit" component={ReportEdit} />
-      <Route path="/settings" component={Settings} />
-      <Route component={NotFound} />
-    </Switch>
+    <Suspense fallback={<PageLoader />}>
+      <Switch>
+        <Route path="/" component={Dashboard} />
+        <Route path="/sessions" component={Sessions} />
+        <Route path="/sessions/:id" component={SessionDetail} />
+        <Route path="/monitoring" component={Monitoring} />
+        <Route path="/monitoring/:id" component={DeviceMonitor} />
+        <Route path="/alerts" component={Alerts} />
+        <Route path="/customers" component={Customers} />
+        <Route path="/customers/:id" component={CustomerDetail} />
+        <Route path="/readings" component={Readings} />
+        <Route path="/gauges" component={Gauges} />
+        <Route path="/diagnostics" component={Diagnostics} />
+        <Route path="/reports" component={Reports} />
+        <Route path="/reports/:id" component={ReportDetail} />
+        <Route path="/reports/:id/edit" component={ReportEdit} />
+        <Route path="/settings" component={Settings} />
+        <Route component={NotFound} />
+      </Switch>
+    </Suspense>
   );
 }
 
@@ -138,10 +149,12 @@ function App() {
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <Switch>
-              <Route path="/live/:token" component={LiveView} />
-              <Route>{() => <AppLayout />}</Route>
-            </Switch>
+            <Suspense fallback={<PageLoader />}>
+              <Switch>
+                <Route path="/live/:token" component={LiveView} />
+                <Route>{() => <AppLayout />}</Route>
+              </Switch>
+            </Suspense>
             <Toaster />
           </TooltipProvider>
         </QueryClientProvider>
