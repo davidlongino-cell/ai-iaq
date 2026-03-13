@@ -1,8 +1,88 @@
 import { db } from "./db";
-import { shellyDevices } from "@shared/schema";
+import { shellyDevices, customers } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
 const SHELLY_CLOUD_AUTH_KEY = process.env.SHELLY_CLOUD_AUTH_KEY || "";
+const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
+
+interface WeatherData {
+  temperature: number;
+  humidity: number;
+  dewPoint: number;
+  surfacePressure: number;
+}
+
+const weatherCache = new Map<string, { data: WeatherData; fetchedAt: number }>();
+const WEATHER_CACHE_TTL = 10 * 60 * 1000;
+
+async function geocodeAndCacheCustomer(customerId: string): Promise<{ lat: number; lng: number } | null> {
+  const [customer] = await db.select().from(customers).where(eq(customers.id, customerId));
+  if (!customer || !customer.address) return null;
+
+  if (customer.latitude != null && customer.longitude != null) {
+    return { lat: customer.latitude, lng: customer.longitude };
+  }
+
+  if (!GOOGLE_MAPS_API_KEY) return null;
+
+  try {
+    const geocodeUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(customer.address)}&key=${GOOGLE_MAPS_API_KEY}`;
+    const res = await fetch(geocodeUrl);
+    const data = await res.json() as any;
+    if (!data.results?.length) return null;
+
+    const { lat, lng } = data.results[0].geometry.location;
+    await db.update(customers)
+      .set({ latitude: lat, longitude: lng })
+      .where(eq(customers.id, customerId));
+
+    console.log(`[weather] Geocoded "${customer.name}" → ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    return { lat, lng };
+  } catch (e: any) {
+    console.error(`[weather] Geocode failed for "${customer.address}":`, e.message);
+    return null;
+  }
+}
+
+async function fetchWeatherForCoords(lat: number, lng: number): Promise<WeatherData | null> {
+  const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cached = weatherCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < WEATHER_CACHE_TTL) {
+    return cached.data;
+  }
+
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,dew_point_2m,surface_pressure&temperature_unit=fahrenheit&timezone=auto`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const json = await res.json() as any;
+    const current = json.current;
+    if (!current) return null;
+
+    const data: WeatherData = {
+      temperature: current.temperature_2m,
+      humidity: current.relative_humidity_2m,
+      dewPoint: current.dew_point_2m,
+      surfacePressure: current.surface_pressure,
+    };
+
+    weatherCache.set(cacheKey, { data, fetchedAt: Date.now() });
+    return data;
+  } catch (e: any) {
+    console.error(`[weather] Fetch failed for ${lat},${lng}:`, e.message);
+    return null;
+  }
+}
+
+export async function getWeatherForDevice(deviceDbId: string): Promise<WeatherData | null> {
+  const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
+  if (!device?.customerId) return null;
+
+  const coords = await geocodeAndCacheCustomer(device.customerId);
+  if (!coords) return null;
+
+  return fetchWeatherForCoords(coords.lat, coords.lng);
+}
 
 export interface ShellyCloudDeviceInfo {
   id: string;
@@ -187,21 +267,37 @@ export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyClou
   try {
     const status = await getCloudDeviceStatus(device.cloudServer, device.cloudDeviceId, device.sensorMapping);
 
+    let weather: WeatherData | null = null;
+    if (device.customerId) {
+      const coords = await geocodeAndCacheCustomer(device.customerId);
+      if (coords) {
+        weather = await fetchWeatherForCoords(coords.lat, coords.lng);
+      }
+    }
+
+    const lastStatus: any = {
+      online: status.online,
+      apower: status.apower,
+      voltage: status.voltage,
+      current: status.current,
+      energyTotal: status.energyTotal,
+      powerFactor: status.powerFactor,
+      frequency: status.frequency,
+      deviceTempC: status.deviceTempC,
+      sensors: status.sensors,
+      lastPollAt: status.lastPollAt,
+    };
+
+    if (weather) {
+      lastStatus.weather = {
+        outdoorTemp: weather.temperature,
+        outdoorHumidity: weather.humidity,
+        dewPoint: weather.dewPoint,
+      };
+    }
+
     await db.update(shellyDevices)
-      .set({
-        lastStatus: {
-          online: status.online,
-          apower: status.apower,
-          voltage: status.voltage,
-          current: status.current,
-          energyTotal: status.energyTotal,
-          powerFactor: status.powerFactor,
-          frequency: status.frequency,
-          deviceTempC: status.deviceTempC,
-          sensors: status.sensors,
-          lastPollAt: status.lastPollAt,
-        },
-      })
+      .set({ lastStatus })
       .where(eq(shellyDevices.id, deviceDbId));
 
     return status;

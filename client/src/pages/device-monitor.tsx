@@ -445,6 +445,49 @@ export default function DeviceMonitor() {
         );
       })()}
 
+      {isOnline && lastStatus?.weather && (
+        <Card data-testid="card-outdoor-conditions">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Wind className="w-4 h-4" /> Outdoor Conditions
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="text-center p-2 rounded-md bg-muted/30">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Temperature</div>
+                <div className="text-xl font-bold">{lastStatus.weather.outdoorTemp?.toFixed(1)}<span className="text-sm font-normal text-muted-foreground">°F</span></div>
+              </div>
+              <div className="text-center p-2 rounded-md bg-muted/30">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Humidity</div>
+                <div className="text-xl font-bold">{lastStatus.weather.outdoorHumidity}<span className="text-sm font-normal text-muted-foreground">%</span></div>
+              </div>
+              <div className="text-center p-2 rounded-md bg-muted/30">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Dew Point</div>
+                <div className="text-xl font-bold">{lastStatus.weather.dewPoint?.toFixed(1)}<span className="text-sm font-normal text-muted-foreground">°F</span></div>
+              </div>
+            </div>
+            {lastStatus.apower != null && lastStatus.weather.outdoorTemp != null && (
+              <div className="mt-3 p-2 rounded-md border text-xs">
+                <span className="font-medium">Power vs Outdoor: </span>
+                <span className="text-muted-foreground">
+                  {lastStatus.apower > 0
+                    ? lastStatus.weather.outdoorTemp < 65
+                      ? "System running while outdoor temp is mild — verify thermostat settings or check for short cycling."
+                      : lastStatus.weather.outdoorTemp > 95
+                        ? "High outdoor temp — elevated power draw is expected. Monitor for sustained spikes."
+                        : "Outdoor conditions within normal cooling range."
+                    : lastStatus.weather.outdoorTemp > 80
+                      ? "System is off while outdoor temp is warm — confirm thermostat demand."
+                      : "System idle — outdoor conditions are mild."
+                  }
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {healthData && (
         <Card data-testid="card-predictive-health">
           <CardHeader className="pb-2">
