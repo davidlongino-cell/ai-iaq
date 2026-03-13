@@ -239,6 +239,16 @@ export default function CustomerDetail() {
                 if (key.startsWith("humidity:")) {
                   sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh }, raw: value });
                 }
+                if (key.startsWith("dht:")) {
+                  const v = value as any;
+                  const sId = parseInt(key.split(":")[1]);
+                  if (v?.tC != null || v?.tF != null) {
+                    sensors.push({ key: `temperature:${200 + sId}`, type: "temperature", name: `DHT Temp ${sId}`, value: { tC: v.tC, tF: v.tF }, raw: value });
+                  }
+                  if (v?.rh != null) {
+                    sensors.push({ key: `humidity:${300 + sId}`, type: "humidity", name: `DHT Humidity ${sId}`, value: { rh: v.rh }, raw: value });
+                  }
+                }
               }
               let sysConfigData: any = null;
               let componentsData: any = null;
@@ -275,6 +285,16 @@ export default function CustomerDetail() {
               if (key.startsWith("humidity:")) {
                 sensors.push({ key, type: "humidity", name: key, value: { rh: (value as any)?.rh } });
               }
+              if (key.startsWith("dht:")) {
+                const v = value as any;
+                const sId = parseInt(key.split(":")[1]);
+                if (v?.tC != null || v?.tF != null) {
+                  sensors.push({ key: `temperature:${200 + sId}`, type: "temperature", name: `DHT Temp ${sId}`, value: { tC: v.tC, tF: v.tF } });
+                }
+                if (v?.rh != null) {
+                  sensors.push({ key: `humidity:${300 + sId}`, type: "humidity", name: `DHT Humidity ${sId}`, value: { rh: v.rh } });
+                }
+              }
             }
             return { reachable: true, addonSupported: true, addonEnabled: sensors.length > 0, sensors, source: "local" };
           }
@@ -286,9 +306,26 @@ export default function CustomerDetail() {
         setAddonStatus(prev => ({ ...prev, [device.id]: localResult }));
         return;
       }
-      const res = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/addon`));
-      const result = await res.json();
-      setAddonStatus(prev => ({ ...prev, [device.id]: { ...result, source: "server" } }));
+      try {
+        const res = await fetch(resolveUrl(`/api/shelly/devices/${device.id}/addon`));
+        const result = await res.json();
+        if (result.reachable) {
+          setAddonStatus(prev => ({ ...prev, [device.id]: { ...result, source: "server" } }));
+          return;
+        }
+      } catch {}
+      const lastStatus = device.lastStatus as any;
+      if (lastStatus?.sensors && lastStatus.sensors.length > 0) {
+        const cloudSensors = lastStatus.sensors.map((s: any) => ({
+          key: `${s.type}:${s.id}`,
+          type: s.type,
+          name: s.label || `${s.type}:${s.id}`,
+          value: s.type === "temperature" ? { tC: s.tC, tF: s.tF } : { rh: s.rh },
+        }));
+        setAddonStatus(prev => ({ ...prev, [device.id]: { reachable: true, addonSupported: true, addonEnabled: true, sensors: cloudSensors, source: "cloud data" } }));
+        return;
+      }
+      setAddonStatus(prev => ({ ...prev, [device.id]: { reachable: false, addonSupported: false, addonEnabled: false, sensors: [], error: "Cannot reach device" } }));
     } catch (err: any) {
       setAddonStatus(prev => ({ ...prev, [device.id]: { reachable: false, addonSupported: false, addonEnabled: false, sensors: [], error: err.message } }));
     } finally {
@@ -2187,15 +2224,44 @@ export default function CustomerDetail() {
                                 {data.sensors.map((s: any, i: number) => {
                                   const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
                                   const role = roles[sensorKey];
+                                  const mergedRoles = { ...roles, ...(localSensorRoles[device.id] || {}) };
+                                  const currentRole = mergedRoles[sensorKey] || "";
                                   const colorClass = role ? roleColors[role] || "bg-blue-500/5 border-blue-500/20" : "bg-blue-500/5 border-blue-500/20";
                                   const label = role ? roleLabels[role] || s.label : s.label;
+                                  const roleOpts = s.type === "temperature"
+                                    ? [{ value: "", label: "Tap to assign role..." }, { value: "supply", label: "Supply Air" }, { value: "return", label: "Return Air" }, { value: "suction", label: "Suction Line" }, { value: "liquid", label: "Liquid Line" }]
+                                    : [{ value: "", label: "Tap to assign role..." }, { value: "humidity", label: "Humidity (Return)" }];
                                   return (
                                     <div key={i} className={`border rounded-lg p-2 text-center ${colorClass}`}>
                                       <div className="text-[10px] text-muted-foreground">{label}</div>
                                       <div className="text-sm font-bold">
                                         {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
                                       </div>
-                                      {!role && <div className="text-[8px] font-medium mt-0.5 opacity-50">{sensorKey}</div>}
+                                      <select
+                                        className="text-[9px] bg-background/80 border rounded px-1 py-0.5 mt-1 w-full"
+                                        value={currentRole}
+                                        data-testid={`select-role-${sensorKey}`}
+                                        onChange={async (e) => {
+                                          const newRoles = { ...mergedRoles };
+                                          if (e.target.value) {
+                                            newRoles[sensorKey] = e.target.value;
+                                          } else {
+                                            delete newRoles[sensorKey];
+                                          }
+                                          setLocalSensorRoles(prev => ({ ...prev, [device.id]: newRoles }));
+                                          try {
+                                            await apiRequest("PATCH", `/api/shelly/devices/${device.id}`, { sensorRoles: newRoles });
+                                            queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+                                            toast({ title: "Role Saved", description: `${sensorKey} → ${e.target.value || "unassigned"}` });
+                                          } catch (err: any) {
+                                            toast({ title: "Error", description: err.message, variant: "destructive" });
+                                          }
+                                        }}
+                                      >
+                                        {roleOpts.map(opt => (
+                                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                      </select>
                                     </div>
                                   );
                                 })}
@@ -2216,7 +2282,7 @@ export default function CustomerDetail() {
                               )}
                               {!hasRoles && data.sensors.length > 0 && (
                                 <div className="text-[10px] text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 text-center">
-                                  Assign sensor roles below to enable system diagnostics
+                                  Use the dropdowns above to assign sensor roles
                                 </div>
                               )}
                             </div>
