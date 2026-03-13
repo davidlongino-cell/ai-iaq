@@ -475,7 +475,14 @@ export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyClou
     }
 
     const cachedAi = aiStateCache.get(deviceDbId);
-    if (cachedAi) lastStatus.aiState = cachedAi.result;
+    if (cachedAi) {
+      lastStatus.aiState = cachedAi.result;
+    } else {
+      const existingLastStatus = device.lastStatus as any;
+      if (existingLastStatus?.aiState) {
+        lastStatus.aiState = existingLastStatus.aiState;
+      }
+    }
 
     await db.update(shellyDevices)
       .set({ lastStatus })

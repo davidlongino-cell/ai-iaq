@@ -197,11 +197,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     }
 
     if (!state && dev.online) {
-      const pw = dev.apower ?? 0;
-      if (pw > 500) state = "running_high";
-      else if (pw > 50) state = "running";
-      else if (pw > 5) state = "standby";
-      else state = "idle";
+      state = "idle";
     }
 
     groups.push({
