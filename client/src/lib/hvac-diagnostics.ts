@@ -119,6 +119,25 @@ export function calculatePerformance(
     eer = Math.round((btu / totalPower) * 10) / 10;
   }
 
+  let filterFaceVelocity: number | null = null;
+  const estCfm = reading.airflowEstimated ?? Math.round(tons * cfmPerTon);
+  if (estCfm > 0) {
+    const filterAreaSqFt: Record<number, number> = {
+      1.5: (16 * 20) / 144,
+      2: (16 * 25) / 144,
+      2.5: (20 * 20) / 144,
+      3: (20 * 25) / 144,
+      3.5: (20 * 25) / 144,
+      4: (20 * 30) / 144,
+      5: (24 * 30) / 144,
+    };
+    const nearestTon = Object.keys(filterAreaSqFt).map(Number).reduce((prev, curr) =>
+      Math.abs(curr - tons) < Math.abs(prev - tons) ? curr : prev
+    );
+    const area = filterAreaSqFt[nearestTon] || (20 * 25) / 144;
+    filterFaceVelocity = Math.round(estCfm / area);
+  }
+
   return {
     nominalCapacityBtu: btu,
     nominalCapacityTons: tons,
@@ -129,7 +148,7 @@ export function calculatePerformance(
     eer,
     approxSeer: eer ? Math.round(eer * 1.12 * 10) / 10 : null,
     sensibleHeatRatio: null,
-    filterFaceVelocity: null,
+    filterFaceVelocity,
   };
 }
 

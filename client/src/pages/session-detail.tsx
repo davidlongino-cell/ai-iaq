@@ -480,21 +480,23 @@ export default function SessionDetail() {
         )}
 
         <Tabs defaultValue="readings">
-          <TabsList data-testid="tabs-session">
-            <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
-            <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
-            <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
-            {hasAirflow && <TabsTrigger value="airflow" data-testid="tab-airflow">
-              <Wind className="w-3 h-3 mr-1" />
-              Airflow ({airflowData?.length || 0})
-            </TabsTrigger>}
-            {sessionImages && sessionImages.length > 0 && (
-              <TabsTrigger value="images" data-testid="tab-images">
-                <Camera className="w-3 h-3 mr-1" />
-                Images ({sessionImages.length})
-              </TabsTrigger>
-            )}
-          </TabsList>
+          <div className="overflow-x-auto -mx-1 px-1">
+            <TabsList data-testid="tabs-session" className="w-max">
+              <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
+              <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
+              <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
+              {hasAirflow && <TabsTrigger value="airflow" data-testid="tab-airflow">
+                <Wind className="w-3 h-3 mr-1" />
+                Airflow ({airflowData?.length || 0})
+              </TabsTrigger>}
+              {sessionImages && sessionImages.length > 0 && (
+                <TabsTrigger value="images" data-testid="tab-images">
+                  <Camera className="w-3 h-3 mr-1" />
+                  Images ({sessionImages.length})
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </div>
 
           <TabsContent value="readings" className="mt-4 space-y-4">
             {loadingReadings ? (
