@@ -387,16 +387,34 @@ export default function DeviceMonitor() {
         const pollAt = lastStatus.lastPollAt ? new Date(lastStatus.lastPollAt) : null;
         const pollAgo = pollAt ? Math.round((Date.now() - pollAt.getTime()) / 1000) : null;
         const relayOn = lastStatus.relayOn === true;
+        const aiState = lastStatus.aiState as { state: string; label: string; insight: string; confidence: string } | null;
+
+        const activeAiStates = ["cooling", "heating", "running", "running_unknown", "startup", "defrost"];
+        const warningAiStates = ["standby", "fan_only", "overheat_alert"];
 
         let systemState = "Idle";
         let stateColor = "text-muted-foreground";
         let stateBg = "bg-muted/30";
         let stateIcon = "⏸";
+
         if (!isOnline) {
           systemState = "Offline";
           stateColor = "text-red-500";
           stateBg = "bg-red-500/10";
           stateIcon = "🔴";
+        } else if (aiState) {
+          systemState = aiState.label;
+          if (aiState.state === "overheat_alert") {
+            stateColor = "text-red-500"; stateBg = "bg-red-500/10"; stateIcon = "🔴";
+          } else if (activeAiStates.includes(aiState.state)) {
+            stateColor = "text-emerald-600"; stateBg = "bg-emerald-500/10"; stateIcon = "🟢";
+          } else if (warningAiStates.includes(aiState.state)) {
+            stateColor = "text-yellow-600"; stateBg = "bg-yellow-500/10"; stateIcon = "🟡";
+          } else if (aiState.state === "idle") {
+            stateColor = "text-muted-foreground"; stateBg = "bg-muted/30"; stateIcon = "⚪";
+          } else {
+            stateColor = "text-emerald-600"; stateBg = "bg-emerald-500/10"; stateIcon = "🟢";
+          }
         } else if (power > 500) {
           systemState = "Running — High Load";
           stateColor = "text-emerald-600";
@@ -468,6 +486,11 @@ export default function DeviceMonitor() {
                   )}
                 </div>
               </div>
+              {aiState?.insight && (
+                <p className="mt-2 text-[11px] text-muted-foreground italic border-t pt-2 leading-snug" data-testid="text-ai-insight">
+                  <span className="not-italic font-medium text-primary">AI:</span> {aiState.insight}
+                </p>
+              )}
             </CardContent>
           </Card>
         );
@@ -493,15 +516,17 @@ export default function DeviceMonitor() {
               <div className="text-2xl font-bold">{(lastStatus.current ?? 0).toFixed(2)}<span className="text-sm font-normal text-muted-foreground">A</span></div>
             </CardContent>
           </Card>
-          <Card>
-            <CardContent className="p-3 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Device Temp</div>
-              <div className="text-2xl font-bold">
-                {lastStatus.deviceTempC != null ? `${((lastStatus.deviceTempC * 9 / 5) + 32).toFixed(0)}` : "—"}
-                <span className="text-sm font-normal text-muted-foreground">°F</span>
-              </div>
-            </CardContent>
-          </Card>
+          {lastStatus.deviceTempC != null && ((lastStatus.deviceTempC * 9 / 5) + 32) > 180 && (
+            <Card className="border-red-500/50">
+              <CardContent className="p-3 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-red-400 font-medium">Device Temp ALERT</div>
+                <div className="text-2xl font-bold text-red-500">
+                  {((lastStatus.deviceTempC * 9 / 5) + 32).toFixed(0)}
+                  <span className="text-sm font-normal text-red-400">°F</span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 
@@ -1045,7 +1070,7 @@ export default function DeviceMonitor() {
         </Card>
       )}
 
-      {chartData.length > 0 && chartData.some((d: any) => d.deviceTemp !== null) && (
+      {chartData.length > 0 && chartData.some((d: any) => d.deviceTemp !== null && d.deviceTemp > 180) && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">

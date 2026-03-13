@@ -1,6 +1,7 @@
 import { db } from "./db";
-import { shellyDevices, customers } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { shellyDevices, customers, commissioningBaselines, equipment } from "@shared/schema";
+import { eq, and, desc } from "drizzle-orm";
+import { ai } from "./replit_integrations/image/client";
 
 const SHELLY_CLOUD_AUTH_KEY = process.env.SHELLY_CLOUD_AUTH_KEY || "";
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
@@ -258,6 +259,141 @@ export async function cloudControlRelay(
   }
 }
 
+interface AiStateResult {
+  state: string;
+  label: string;
+  insight: string;
+  confidence: string;
+  classifiedAt: string;
+}
+
+const aiStateCache = new Map<string, { result: AiStateResult; at: number }>();
+const AI_STATE_TTL = 75_000;
+const aiInFlight = new Set<string>();
+
+async function classifySystemStateWithAI(
+  deviceDbId: string,
+  lastStatus: any,
+  sensorRoles: Record<string, string>,
+  customerId: string | null,
+): Promise<AiStateResult | null> {
+  const cached = aiStateCache.get(deviceDbId);
+  if (cached && Date.now() - cached.at < AI_STATE_TTL) return cached.result;
+  if (aiInFlight.has(deviceDbId)) return cached?.result ?? null;
+
+  aiInFlight.add(deviceDbId);
+  try {
+    const sensorReadings: Record<string, number | null> = {};
+    if (lastStatus.sensors) {
+      for (const s of lastStatus.sensors) {
+        const key = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+        const role = sensorRoles[key] || sensorRoles[String(s.id)] || sensorRoles[s.label];
+        if (role) {
+          if (s.type === "temperature") sensorReadings[`${role}_temp_F`] = s.tF;
+          if (s.rh != null) sensorReadings[`${role}_humidity`] = s.rh;
+        }
+      }
+    }
+
+    const deviceTempF = lastStatus.deviceTempC != null ? (lastStatus.deviceTempC * 9 / 5) + 32 : null;
+    const includeDeviceTemp = deviceTempF != null && deviceTempF > 180;
+
+    let equipInfo = "";
+    if (customerId) {
+      const baselines = await db.select().from(commissioningBaselines)
+        .where(and(
+          eq(commissioningBaselines.customerId, customerId),
+          eq(commissioningBaselines.isActive, "true")
+        ))
+        .orderBy(desc(commissioningBaselines.createdAt))
+        .limit(1);
+
+      if (baselines.length > 0) {
+        const b = baselines[0];
+        const parts: string[] = [];
+        if (b.tonnage) parts.push(`${b.tonnage} ton`);
+        if (b.seerRating) parts.push(`${b.seerRating} SEER`);
+        if (b.systemType) parts.push(b.systemType);
+        if (b.refrigerantType) parts.push(b.refrigerantType);
+        if (b.condenserPower) parts.push(`baseline power: ${b.condenserPower}W`);
+        if (parts.length) equipInfo = `\nEQUIPMENT: ${parts.join(", ")}`;
+      } else {
+        const custEquip = await db.select().from(equipment)
+          .where(eq(equipment.customerId, customerId)).limit(1);
+        if (custEquip.length > 0) {
+          const specs = custEquip[0].specs as any;
+          const parts: string[] = [];
+          if (specs?.tonnage) parts.push(`${specs.tonnage} ton`);
+          if (specs?.seerRating) parts.push(`${specs.seerRating} SEER`);
+          if (custEquip[0].type) parts.push(custEquip[0].type);
+          if (parts.length) equipInfo = `\nEQUIPMENT: ${parts.join(", ")}`;
+        }
+      }
+    }
+
+    const dataLines: string[] = [
+      `Power: ${lastStatus.apower ?? 0}W`,
+      `Voltage: ${lastStatus.voltage ?? 0}V`,
+      `Current: ${lastStatus.current ?? 0}A`,
+    ];
+    if (includeDeviceTemp) dataLines.push(`Device internal temp: ${deviceTempF!.toFixed(0)}°F (OVERHEATING ALERT)`);
+    if (lastStatus.weather) {
+      dataLines.push(`Outdoor: ${lastStatus.weather.outdoorTemp}°F, ${lastStatus.weather.outdoorHumidity}% RH`);
+    }
+    const sensorKeys = Object.keys(sensorReadings);
+    if (sensorKeys.length > 0) {
+      for (const k of sensorKeys) {
+        dataLines.push(`Sensor ${k}: ${sensorReadings[k]}`);
+      }
+    }
+
+    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live monitoring data. Respond ONLY with valid JSON, no markdown.
+${equipInfo}
+
+LIVE DATA:
+${dataLines.join("\n")}
+
+Classify into exactly ONE state and provide a short technician insight (1 sentence).
+
+States: "cooling" (active cooling cycle), "heating" (active heating cycle), "fan_only" (blower running, no compressor), "defrost" (defrost cycle), "startup" (compressor startup surge), "standby" (control board power only), "idle" (system off/minimal draw), "running_unknown" (significant power but unclear mode)${includeDeviceTemp ? ', "overheat_alert" (device temp dangerously high)' : ""}
+
+Respond: {"state":"...","label":"...","insight":"...","confidence":"high|medium|low"}`;
+
+    const aiTimeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("AI classification timeout (8s)")), 8000)
+    );
+
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      }),
+      aiTimeout,
+    ]);
+
+    const text = response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    const result: AiStateResult = {
+      state: parsed.state || "unknown",
+      label: parsed.label || parsed.state || "Unknown",
+      insight: parsed.insight || "",
+      confidence: parsed.confidence || "low",
+      classifiedAt: new Date().toISOString(),
+    };
+
+    aiStateCache.set(deviceDbId, { result, at: Date.now() });
+    return result;
+  } catch (err: any) {
+    console.error(`[ai-state] Classification failed for ${deviceDbId}:`, err.message);
+    return null;
+  } finally {
+    aiInFlight.delete(deviceDbId);
+  }
+}
+
 export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyCloudStatusResult | null> {
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
   if (!device || device.cloudEnabled !== "true" || !device.cloudDeviceId || !device.cloudServer) {
@@ -296,9 +432,26 @@ export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyClou
       };
     }
 
+    const cachedAi = aiStateCache.get(deviceDbId);
+    if (cachedAi) lastStatus.aiState = cachedAi.result;
+
     await db.update(shellyDevices)
       .set({ lastStatus })
       .where(eq(shellyDevices.id, deviceDbId));
+
+    const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
+    classifySystemStateWithAI(deviceDbId, lastStatus, sensorRoles, device.customerId)
+      .then(aiResult => {
+        if (aiResult) {
+          lastStatus.aiState = aiResult;
+          db.update(shellyDevices)
+            .set({ lastStatus })
+            .where(eq(shellyDevices.id, deviceDbId))
+            .then(() => console.log(`[ai-state] ${device.name}: ${aiResult.state} (${aiResult.confidence}) — ${aiResult.insight}`))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
 
     return status;
   } catch (err: any) {

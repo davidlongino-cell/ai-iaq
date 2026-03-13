@@ -1020,6 +1020,7 @@ Example response:
             voltage: ls?.voltage ?? null,
             healthScore: dev.healthScore ?? 100,
             remoteEnabled: dev.webhookConfigured === "true" || dev.cloudEnabled === "true",
+            aiState: ls?.aiState ?? null,
           };
         });
 
@@ -3633,14 +3634,17 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
         }
       }
 
-      const monitoringData = {
+      const deviceTempF = lastStatus.deviceTempC != null ? (lastStatus.deviceTempC * 9 / 5) + 32 : null;
+      const monitoringData: Record<string, any> = {
         power: lastStatus.apower,
         voltage: lastStatus.voltage,
         current: lastStatus.current,
-        deviceTempC: lastStatus.deviceTempC,
         weather: lastStatus.weather,
         sensors: sensorData,
       };
+      if (deviceTempF != null && deviceTempF > 180) {
+        monitoringData.deviceTempF_OVERHEAT = deviceTempF;
+      }
 
       let equipmentInfo: Record<string, any> = {};
       if (baseline) {

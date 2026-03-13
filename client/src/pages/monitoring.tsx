@@ -82,6 +82,13 @@ interface MonitoringEntry {
     voltage: number | null;
     healthScore?: number | null;
     remoteEnabled?: boolean;
+    aiState?: {
+      state: string;
+      label: string;
+      insight: string;
+      confidence: string;
+      classifiedAt: string;
+    } | null;
   }>;
   hasRemoteMonitoring?: boolean;
 }
@@ -121,6 +128,14 @@ interface SensorReading {
   deviceName: string;
 }
 
+interface AiState {
+  state: string;
+  label: string;
+  insight: string;
+  confidence: string;
+  classifiedAt: string;
+}
+
 interface DeviceGroup {
   deviceId: string;
   name: string;
@@ -131,6 +146,7 @@ interface DeviceGroup {
   sensors: SensorReading[];
   state: string | null;
   coolingSplit: number | null;
+  aiState: AiState | null;
 }
 
 function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { groups: DeviceGroup[]; anyOnline: boolean } {
@@ -175,6 +191,11 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       coolingSplit = returnS.numValue - supplyS.numValue;
     }
 
+    const devAiState = dev.aiState ?? null;
+    if (devAiState) {
+      state = devAiState.state;
+    }
+
     if (!state && dev.online) {
       const pw = dev.apower ?? 0;
       if (pw > 500) state = "running_high";
@@ -193,6 +214,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       sensors,
       state,
       coolingSplit,
+      aiState: devAiState,
     });
   }
 
@@ -275,14 +297,21 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
   }
 
   const stateLabels: Record<string, string> = {
-    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan",
-    running_high: "Running — High Load", running: "Running", standby: "Standby", idle: "Idle", unknown: "Active",
+    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan", fan_only: "Fan Only",
+    defrost: "Defrost", startup: "Startup", overheat_alert: "OVERHEAT",
+    running_high: "Running — High Load", running: "Running", running_unknown: "Running",
+    standby: "Standby", idle: "Idle", unknown: "Active",
   };
-  const stateLabel = group.state ? stateLabels[group.state] || group.state : null;
+  const stateLabel = group.aiState?.label || (group.state ? stateLabels[group.state] || group.state : null);
+  const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
+  const warningStates = ["standby", "fan_only", "off_or_fan_only", "overheat_alert"];
   const stateGradient = isCooling ? "from-blue-600 to-cyan-500"
     : isHeating ? "from-orange-600 to-amber-500"
-    : group.state === "running_high" || group.state === "running" ? "from-emerald-600 to-green-500"
-    : group.state === "standby" ? "from-amber-600 to-yellow-500"
+    : group.state === "overheat_alert" ? "from-red-600 to-red-500"
+    : group.state === "defrost" ? "from-purple-600 to-violet-500"
+    : group.state === "startup" ? "from-cyan-600 to-blue-500"
+    : activeStates.includes(group.state || "") ? "from-emerald-600 to-green-500"
+    : warningStates.includes(group.state || "") ? "from-amber-600 to-yellow-500"
     : "from-slate-600 to-slate-500";
 
   const liveEer = calcLiveEer(tonnage, group.power);
@@ -312,7 +341,20 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
             {stateLabel}
           </span>
         )}
+        {group.aiState?.confidence && (
+          <span className={`text-[8px] px-1 py-0.5 rounded ${
+            group.aiState.confidence === "high" ? "text-emerald-400 bg-emerald-400/10" :
+            group.aiState.confidence === "medium" ? "text-amber-400 bg-amber-400/10" :
+            "text-slate-400 bg-slate-400/10"
+          }`}>AI</span>
+        )}
       </div>
+
+      {group.aiState?.insight && (
+        <p className="text-[10px] text-slate-400 italic mb-2 px-0.5 leading-tight" data-testid={`ai-insight-${group.deviceId}`}>
+          {group.aiState.insight}
+        </p>
+      )}
 
       {group.sensors.length > 0 && (
         <div className="grid grid-cols-2 gap-2" data-testid={`sensor-grid-${customerId}-${group.deviceId}`}>
@@ -401,16 +443,23 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
     : "text-slate-500";
 
   const allSensors = groups.flatMap(g => g.sensors);
-  const anyState = groups.find(g => g.state)?.state ?? null;
+  const primaryGroup = groups.find(g => g.state) ?? null;
+  const anyState = primaryGroup?.state ?? null;
+  const primaryAi = primaryGroup?.aiState ?? groups.find(g => g.aiState)?.aiState ?? null;
   const custStateLabels: Record<string, string> = {
-    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan",
-    running_high: "Running", running: "Running", standby: "Standby", idle: "Idle", unknown: "Active",
+    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan", fan_only: "Fan Only",
+    defrost: "Defrost", startup: "Startup", overheat_alert: "OVERHEAT",
+    running_high: "Running", running: "Running", running_unknown: "Running",
+    standby: "Standby", idle: "Idle", unknown: "Active",
   };
-  const stateLabel = anyState ? custStateLabels[anyState] || null : null;
+  const stateLabel = primaryAi?.label || (anyState ? custStateLabels[anyState] || null : null);
+  const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
   const stateGradient = anyState === "cooling" ? "from-blue-600 to-cyan-500"
     : anyState === "heating" ? "from-orange-600 to-amber-500"
-    : anyState === "running_high" || anyState === "running" ? "from-emerald-600 to-green-500"
-    : anyState === "standby" ? "from-amber-600 to-yellow-500"
+    : anyState === "overheat_alert" ? "from-red-600 to-red-500"
+    : anyState === "defrost" ? "from-purple-600 to-violet-500"
+    : activeStates.includes(anyState || "") ? "from-emerald-600 to-green-500"
+    : anyState === "standby" || anyState === "fan_only" ? "from-amber-600 to-yellow-500"
     : "from-slate-600 to-slate-500";
 
   return (
