@@ -160,6 +160,8 @@ export async function getCloudDevices(server: string): Promise<ShellyCloudDevice
   if (result.data?.devices_status) {
     for (const [deviceId, deviceData] of Object.entries(result.data.devices_status as Record<string, any>)) {
       const info = deviceData._dev_info || {};
+      const allKeys = Object.keys(deviceData).filter(k => !k.startsWith("_") && k !== "cloud" && k !== "sys" && k !== "wifi" && k !== "ble" && k !== "mqtt");
+      console.log(`[shelly-cloud] Discovered device ${deviceId} (${info.model || "unknown"} "${info.name || ""}") — keys: ${allKeys.join(", ") || "none"}`);
       devices.push({
         id: deviceId,
         name: info.name || deviceId,
@@ -194,6 +196,17 @@ export async function getCloudDeviceStatus(
   const mapping = sensorMapping || {};
   const sensors: ShellyCloudStatusResult["sensors"] = [];
 
+  const statusKeys = Object.keys(deviceStatus);
+  const sensorKeys = statusKeys.filter(k =>
+    k.startsWith("temperature:") || k.startsWith("humidity:") || k.startsWith("dht:")
+  );
+
+  if (sensorKeys.length > 0) {
+    console.log(`[shelly-cloud] Device ${cloudDeviceId} sensor components: ${sensorKeys.join(", ")}`);
+  } else if (statusKeys.length > 0) {
+    console.log(`[shelly-cloud] Device ${cloudDeviceId} status keys (no sensors found): ${statusKeys.join(", ")}`);
+  }
+
   for (const [key, value] of Object.entries(deviceStatus as Record<string, any>)) {
     if (key.startsWith("temperature:")) {
       const sensorId = parseInt(key.split(":")[1]);
@@ -218,6 +231,34 @@ export async function getCloudDeviceStatus(
         tF: null,
         rh: value?.rh ?? null,
       });
+    }
+    if (key.startsWith("dht:")) {
+      const sensorId = parseInt(key.split(":")[1]);
+      const dhtTempId = 200 + sensorId;
+      const dhtHumId = 300 + sensorId;
+      if (value?.tC != null || value?.tF != null) {
+        const label = mapping[`dhtTemp${sensorId}`] || `DHT Temp ${sensorId}`;
+        sensors.push({
+          id: dhtTempId,
+          type: "temperature",
+          label,
+          tC: value.tC ?? null,
+          tF: value.tF ?? null,
+          rh: null,
+        });
+      }
+      if (value?.rh != null) {
+        const label = mapping[`dhtHumidity${sensorId}`] || `DHT Humidity ${sensorId}`;
+        sensors.push({
+          id: dhtHumId,
+          type: "humidity",
+          label,
+          tC: null,
+          tF: null,
+          rh: value.rh,
+        });
+      }
+      console.log(`[shelly-cloud] DHT sensor detected: dht:${sensorId} → tC=${value?.tC} tF=${value?.tF} rh=${value?.rh}`);
     }
   }
 
@@ -540,8 +581,13 @@ export function startAutoCloudPolling(intervalMs = 60000) {
 
   const pollAllCloudDevices = async () => {
     try {
-      const cloudDevices = await db.select().from(shellyDevices)
-        .where(eq(shellyDevices.cloudEnabled, "true"));
+      const allDevices = await db.select().from(shellyDevices);
+      const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true");
+
+      if (allDevices.length > cloudDevices.length) {
+        const skippedDevices = allDevices.filter(d => d.cloudEnabled !== "true");
+        console.log(`[shelly-cloud] Poll: ${cloudDevices.length} cloud-enabled, ${skippedDevices.length} skipped: ${skippedDevices.map(d => `${d.name}(enabled=${d.cloudEnabled},cloudId=${d.cloudDeviceId || "none"})`).join(", ")}`);
+      }
 
       if (cloudDevices.length === 0) return;
 
