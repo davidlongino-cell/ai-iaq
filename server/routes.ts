@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema, predictiveAlerts, predictiveBaselines, predictiveSnapshots } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema, predictiveAlerts, predictiveBaselines, predictiveSnapshots, commissioningBaselines, customers, equipment } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -3337,6 +3337,351 @@ Example response:
       if (!updated) return res.status(404).json({ message: "Device not found" });
       res.json(updated);
     } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ── Commissioning Baselines ──────────────────────────────────────────
+
+  app.get("/api/commissioning/customer/:customerId", async (req, res) => {
+    try {
+      const baselines = await db.select().from(commissioningBaselines)
+        .where(eq(commissioningBaselines.customerId, req.params.customerId))
+        .orderBy(desc(commissioningBaselines.createdAt));
+      res.json(baselines);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/commissioning/equipment/:equipmentId", async (req, res) => {
+    try {
+      const baselines = await db.select().from(commissioningBaselines)
+        .where(eq(commissioningBaselines.equipmentId, req.params.equipmentId))
+        .orderBy(desc(commissioningBaselines.createdAt));
+      res.json(baselines);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/commissioning/from-session/:sessionId", async (req, res) => {
+    try {
+      const session = await storage.getSession(req.params.sessionId);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+
+      const sessionReadings = await storage.getReadingsBySession(session.id);
+      if (sessionReadings.length === 0) return res.status(400).json({ message: "Session has no readings" });
+
+      const reading = sessionReadings[sessionReadings.length - 1];
+
+      let custId = session.customerId;
+      if (!custId && session.customerName) {
+        const allCustomers = await storage.getCustomers();
+        const match = allCustomers.find(c => c.name.toLowerCase().trim() === session.customerName!.toLowerCase().trim());
+        if (match) custId = match.id;
+      }
+      if (!custId) return res.status(400).json({ message: "Session must be linked to a customer" });
+
+      let equipId = req.body.equipmentId || null;
+      if (!equipId && custId) {
+        const custEquipment = await storage.getEquipmentByCustomer(custId);
+        if (custEquipment.length === 1) equipId = custEquipment[0].id;
+        else if (session.outdoorUnitMake || session.outdoorUnitModel) {
+          const match = custEquipment.find(e =>
+            (e.make && e.make === session.outdoorUnitMake) ||
+            (e.model && e.model === session.outdoorUnitModel)
+          );
+          if (match) equipId = match.id;
+        }
+      }
+
+      const tempSplit = (reading.returnTemp != null && reading.supplyTemp != null)
+        ? Math.round((reading.returnTemp - reading.supplyTemp) * 10) / 10
+        : null;
+
+      const baselineType = req.body.baselineType || "commissioning";
+
+      const [baseline] = await db.insert(commissioningBaselines).values({
+        customerId: custId,
+        equipmentId: equipId,
+        sessionId: session.id,
+        baselineType,
+        systemType: session.systemType,
+        refrigerantType: session.refrigerantType,
+        superheat: reading.superheat,
+        subcooling: reading.subcooling,
+        tempSplit,
+        returnTemp: reading.returnTemp,
+        supplyTemp: reading.supplyTemp,
+        outdoorTemp: reading.outdoorAirTemp,
+        suctionLineTemp: reading.suctionLineTemp,
+        liquidLineTemp: reading.liquidLineTemp,
+        dischargeLineTemp: reading.dischargeLineTemp,
+        lowPressure: reading.lowPressure,
+        highPressure: reading.highPressure,
+        compressionRatio: reading.compressionRatio,
+        condenserVoltage: reading.condenserVoltage,
+        condenserAmperage: reading.condenserAmperage,
+        condenserPower: reading.condenserPower,
+        totalStaticPressure: reading.totalExternalStaticPressure,
+        airflowCfm: reading.airflowEstimated,
+        returnRh: reading.returnRh,
+        outdoorHumidity: reading.outdoorHumidity,
+        notes: req.body.notes || null,
+        isActive: "true",
+      }).returning();
+
+      res.status(201).json(baseline);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/commissioning/analyze", async (req, res) => {
+    try {
+      const { sessionId, customerId, equipmentId } = req.body;
+      if (!sessionId) return res.status(400).json({ message: "sessionId required" });
+
+      const session = await storage.getSession(sessionId);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+
+      const sessionReadings = await storage.getReadingsBySession(sessionId);
+      if (sessionReadings.length === 0) return res.status(400).json({ message: "No readings" });
+
+      const currentReading = sessionReadings[sessionReadings.length - 1];
+      const diagnostics = await storage.getDiagnosticsBySession(sessionId);
+
+      const cid = customerId || session.customerId;
+      let priorBaselines: any[] = [];
+      if (cid) {
+        const q = equipmentId
+          ? and(eq(commissioningBaselines.customerId, cid), eq(commissioningBaselines.equipmentId, equipmentId))
+          : eq(commissioningBaselines.customerId, cid);
+        priorBaselines = await db.select().from(commissioningBaselines)
+          .where(q!)
+          .orderBy(desc(commissioningBaselines.createdAt))
+          .limit(10);
+      }
+
+      const hasBaseline = priorBaselines.length > 0;
+      const commissioningReport = hasBaseline ? priorBaselines[priorBaselines.length - 1] : null;
+      const previousReports = hasBaseline ? priorBaselines.slice(0, -1) : [];
+
+      const systemInfo = {
+        systemType: session.systemType,
+        refrigerant: session.refrigerantType,
+        tonnage: session.nominalTonnage,
+        seerRating: session.seerRating,
+        make: session.outdoorUnitMake,
+        model: session.outdoorUnitModel,
+      };
+
+      const currentValues: Record<string, any> = {};
+      for (const key of ["superheat", "subcooling", "returnTemp", "supplyTemp", "outdoorAirTemp",
+        "suctionLineTemp", "liquidLineTemp", "dischargeLineTemp", "lowPressure", "highPressure",
+        "compressionRatio", "condenserVoltage", "condenserAmperage", "condenserPower",
+        "totalExternalStaticPressure", "airflowEstimated", "returnRh", "outdoorHumidity"] as const) {
+        if (currentReading[key] != null) currentValues[key] = currentReading[key];
+      }
+      if (currentReading.returnTemp != null && currentReading.supplyTemp != null) {
+        currentValues.tempSplit = Math.round((currentReading.returnTemp - currentReading.supplyTemp) * 10) / 10;
+      }
+
+      const diagSummary = diagnostics.map(d => ({
+        parameter: d.parameter,
+        status: d.status,
+        value: d.value,
+        unit: d.unit,
+        message: d.message,
+      }));
+
+      let prompt: string;
+
+      if (hasBaseline) {
+        const baselineValues: Record<string, any> = {};
+        for (const key of ["superheat", "subcooling", "tempSplit", "returnTemp", "supplyTemp", "outdoorTemp",
+          "suctionLineTemp", "liquidLineTemp", "dischargeLineTemp", "lowPressure", "highPressure",
+          "compressionRatio", "condenserVoltage", "condenserAmperage", "condenserPower",
+          "totalStaticPressure", "airflowCfm", "returnRh", "outdoorHumidity"] as const) {
+          if (commissioningReport[key] != null) baselineValues[key] = commissioningReport[key];
+        }
+
+        const trendData = previousReports.map((r: any) => {
+          const vals: Record<string, any> = { date: r.createdAt, type: r.baselineType };
+          for (const key of ["superheat", "subcooling", "tempSplit", "returnTemp", "supplyTemp",
+            "outdoorTemp", "lowPressure", "highPressure", "condenserPower"] as const) {
+            if (r[key] != null) vals[key] = r[key];
+          }
+          return vals;
+        });
+
+        prompt = `You are an expert HVAC diagnostic AI for the AI IAQ platform by Absolute Best Air.
+
+SYSTEM: ${JSON.stringify(systemInfo)}
+
+COMMISSIONING BASELINE (original benchmark from ${commissioningReport.createdAt}):
+${JSON.stringify(baselineValues)}
+
+${trendData.length > 0 ? `PREVIOUS SERVICE REPORTS (most recent first):
+${JSON.stringify(trendData)}` : ""}
+
+CURRENT TEST READINGS:
+${JSON.stringify(currentValues)}
+
+DIAGNOSTIC RESULTS:
+${JSON.stringify(diagSummary)}
+
+Analyze these readings compared to the commissioning baseline. Provide:
+1. **Overall Assessment** — Is the system performing better, the same, or worse than at commissioning? Give a letter grade (A through F).
+2. **Key Trends** — What values have shifted significantly? Note direction and severity. Consider outdoor temperature differences between tests.
+3. **Refrigerant Health** — Based on superheat, subcooling, and pressure changes from baseline, assess charge condition.
+4. **Airflow Health** — Based on temp split and static pressure changes from baseline.
+5. **Electrical Health** — Based on voltage, amperage, power draw changes.
+6. **Recommendations** — Specific actionable steps for the technician.
+7. **Next Service** — When should the next diagnostic be performed?
+
+Be specific with numbers. Compare current vs baseline values directly. Respond in JSON:
+{"grade":"A","overallAssessment":"...","trends":[{"parameter":"...","baseline":0,"current":0,"direction":"up|down|stable","severity":"normal|watch|concern|critical","note":"..."}],"refrigerantHealth":"...","airflowHealth":"...","electricalHealth":"...","recommendations":["..."],"nextService":"..."}`;
+      } else {
+        prompt = `You are an expert HVAC diagnostic AI for the AI IAQ platform by Absolute Best Air. There is NO prior commissioning baseline for this system — this is either the first test or a new install.
+
+SYSTEM: ${JSON.stringify(systemInfo)}
+
+CURRENT TEST READINGS:
+${JSON.stringify(currentValues)}
+
+DIAGNOSTIC RESULTS:
+${JSON.stringify(diagSummary)}
+
+Using HVAC industry standards and manufacturer specifications for this system type, provide an assumptive analysis:
+1. **Overall Assessment** — Based on industry standards for a ${systemInfo.tonnage || "unknown"}-ton ${systemInfo.systemType} system with ${systemInfo.refrigerant}, how do these readings look? Give a letter grade (A through F).
+2. **Key Observations** — What stands out as good or concerning? Compare against textbook ideal ranges.
+3. **Refrigerant Health** — Assess superheat/subcooling/pressures against standard ranges for ${systemInfo.refrigerant} at ${currentValues.outdoorAirTemp || "unknown"}°F outdoor temp.
+4. **Airflow Health** — Is the temp split within the expected 14-22°F cooling range? Static pressure concerns?
+5. **Electrical Health** — Voltage and amperage within acceptable ranges?
+6. **Baseline Recommendation** — Should this test be saved as the commissioning baseline? Why or why not?
+7. **Recommendations** — Specific actionable steps.
+8. **Next Service** — Recommended follow-up interval.
+
+Be specific with numbers. Note: Since there's no baseline, you are comparing against industry standard values. Respond in JSON:
+{"grade":"A","overallAssessment":"...","observations":[{"parameter":"...","value":0,"industryStandard":"...","assessment":"good|acceptable|concern|critical","note":"..."}],"refrigerantHealth":"...","airflowHealth":"...","electricalHealth":"...","shouldSaveAsBaseline":true,"baselineReason":"...","recommendations":["..."],"nextService":"..."}`;
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      });
+
+      const text = response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return res.status(200).json({ raw: text, hasBaseline });
+      }
+
+      const analysis = JSON.parse(jsonMatch[0]);
+      res.json({ analysis, hasBaseline, baselineCount: priorBaselines.length });
+    } catch (err: any) {
+      console.error("[commissioning] AI analysis error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/commissioning/:id", async (req, res) => {
+    try {
+      await db.delete(commissioningBaselines).where(eq(commissioningBaselines.id, req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ── Monitoring AI Analysis ─────────────────────────────────────────
+
+  app.get("/api/monitoring/ai-analysis/:deviceId", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      const lastStatus = device.lastStatus as any;
+      if (!lastStatus) return res.status(400).json({ message: "No device data available" });
+
+      let baseline = null;
+      if (device.customerId) {
+        const baselines = await db.select().from(commissioningBaselines)
+          .where(and(
+            eq(commissioningBaselines.customerId, device.customerId),
+            eq(commissioningBaselines.isActive, "true")
+          ))
+          .orderBy(desc(commissioningBaselines.createdAt))
+          .limit(1);
+        if (baselines.length > 0) baseline = baselines[0];
+      }
+
+      const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
+      const sensorData: Record<string, number | null> = {};
+      if (lastStatus.sensors) {
+        for (const s of lastStatus.sensors) {
+          const compositeKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+          const role = sensorRoles[compositeKey] || sensorRoles[String(s.id)] || sensorRoles[s.label];
+          if (role) {
+            sensorData[`${role}TempF`] = s.tF;
+            if (s.rh != null) sensorData[`${role}Rh`] = s.rh;
+          }
+        }
+      }
+
+      const monitoringData = {
+        power: lastStatus.apower,
+        voltage: lastStatus.voltage,
+        current: lastStatus.current,
+        deviceTempC: lastStatus.deviceTempC,
+        weather: lastStatus.weather,
+        sensors: sensorData,
+      };
+
+      let prompt: string;
+      if (baseline) {
+        prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. A commissioning baseline exists for this system.
+
+COMMISSIONING BASELINE (from ${baseline.createdAt}):
+${JSON.stringify({
+  superheat: baseline.superheat, subcooling: baseline.subcooling,
+  tempSplit: baseline.tempSplit, condenserPower: baseline.condenserPower,
+  condenserVoltage: baseline.condenserVoltage, condenserAmperage: baseline.condenserAmperage,
+  outdoorTemp: baseline.outdoorTemp, returnTemp: baseline.returnTemp, supplyTemp: baseline.supplyTemp,
+})}
+
+LIVE MONITORING DATA:
+${JSON.stringify(monitoringData)}
+
+Compare current monitoring data against the commissioning baseline. Account for differences in outdoor temperature. Provide a brief JSON assessment:
+{"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."]}`;
+      } else {
+        prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. No commissioning baseline exists — use assumptive industry standards.
+
+LIVE MONITORING DATA:
+${JSON.stringify(monitoringData)}
+
+Assess the current monitoring data using industry standards. Provide a brief JSON assessment:
+{"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."],"note":"No commissioning baseline — analysis based on industry standards"}`;
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      });
+
+      const text = response.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return res.json({ raw: text, hasBaseline: !!baseline });
+      }
+
+      const analysis = JSON.parse(jsonMatch[0]);
+      res.json({ analysis, hasBaseline: !!baseline });
+    } catch (err: any) {
+      console.error("[monitoring-ai] Analysis error:", err.message);
       res.status(500).json({ message: err.message });
     }
   });

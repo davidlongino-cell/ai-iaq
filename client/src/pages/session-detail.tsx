@@ -33,6 +33,9 @@ import {
   Loader2,
   MapPin,
   RulerIcon,
+  Brain,
+  Bookmark,
+  Sparkles,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult, AirflowReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -74,6 +77,9 @@ export default function SessionDetail() {
 
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [completeDialogCustomerId, setCompleteDialogCustomerId] = useState<string>("");
+  const [aiAnalysis, setAiAnalysis] = useState<any>(null);
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const [baselineSaving, setBaselineSaving] = useState(false);
 
   const { data: customers } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
@@ -160,6 +166,36 @@ export default function SessionDetail() {
       completeMutation.mutate();
     }
   }, [session, completeMutation]);
+
+  const handleAiAnalysis = useCallback(async () => {
+    if (!session || !readings?.length) return;
+    setAiAnalyzing(true);
+    try {
+      const res = await apiRequest("POST", "/api/commissioning/analyze", {
+        sessionId: id,
+        customerId: session.customerId,
+      });
+      const data = await res.json();
+      setAiAnalysis(data);
+    } catch (err: any) {
+      toast({ title: "AI Analysis Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAiAnalyzing(false);
+    }
+  }, [session, readings, id, toast]);
+
+  const handleSaveBaseline = useCallback(async (baselineType: string) => {
+    if (!session) return;
+    setBaselineSaving(true);
+    try {
+      await apiRequest("POST", `/api/commissioning/from-session/${id}`, { baselineType });
+      toast({ title: "Baseline Saved", description: `${baselineType === "commissioning" ? "Commissioning" : "Service"} baseline has been saved for trend tracking.` });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setBaselineSaving(false);
+    }
+  }, [session, id, toast]);
 
   const generateReportMutation = useMutation({
     mutationFn: async () => {
@@ -272,8 +308,151 @@ export default function SessionDetail() {
               <FileText className="w-4 h-4 mr-2" />
               {generateReportMutation.isPending ? "Generating..." : "Generate Report"}
             </Button>
+            <Button
+              variant="outline"
+              onClick={handleAiAnalysis}
+              disabled={aiAnalyzing || !readings?.length}
+              data-testid="button-ai-analysis"
+            >
+              <Brain className="w-4 h-4 mr-2" />
+              {aiAnalyzing ? "Analyzing..." : "AI Analysis"}
+            </Button>
+            {session.status === "completed" && readings && readings.length > 0 && (
+              <Button
+                variant="outline"
+                onClick={() => handleSaveBaseline("commissioning")}
+                disabled={baselineSaving}
+                data-testid="button-save-baseline"
+              >
+                <Bookmark className="w-4 h-4 mr-2" />
+                {baselineSaving ? "Saving..." : "Save as Baseline"}
+              </Button>
+            )}
           </div>
         </div>
+
+        {aiAnalysis && (
+          <Card className="border-primary/30 bg-primary/5" data-testid="card-ai-analysis">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-primary" />
+                AI Diagnostic Analysis
+                {aiAnalysis.hasBaseline ? (
+                  <Badge variant="outline" className="text-[10px] ml-auto">vs Commissioning Baseline</Badge>
+                ) : (
+                  <Badge variant="outline" className="text-[10px] ml-auto">Industry Standards (No Baseline)</Badge>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {aiAnalysis.analysis?.grade && (
+                <div className="flex items-center gap-3">
+                  <div className={`text-3xl font-black w-12 h-12 rounded-lg flex items-center justify-center ${
+                    aiAnalysis.analysis.grade === "A" ? "bg-green-500/20 text-green-600" :
+                    aiAnalysis.analysis.grade === "B" ? "bg-blue-500/20 text-blue-600" :
+                    aiAnalysis.analysis.grade === "C" ? "bg-yellow-500/20 text-yellow-600" :
+                    aiAnalysis.analysis.grade === "D" ? "bg-orange-500/20 text-orange-600" :
+                    "bg-red-500/20 text-red-600"
+                  }`}>
+                    {aiAnalysis.analysis.grade}
+                  </div>
+                  <p className="text-sm flex-1">{aiAnalysis.analysis.overallAssessment}</p>
+                </div>
+              )}
+
+              {aiAnalysis.analysis?.trends && aiAnalysis.analysis.trends.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium mb-1">Trends vs Baseline</p>
+                  <div className="space-y-1">
+                    {aiAnalysis.analysis.trends.map((t: any, i: number) => (
+                      <div key={i} className={`text-xs p-2 rounded-md border ${
+                        t.severity === "critical" ? "border-red-500/30 bg-red-500/10" :
+                        t.severity === "concern" ? "border-orange-500/30 bg-orange-500/10" :
+                        t.severity === "watch" ? "border-yellow-500/30 bg-yellow-500/10" :
+                        "border-muted"
+                      }`}>
+                        <span className="font-medium">{t.parameter}</span>
+                        {t.baseline != null && t.current != null && (
+                          <span className="text-muted-foreground"> — Baseline: {t.baseline}, Current: {t.current} ({t.direction})</span>
+                        )}
+                        {t.note && <span className="text-muted-foreground"> — {t.note}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {aiAnalysis.analysis?.observations && aiAnalysis.analysis.observations.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium mb-1">Key Observations</p>
+                  <div className="space-y-1">
+                    {aiAnalysis.analysis.observations.map((o: any, i: number) => (
+                      <div key={i} className={`text-xs p-2 rounded-md border ${
+                        o.assessment === "critical" ? "border-red-500/30 bg-red-500/10" :
+                        o.assessment === "concern" ? "border-orange-500/30 bg-orange-500/10" :
+                        o.assessment === "acceptable" ? "border-yellow-500/30 bg-yellow-500/10" :
+                        "border-green-500/30 bg-green-500/10"
+                      }`}>
+                        <span className="font-medium">{o.parameter}</span>: {o.value} {o.industryStandard && `(standard: ${o.industryStandard})`}
+                        {o.note && <span className="text-muted-foreground"> — {o.note}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                {aiAnalysis.analysis?.refrigerantHealth && (
+                  <div className="p-2 rounded-md bg-muted/30">
+                    <p className="font-medium mb-0.5">Refrigerant</p>
+                    <p className="text-muted-foreground">{aiAnalysis.analysis.refrigerantHealth}</p>
+                  </div>
+                )}
+                {aiAnalysis.analysis?.airflowHealth && (
+                  <div className="p-2 rounded-md bg-muted/30">
+                    <p className="font-medium mb-0.5">Airflow</p>
+                    <p className="text-muted-foreground">{aiAnalysis.analysis.airflowHealth}</p>
+                  </div>
+                )}
+                {aiAnalysis.analysis?.electricalHealth && (
+                  <div className="p-2 rounded-md bg-muted/30">
+                    <p className="font-medium mb-0.5">Electrical</p>
+                    <p className="text-muted-foreground">{aiAnalysis.analysis.electricalHealth}</p>
+                  </div>
+                )}
+              </div>
+
+              {aiAnalysis.analysis?.recommendations && aiAnalysis.analysis.recommendations.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium mb-1">Recommendations</p>
+                  <ul className="text-xs space-y-1 text-muted-foreground">
+                    {aiAnalysis.analysis.recommendations.map((r: string, i: number) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <span className="text-primary mt-0.5">•</span>
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {aiAnalysis.analysis?.nextService && (
+                <p className="text-xs text-muted-foreground"><span className="font-medium">Next Service:</span> {aiAnalysis.analysis.nextService}</p>
+              )}
+
+              {!aiAnalysis.hasBaseline && aiAnalysis.analysis?.shouldSaveAsBaseline && (
+                <div className="flex items-center gap-2 p-2 rounded-md border border-primary/30 bg-primary/5">
+                  <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                  <p className="text-xs flex-1">{aiAnalysis.analysis.baselineReason}</p>
+                  <Button size="sm" variant="outline" onClick={() => handleSaveBaseline("commissioning")} disabled={baselineSaving} data-testid="button-ai-save-baseline">
+                    <Bookmark className="w-3 h-3 mr-1" />
+                    Save Baseline
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {session.customerName && (
           <Card>

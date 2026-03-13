@@ -22,6 +22,8 @@ import {
   Wind,
   Flame,
   Gauge,
+  Brain,
+  Sparkles,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -36,6 +38,7 @@ import {
   Legend,
 } from "recharts";
 import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import type { ShellyDevice, PredictiveAlert, PredictiveBaseline, PredictiveSnapshot } from "@shared/schema";
 
 interface HealthData {
@@ -170,6 +173,7 @@ export default function DeviceMonitor() {
   const params = useParams<{ id: string }>();
   const [timeRange, setTimeRange] = useState<TimeRange>("24h");
   const goBack = useGoBack("/monitoring");
+  const { toast } = useToast();
 
   const { data: device, isLoading: deviceLoading } = useQuery<ShellyDevice | null>({
     queryKey: ["/api/shelly/devices", params.id],
@@ -236,6 +240,24 @@ export default function DeviceMonitor() {
       queryClient.invalidateQueries({ queryKey: ["/api/predictive/health", params.id] });
     },
   });
+
+  const [monitorAiAnalysis, setMonitorAiAnalysis] = useState<any>(null);
+  const [monitorAiLoading, setMonitorAiLoading] = useState(false);
+
+  const handleMonitorAiAnalysis = async () => {
+    if (!device) return;
+    setMonitorAiLoading(true);
+    try {
+      const res = await fetch(resolveUrl(`/api/monitoring/ai-analysis/${params.id}`));
+      if (!res.ok) throw new Error("Analysis failed");
+      const data = await res.json();
+      setMonitorAiAnalysis(data);
+    } catch (err: any) {
+      toast({ title: "AI Analysis Failed", description: err.message || "Could not run analysis", variant: "destructive" });
+    } finally {
+      setMonitorAiLoading(false);
+    }
+  };
 
   const lastStatus = device?.lastStatus as any;
   const isOnline = lastStatus?.online === true;
@@ -487,6 +509,82 @@ export default function DeviceMonitor() {
           </CardContent>
         </Card>
       )}
+
+      <Card data-testid="card-monitor-ai">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm flex items-center gap-2">
+            <Brain className="w-4 h-4" /> AI Monitoring Analysis
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!monitorAiAnalysis ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleMonitorAiAnalysis}
+              disabled={monitorAiLoading || !isOnline}
+              className="w-full"
+              data-testid="button-monitor-ai-analysis"
+            >
+              <Sparkles className="w-4 h-4 mr-2" />
+              {monitorAiLoading ? "Analyzing..." : "Run AI Analysis"}
+            </Button>
+          ) : (
+            <div className="space-y-3">
+              {monitorAiAnalysis.analysis?.status && (
+                <div className="flex items-center gap-3">
+                  <Badge variant="outline" className={`text-xs ${
+                    monitorAiAnalysis.analysis.status === "healthy" ? "border-green-500 text-green-600" :
+                    monitorAiAnalysis.analysis.status === "watch" ? "border-yellow-500 text-yellow-600" :
+                    monitorAiAnalysis.analysis.status === "concern" ? "border-orange-500 text-orange-600" :
+                    "border-red-500 text-red-600"
+                  }`}>
+                    {monitorAiAnalysis.analysis.status.toUpperCase()}
+                  </Badge>
+                  {monitorAiAnalysis.hasBaseline ? (
+                    <span className="text-[10px] text-muted-foreground">vs Commissioning Baseline</span>
+                  ) : (
+                    <span className="text-[10px] text-muted-foreground">Industry Standards</span>
+                  )}
+                </div>
+              )}
+
+              {monitorAiAnalysis.analysis?.insights && monitorAiAnalysis.analysis.insights.length > 0 && (
+                <div className="space-y-1">
+                  {monitorAiAnalysis.analysis.insights.map((insight: string, i: number) => (
+                    <div key={i} className="text-xs p-1.5 rounded-md border bg-muted/30">{insight}</div>
+                  ))}
+                </div>
+              )}
+
+              {monitorAiAnalysis.analysis?.recommendations && monitorAiAnalysis.analysis.recommendations.length > 0 && (
+                <ul className="text-xs space-y-1 text-muted-foreground">
+                  {monitorAiAnalysis.analysis.recommendations.map((r: string, i: number) => (
+                    <li key={i} className="flex items-start gap-1.5">
+                      <span className="text-primary mt-0.5">•</span>{r}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {monitorAiAnalysis.analysis?.note && (
+                <p className="text-[10px] text-muted-foreground italic">{monitorAiAnalysis.analysis.note}</p>
+              )}
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleMonitorAiAnalysis}
+                disabled={monitorAiLoading}
+                className="w-full text-xs"
+                data-testid="button-refresh-ai-analysis"
+              >
+                {monitorAiLoading ? "Refreshing..." : "Refresh Analysis"}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {healthData && (
         <Card data-testid="card-predictive-health">

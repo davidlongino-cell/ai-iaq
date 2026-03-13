@@ -501,3 +501,43 @@ export const insertPredictiveSnapshotSchema = createInsertSchema(predictiveSnaps
 
 export type InsertPredictiveSnapshot = z.infer<typeof insertPredictiveSnapshotSchema>;
 export type PredictiveSnapshot = typeof predictiveSnapshots.$inferSelect;
+
+export const commissioningBaselines = pgTable("commissioning_baselines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull().references(() => customers.id),
+  equipmentId: varchar("equipment_id").references(() => equipment.id),
+  sessionId: varchar("session_id").notNull(),
+  baselineType: text("baseline_type").notNull().default("commissioning"),
+  systemType: text("system_type"),
+  refrigerantType: text("refrigerant_type"),
+  superheat: real("superheat"),
+  subcooling: real("subcooling"),
+  tempSplit: real("temp_split"),
+  returnTemp: real("return_temp"),
+  supplyTemp: real("supply_temp"),
+  outdoorTemp: real("outdoor_temp"),
+  suctionLineTemp: real("suction_line_temp"),
+  liquidLineTemp: real("liquid_line_temp"),
+  dischargeLineTemp: real("discharge_line_temp"),
+  lowPressure: real("low_pressure"),
+  highPressure: real("high_pressure"),
+  compressionRatio: real("compression_ratio"),
+  condenserVoltage: real("condenser_voltage"),
+  condenserAmperage: real("condenser_amperage"),
+  condenserPower: real("condenser_power"),
+  totalStaticPressure: real("total_static_pressure"),
+  airflowCfm: real("airflow_cfm"),
+  returnRh: real("return_rh"),
+  outdoorHumidity: real("outdoor_humidity"),
+  notes: text("notes"),
+  isActive: text("is_active").notNull().default("true"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertCommissioningBaselineSchema = createInsertSchema(commissioningBaselines).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCommissioningBaseline = z.infer<typeof insertCommissioningBaselineSchema>;
+export type CommissioningBaseline = typeof commissioningBaselines.$inferSelect;

@@ -58,6 +58,13 @@ The application follows a client-server architecture.
 - **Build flow** (only needed for native config changes): On Mac run `npm run build && npx cap sync ios`, then Clean Build + Run in Xcode.
 - **Project path on Mac**: `~/Desktop/hvac-pro`
 
+## AI Commissioning & Trend Analysis
+- **Commissioning Baselines**: Save test session readings as commissioning baselines for future comparisons. `POST /api/commissioning/from-session/:sessionId` creates a baseline from session data.
+- **AI Analysis (Session)**: `POST /api/commissioning/analyze` uses Gemini AI to compare current test readings against commissioning baseline (if exists) or industry standards. Returns grade A-F, trends with severity levels, observations, health assessments, and recommendations. Accessible via "AI Analysis" button on session detail page.
+- **AI Analysis (Monitoring)**: `GET /api/monitoring/ai-analysis/:deviceId` analyzes live Shelly monitoring data against commissioning baseline or industry standards. Returns status (healthy/watch/concern/critical), insights, and recommendations. "Run AI Analysis" button on device monitor page.
+- **Baseline Save Flow**: Completed sessions show "Save as Baseline" button. AI analysis may also recommend saving as baseline when none exists.
+- **API Routes**: `/api/commissioning/customer/:id`, `/api/commissioning/equipment/:id`, `/api/commissioning/from-session/:sessionId`, `/api/commissioning/analyze`, `/api/commissioning/:id` (DELETE), `/api/monitoring/ai-analysis/:deviceId`.
+
 ## Key Pages
 - `/alerts` — Predictive Maintenance Alerts Dashboard with severity/category filters, sort by severity or time, resolve buttons.
 - `/monitoring` — Customer monitoring cards with health score badges from connected Shelly devices.
