@@ -508,22 +508,27 @@ export async function discoverCloudDevices(server: string): Promise<ShellyCloudD
   return getCloudDevices(server);
 }
 
-export async function autoLinkAllDevices(server: string): Promise<{ linked: number; skipped: number; errors: string[] }> {
+export async function autoLinkAllDevices(server: string, customerId?: string): Promise<{ linked: number; created: number; skipped: number; errors: string[] }> {
   if (!SHELLY_CLOUD_AUTH_KEY) {
     throw new Error("Shelly Cloud auth key not configured");
   }
 
   const cloudDevices = await getCloudDevices(server);
   if (cloudDevices.length === 0) {
-    return { linked: 0, skipped: 0, errors: ["No cloud devices found"] };
+    return { linked: 0, created: 0, skipped: 0, errors: ["No cloud devices found"] };
   }
+
+  console.log(`[shelly-cloud] Auto-link: found ${cloudDevices.length} cloud device(s): ${cloudDevices.map(d => `${d.id} (${d.name})`).join(", ")}`);
 
   const allDbDevices = await db.select().from(shellyDevices);
   const unlinkable = allDbDevices.filter(d => d.cloudEnabled !== "true" || !d.cloudDeviceId);
 
   let linked = 0;
+  let created = 0;
   let skipped = 0;
   const errors: string[] = [];
+
+  const matchedCloudIds = new Set<string>();
 
   for (const dbDevice of unlinkable) {
     const match = cloudDevices.find(cd =>
@@ -539,6 +544,7 @@ export async function autoLinkAllDevices(server: string): Promise<{ linked: numb
           await db.update(shellyDevices)
             .set({ cloudDeviceId: solo.id, cloudServer: solo.server || server, cloudEnabled: "true" })
             .where(eq(shellyDevices.id, dbDevice.id));
+          matchedCloudIds.add(solo.id);
           linked++;
         } catch (e: any) {
           errors.push(`Failed to link ${dbDevice.name}: ${e.message}`);
@@ -553,13 +559,39 @@ export async function autoLinkAllDevices(server: string): Promise<{ linked: numb
       await db.update(shellyDevices)
         .set({ cloudDeviceId: match.id, cloudServer: match.server || server, cloudEnabled: "true" })
         .where(eq(shellyDevices.id, dbDevice.id));
+      matchedCloudIds.add(match.id);
       linked++;
     } catch (e: any) {
       errors.push(`Failed to link ${dbDevice.name}: ${e.message}`);
     }
   }
 
-  return { linked, skipped, errors };
+  for (const d of allDbDevices) {
+    if (d.cloudDeviceId) matchedCloudIds.add(d.cloudDeviceId);
+  }
+
+  const unmatchedCloud = cloudDevices.filter(cd => !matchedCloudIds.has(cd.id));
+  for (const cloudDev of unmatchedCloud) {
+    try {
+      const newId = crypto.randomUUID();
+      await db.insert(shellyDevices).values({
+        id: newId,
+        name: cloudDev.name || `Shelly ${cloudDev.id.slice(-6)}`,
+        deviceIp: "",
+        cloudDeviceId: cloudDev.id,
+        cloudServer: cloudDev.server || server,
+        cloudEnabled: "true",
+        customerId: customerId || null,
+        sensorRoles: {},
+      });
+      console.log(`[shelly-cloud] Auto-link: created new device "${cloudDev.name}" (cloud ID: ${cloudDev.id}) → DB ID: ${newId}`);
+      created++;
+    } catch (e: any) {
+      errors.push(`Failed to create device for cloud ${cloudDev.name}: ${e.message}`);
+    }
+  }
+
+  return { linked, created, skipped, errors };
 }
 
 export function isCloudConfigured(): boolean {

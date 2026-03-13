@@ -3166,10 +3166,55 @@ Example response:
     }
   });
 
+  app.post("/api/shelly/cloud/debug", async (req, res) => {
+    try {
+      const servers = req.body.servers || [req.body.server || "shelly-245-eu.shelly.cloud"];
+      const allDbDevices = await db.select().from(shellyDevices);
+      const authKey = process.env.SHELLY_CLOUD_AUTH_KEY;
+      if (!authKey) return res.status(400).json({ message: "No auth key" });
+      const allCloudDevices: Record<string, any> = {};
+      for (const server of servers) {
+        try {
+          const url = `https://${server}/device/all_status`;
+          const body = new URLSearchParams({ auth_key: authKey });
+          const cloudRes = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() });
+          const rawResult = await cloudRes.json();
+          if (rawResult.data?.devices_status) {
+            for (const [deviceId, deviceData] of Object.entries(rawResult.data.devices_status as Record<string, any>)) {
+              const info = (deviceData as any)._dev_info || {};
+              const allKeys = Object.keys(deviceData as any);
+              allCloudDevices[`${server}/${deviceId}`] = {
+                server,
+                name: info.name,
+                model: info.model,
+                online: (deviceData as any).cloud?.connected,
+                allKeys,
+                sensorKeys: allKeys.filter((k: string) => k.startsWith("temperature:") || k.startsWith("humidity:") || k.startsWith("dht:")),
+                switchKeys: allKeys.filter((k: string) => k.startsWith("switch:")),
+              };
+            }
+          }
+        } catch (e: any) {
+          allCloudDevices[`${server}/error`] = { error: e.message };
+        }
+      }
+      res.json({
+        dbDevices: allDbDevices.map(d => ({
+          id: d.id, name: d.name, cloudDeviceId: d.cloudDeviceId, cloudServer: d.cloudServer,
+          cloudEnabled: d.cloudEnabled, customerId: d.customerId,
+          sensorRoles: d.sensorRoles,
+        })),
+        cloudDevices: allCloudDevices,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/shelly/cloud/auto-link", async (req, res) => {
     try {
       const server = req.body.server || "shelly-245-eu.shelly.cloud";
-      const result = await autoLinkAllDevices(server);
+      const result = await autoLinkAllDevices(server, req.body.customerId);
       res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });

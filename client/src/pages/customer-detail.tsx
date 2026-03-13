@@ -2574,15 +2574,18 @@ export default function CustomerDetail() {
                               setAddonLoading(prev => ({ ...prev, [`cloud-${device.id}`]: true }));
                               toast({ title: "Syncing with Shelly Cloud...", description: "Discovering and linking devices automatically" });
                               try {
-                                const res = await apiRequest("POST", "/api/shelly/cloud/auto-link", { server: "shelly-245-eu.shelly.cloud" });
+                                const res = await apiRequest("POST", "/api/shelly/cloud/auto-link", { server: "shelly-245-eu.shelly.cloud", customerId: params.id });
                                 const result = await res.json();
-                                if (result.linked > 0) {
-                                  toast({ title: "Cloud Linked!", description: `${result.linked} device${result.linked > 1 ? "s" : ""} linked to Shelly Cloud.` });
+                                if (result.linked > 0 || result.created > 0) {
+                                  const parts = [];
+                                  if (result.linked > 0) parts.push(`${result.linked} linked`);
+                                  if (result.created > 0) parts.push(`${result.created} new device${result.created > 1 ? "s" : ""} added`);
+                                  toast({ title: "Cloud Sync Complete!", description: parts.join(", ") });
                                   queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
                                 } else if (result.message) {
                                   toast({ title: "Cloud Error", description: result.message, variant: "destructive" });
                                 } else {
-                                  toast({ title: "No Match Found", description: "Could not auto-match this device to a cloud device. Try linking manually.", variant: "destructive" });
+                                  toast({ title: "All Devices Synced", description: "All cloud devices are already linked." });
                                 }
                               } catch (e: any) {
                                 toast({ title: "Cloud Error", description: e.message || "Failed to connect to Shelly Cloud", variant: "destructive" });
