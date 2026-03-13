@@ -6,9 +6,13 @@ const config: CapacitorConfig = {
   webDir: 'dist/public',
   ios: {
     scheme: 'HVAC Pro',
-    contentInset: 'automatic'
+    contentInset: 'automatic',
+    allowsLinkPreview: false
   },
   plugins: {
+    CapacitorHttp: {
+      enabled: true
+    },
     Camera: {
       permissions: ['camera', 'photos']
     },

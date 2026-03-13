@@ -29,11 +29,20 @@ app.use(express.urlencoded({ extended: false }));
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && (origin.startsWith("capacitor://") || origin === "https://localhost" || origin === "http://localhost" || origin === "https://hvacpro.replit.app")) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
+  const allowedOrigins = [
+    "capacitor://localhost",
+    "ionic://localhost",
+    "https://localhost",
+    "http://localhost",
+    "https://hvacpro.replit.app",
+  ];
+  const isAllowed = origin && (allowedOrigins.includes(origin) || origin.startsWith("capacitor://") || origin.startsWith("ionic://"));
+  if (req.path.startsWith("/api")) {
+    const corsOrigin = isAllowed ? origin! : "*";
+    res.setHeader("Access-Control-Allow-Origin", corsOrigin);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+    res.setHeader("Access-Control-Max-Age", "86400");
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);
     }
