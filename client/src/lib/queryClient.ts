@@ -2,7 +2,10 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 
 const isNative = Capacitor.isNativePlatform();
-const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
+const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+const TARGET_ORIGIN = "https://hvacpro.replit.app";
+const alreadyOnServer = currentOrigin === TARGET_ORIGIN || currentOrigin.includes("hvacpro");
+const API_BASE = isNative && !alreadyOnServer ? TARGET_ORIGIN : "";
 
 export function resolveUrl(url: string): string {
   if (url.startsWith("http")) return url;

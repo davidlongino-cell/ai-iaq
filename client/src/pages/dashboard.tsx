@@ -26,23 +26,37 @@ function DebugPanel() {
     const lines: string[] = [];
     const isNative = Capacitor.isNativePlatform();
     const platform = Capacitor.getPlatform();
-    const url = resolveUrl("/api/dashboard/summary");
+    const origin = window.location.origin;
+    const resolvedUrl = resolveUrl("/api/dashboard/summary");
+    const relativeUrl = "/api/dashboard/summary";
     lines.push(`Platform: ${platform}`);
     lines.push(`isNative: ${isNative}`);
-    lines.push(`URL: ${url}`);
-    lines.push(`Origin: ${window.location.origin}`);
-    lines.push(`Href: ${window.location.href}`);
+    lines.push(`Origin: ${origin}`);
+    lines.push(`resolveUrl: ${resolvedUrl}`);
     setInfo(lines.join("\n"));
-    fetch(url)
+    lines.push(`--- Trying relative fetch ---`);
+    setInfo(lines.join("\n"));
+    fetch(relativeUrl)
       .then(async (r) => {
         const text = await r.text();
-        lines.push(`Status: ${r.status}`);
-        lines.push(`Response: ${text.substring(0, 200)}`);
+        lines.push(`Relative OK: ${r.status} ${text.substring(0, 100)}`);
         setInfo(lines.join("\n"));
       })
       .catch((e) => {
-        lines.push(`FETCH ERROR: ${e.message}`);
+        lines.push(`Relative FAIL: ${e.message}`);
         setInfo(lines.join("\n"));
+        lines.push(`--- Trying absolute fetch ---`);
+        setInfo(lines.join("\n"));
+        fetch("https://hvacpro.replit.app/api/dashboard/summary")
+          .then(async (r) => {
+            const text = await r.text();
+            lines.push(`Absolute OK: ${r.status} ${text.substring(0, 100)}`);
+            setInfo(lines.join("\n"));
+          })
+          .catch((e2) => {
+            lines.push(`Absolute FAIL: ${e2.message}`);
+            setInfo(lines.join("\n"));
+          });
       });
   }, []);
   return (
@@ -88,7 +102,7 @@ export default function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">Dashboard</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              HVAC system diagnostics overview <span className="text-xs opacity-50">(v5-debug)</span>
+              HVAC system diagnostics overview <span className="text-xs opacity-50">(v6-debug)</span>
             </p>
           </div>
           <Link href="/sessions">
