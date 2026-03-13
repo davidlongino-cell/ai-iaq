@@ -1,6 +1,7 @@
 import { storage } from "./storage";
 
 export async function seedDatabase() {
+  if (process.env.NODE_ENV === "production" || process.env.REPL_ID !== undefined) return;
   const existingSessions = await storage.getSessions();
   if (existingSessions.length > 0) return;
 

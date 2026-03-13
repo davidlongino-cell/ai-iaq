@@ -39,6 +39,7 @@ export interface IStorage {
   getSessionByShareToken(token: string): Promise<TestSession | undefined>;
   createSession(session: InsertTestSession): Promise<TestSession>;
   updateSession(id: string, data: Partial<InsertTestSession>): Promise<TestSession | undefined>;
+  deleteSession(id: string): Promise<void>;
   getReadingsBySession(sessionId: string): Promise<Reading[]>;
   getLatestReading(sessionId: string): Promise<Reading | undefined>;
   getReading(id: string): Promise<Reading | undefined>;
@@ -115,6 +116,14 @@ export class DatabaseStorage implements IStorage {
     }
     const [updated] = await db.update(testSessions).set(updateData).where(eq(testSessions.id, id)).returning();
     return updated;
+  }
+
+  async deleteSession(id: string): Promise<void> {
+    await db.delete(diagnosticResults).where(eq(diagnosticResults.sessionId, id));
+    await db.delete(readings).where(eq(readings.sessionId, id));
+    await db.delete(sessionImages).where(eq(sessionImages.sessionId, id));
+    await db.delete(reports).where(eq(reports.sessionId, id));
+    await db.delete(testSessions).where(eq(testSessions.id, id));
   }
 
   async getReadingsBySession(sessionId: string): Promise<Reading[]> {

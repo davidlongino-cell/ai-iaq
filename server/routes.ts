@@ -476,6 +476,15 @@ export async function registerRoutes(
     res.status(201).json(session);
   });
 
+  app.delete("/api/sessions/:id", async (req, res) => {
+    try {
+      await storage.deleteSession(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   app.patch("/api/sessions/:id", async (req, res) => {
     const beforeSession = await storage.getSession(req.params.id);
     const session = await storage.updateSession(req.params.id, req.body);
