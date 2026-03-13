@@ -312,7 +312,7 @@ const aiStateCache = new Map<string, { result: AiStateResult; at: number }>();
 const AI_STATE_TTL = 75_000;
 const aiInFlight = new Set<string>();
 
-async function classifySystemStateWithAI(
+export async function classifySystemStateWithAI(
   deviceDbId: string,
   lastStatus: any,
   sensorRoles: Record<string, string>,
@@ -373,6 +373,9 @@ async function classifySystemStateWithAI(
     }
 
     const dataLines: string[] = [];
+    if (lastStatus.ctClamp?.amps != null) {
+      dataLines.push(`CT Clamp Current: ${lastStatus.ctClamp.amps}A (${lastStatus.ctClamp.watts}W)`);
+    }
     if (includeDeviceTemp) dataLines.push(`Device internal temp: ${deviceTempF!.toFixed(0)}°F (OVERHEATING ALERT)`);
     if (lastStatus.weather) {
       dataLines.push(`Outdoor: ${lastStatus.weather.outdoorTemp}°F, ${lastStatus.weather.outdoorHumidity}% RH`);
@@ -384,7 +387,7 @@ async function classifySystemStateWithAI(
       }
     }
 
-    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live sensor temperatures, weather data, and equipment info. Do NOT use device power/voltage/current — a separate current clamp will be added for that. Respond ONLY with valid JSON, no markdown.
+    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live sensor data. Use CT clamp current draw (if available) along with temperature sensors and weather data. Respond ONLY with valid JSON, no markdown.
 ${equipInfo}
 
 LIVE DATA:

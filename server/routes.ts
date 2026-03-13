@@ -2958,6 +2958,80 @@ Example response:
     }
   });
 
+  app.post("/api/arduino/readings", async (req, res) => {
+    try {
+      const { deviceId, deviceType, ctClamp, sensors } = req.body;
+      if (!deviceId) return res.status(400).json({ message: "deviceId required" });
+
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
+      if (!device) return res.status(404).json({ message: "Device not registered. Add it via the app first." });
+
+      const sensorData = (sensors || []).map((s: any) => ({
+        id: s.id,
+        type: s.type,
+        label: s.label || `${s.source} ${s.id}`,
+        tC: s.tC ?? null,
+        tF: s.tF ?? null,
+        rh: s.rh ?? null,
+        psi: s.psi ?? null,
+        source: s.source ?? null,
+      }));
+
+      const ctAmps = ctClamp?.amps ?? null;
+      const ctWatts = ctClamp?.watts ?? null;
+
+      await db.insert(shellyReadings).values({
+        deviceId,
+        customerId: device.customerId || null,
+        apower: ctWatts,
+        current: ctAmps,
+        voltage: null,
+        energyTotal: null,
+        deviceTempC: null,
+        sensorData,
+        online: "true",
+      });
+
+      const existingLastStatus = (device.lastStatus as any) || {};
+      const lastStatus: any = {
+        ...existingLastStatus,
+        online: true,
+        apower: ctWatts ?? existingLastStatus.apower ?? 0,
+        current: ctAmps ?? existingLastStatus.current ?? 0,
+        sensors: sensorData,
+        lastPollAt: new Date().toISOString(),
+        deviceType: deviceType || "arduino_r4",
+        ctClamp: ctClamp || null,
+      };
+
+      if (existingLastStatus.aiState) {
+        lastStatus.aiState = existingLastStatus.aiState;
+      }
+
+      await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, deviceId));
+
+      const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
+      const { classifySystemStateWithAI } = await import("./shelly-cloud");
+      classifySystemStateWithAI(deviceId, lastStatus, sensorRoles, device.customerId)
+        .then(aiResult => {
+          if (aiResult) {
+            lastStatus.aiState = aiResult;
+            db.update(shellyDevices)
+              .set({ lastStatus })
+              .where(eq(shellyDevices.id, deviceId))
+              .then(() => console.log(`[arduino-ai] ${device.name}: ${aiResult.state} (${aiResult.confidence})`))
+              .catch(() => {});
+          }
+        })
+        .catch(() => {});
+
+      res.json({ ok: true, sensorsReceived: sensorData.length, ctAmps, ctWatts });
+    } catch (err: any) {
+      console.error("[arduino] Readings error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/shelly/readings/cleanup", async (_req, res) => {
     try {
       const result = await cleanupOldReadings();

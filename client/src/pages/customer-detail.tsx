@@ -45,6 +45,7 @@ import {
   ChevronDown,
   ChevronUp,
   Gauge,
+  Cpu,
 } from "lucide-react";
 import type { Customer, Equipment, TestSession, Report, ShellyDevice, PredictiveAlert } from "@shared/schema";
 import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
@@ -1456,6 +1457,7 @@ export default function CustomerDetail() {
                     {setupStep.startsWith("new-") && "New Shelly Setup"}
                     {setupStep === "existing-scan" && "Find Existing Shelly"}
                     {setupStep === "manual" && "Manual Setup"}
+                    {setupStep === "arduino-setup" && "Arduino Sensor Hub"}
                   </DialogTitle>
                 </DialogHeader>
 
@@ -1503,6 +1505,21 @@ export default function CustomerDetail() {
                         <div>
                           <div className="font-medium text-sm">Enter IP Manually</div>
                           <div className="text-xs text-muted-foreground">I already know the device IP address</div>
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      className="w-full text-left border rounded-lg p-4 hover:bg-accent transition-colors cursor-pointer"
+                      onClick={() => setSetupStep("arduino-setup")}
+                      data-testid="button-setup-arduino"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-violet-500/10 flex items-center justify-center">
+                          <Cpu className="w-5 h-5 text-violet-500" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Arduino Sensor Hub</div>
+                          <div className="text-xs text-muted-foreground">UNO R4 WiFi with CT clamp, DS18B20, DHT22, pressure</div>
                         </div>
                       </div>
                     </button>
@@ -1837,6 +1854,81 @@ export default function CustomerDetail() {
                       >
                         {addGatewayMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
                         {!testResult?.online || testedIp !== gatewayIp ? "Test Device First" : "Add Monitor"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {setupStep === "arduino-setup" && (
+                  <div className="space-y-3">
+                    <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3 space-y-2">
+                      <div className="text-xs font-medium text-violet-600">Arduino UNO R4 WiFi Setup</div>
+                      <ol className="text-xs text-muted-foreground space-y-1 ml-4 list-decimal">
+                        <li>Flash the <span className="font-mono text-[10px]">hvac_sensor_hub.ino</span> sketch to your Arduino</li>
+                        <li>Update <span className="font-mono text-[10px]">config.h</span> with your WiFi credentials</li>
+                        <li>Enter the Arduino's IP address below (check Serial Monitor)</li>
+                        <li>The Device ID will be auto-generated when you add it</li>
+                      </ol>
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium">Arduino IP Address</label>
+                      <Input
+                        placeholder="10.0.0.50"
+                        value={gatewayIp}
+                        onChange={(e) => { setGatewayIp(e.target.value); setTestResult(null); }}
+                        className="mt-1"
+                        data-testid="input-arduino-ip"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium">Install Location</label>
+                      <Input
+                        placeholder="Condenser, Air Handler, Attic..."
+                        value={gatewayName}
+                        onChange={(e) => setGatewayName(e.target.value)}
+                        className="mt-1"
+                        data-testid="input-arduino-name"
+                      />
+                    </div>
+                    <div className="bg-muted/30 rounded-lg p-2 text-[10px] text-muted-foreground space-y-1">
+                      <div className="font-medium">Supported Sensors:</div>
+                      <div className="grid grid-cols-2 gap-x-2">
+                        <div>CT Current Clamp (analog)</div>
+                        <div>DS18B20 (OneWire)</div>
+                        <div>DHT22 (temp + humidity)</div>
+                        <div>Pressure Transducers (analog)</div>
+                      </div>
+                      <div className="mt-1">Connects via WiFi (direct POST) or BLE (phone relay)</div>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("choose")} data-testid="button-back-arduino">Back</Button>
+                      <Button
+                        className="flex-1"
+                        disabled={!gatewayIp || !gatewayName || addGatewayMutation.isPending}
+                        onClick={async () => {
+                          try {
+                            const resp = await apiRequest("POST", "/api/shelly/devices", {
+                              name: gatewayName,
+                              deviceIp: gatewayIp,
+                              deviceType: "arduino_r4",
+                              customerId: params.id,
+                            });
+                            const device = await resp.json();
+                            queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+                            setAddGatewayOpen(false);
+                            resetSetup();
+                            toast({
+                              title: "Arduino added!",
+                              description: `Device ID: ${device.id} — update config.h with this ID`,
+                            });
+                          } catch (err: any) {
+                            toast({ title: "Failed to add Arduino", description: err.message, variant: "destructive" });
+                          }
+                        }}
+                        data-testid="button-add-arduino"
+                      >
+                        {addGatewayMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Cpu className="w-4 h-4 mr-2" />}
+                        Add Arduino
                       </Button>
                     </div>
                   </div>
