@@ -53,7 +53,7 @@ export default function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">Dashboard</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              HVAC system diagnostics overview
+              HVAC system diagnostics overview <span className="text-xs opacity-50">(v3)</span>
             </p>
           </div>
           <Link href="/sessions">
