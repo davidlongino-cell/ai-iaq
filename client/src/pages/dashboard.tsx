@@ -32,9 +32,11 @@ interface DashboardSummary {
   recentDiagnostics: {
     id: string;
     sessionId: string;
-    title: string;
-    overallStatus: string;
-    summary: string;
+    parameter: string;
+    category: string;
+    value: number | null;
+    unit: string | null;
+    status: string;
   }[];
 }
 
@@ -241,10 +243,12 @@ export default function Dashboard() {
                       onClick={() => navigate(`/sessions/${diag.sessionId}`)}
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">{diag.title}</p>
-                        <p className="text-xs text-muted-foreground truncate">{diag.summary}</p>
+                        <p className="text-sm font-medium truncate">{diag.parameter}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {diag.category} {diag.value != null ? `- ${diag.value} ${diag.unit || ""}` : ""}
+                        </p>
                       </div>
-                      <StatusBadge status={diag.overallStatus as any} size="sm" />
+                      <StatusBadge status={diag.status as any} size="sm" />
                     </div>
                   ))}
                 </div>

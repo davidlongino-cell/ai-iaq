@@ -32,7 +32,7 @@ const statusConfig = {
 };
 
 export function StatusBadge({ status, label, size = "default" }: StatusBadgeProps) {
-  const config = statusConfig[status];
+  const config = statusConfig[status] || statusConfig.info;
   const Icon = config.icon;
 
   return (

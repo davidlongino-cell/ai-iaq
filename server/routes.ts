@@ -413,8 +413,8 @@ export async function registerRoutes(
       ]);
       const activeSessions = sessions.filter(s => s.status === "active").length;
       const completedSessions = sessions.filter(s => s.status === "completed").length;
-      const warnings = diagnostics.filter(d => d.overallStatus === "warning").length;
-      const failures = diagnostics.filter(d => d.overallStatus === "fail").length;
+      const warnings = diagnostics.filter(d => d.status === "warning").length;
+      const failures = diagnostics.filter(d => d.status === "fail").length;
       const recentSessions = sessions.slice(0, 5).map(s => ({
         id: s.id,
         name: s.name,
@@ -425,9 +425,11 @@ export async function registerRoutes(
       const recentDiagnostics = diagnostics.slice(0, 6).map(d => ({
         id: d.id,
         sessionId: d.sessionId,
-        title: d.title,
-        overallStatus: d.overallStatus,
-        summary: d.summary,
+        parameter: d.parameter,
+        category: d.category,
+        value: d.value,
+        unit: d.unit,
+        status: d.status,
       }));
       res.json({
         activeSessions,
