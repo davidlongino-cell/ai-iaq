@@ -4,8 +4,20 @@
 // ============================================================
 //  AI IAQ — Arduino HVAC Sensor Hub Configuration
 //  Board: Arduino UNO R4 WiFi (ABX00087)
-//  All WiFi/Device config is sent from the app via BLE
+//  WiFi + Device ID can be set here OR sent from app via BLE
 // ============================================================
+
+// --- WiFi (leave blank to configure via BLE from the app) ---
+#define WIFI_SSID       ""
+#define WIFI_PASSWORD   ""
+
+// --- Server ---
+#define SERVER_HOST     "hvacpro.replit.app"
+#define DEVICE_ID       ""
+#define API_KEY         ""
+
+// --- Poll interval (ms) ---
+#define POLL_INTERVAL_MS  15000
 
 // --- Pin assignments ---
 #define PIN_DS18B20       2
@@ -36,17 +48,16 @@
 // --- DS18B20 max sensors on bus ---
 #define MAX_DS18B20       4
 
-// --- Poll interval (ms) ---
-#define POLL_INTERVAL_MS  15000
-
 // --- Enable/disable sensors ---
 #define ENABLE_DS18B20    true
 #define ENABLE_DHT22      true
 #define ENABLE_CT_CLAMP   true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
+#define ENABLE_BLE        true
+#define ENABLE_WIFI       true
 
-// --- EEPROM addresses ---
+// --- EEPROM addresses for BLE provisioning ---
 #define EEPROM_MAGIC_ADDR     0
 #define EEPROM_SSID_ADDR      4
 #define EEPROM_PASS_ADDR      68

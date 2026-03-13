@@ -184,6 +184,94 @@ export async function discoverThingsWithSensors(): Promise<any[]> {
   return results;
 }
 
+export async function createThing(name: string, deviceId?: string, timezone?: string): Promise<any> {
+  const body: any = { name, timezone: timezone || "America/New_York" };
+  if (deviceId) body.device_id = deviceId;
+  return apiCall("/things", "PUT", body);
+}
+
+export async function updateThing(thingId: string, updates: any): Promise<any> {
+  return apiCall(`/things/${thingId}`, "POST", updates);
+}
+
+export async function deleteThing(thingId: string): Promise<void> {
+  const token = await getAccessToken();
+  const resp = await fetch(`${API_BASE}/things/${thingId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!resp.ok && resp.status !== 404) {
+    const text = await resp.text();
+    throw new Error(`Arduino Cloud API ${resp.status}: ${text}`);
+  }
+}
+
+export async function createProperty(
+  thingId: string,
+  name: string,
+  variableName: string,
+  type: string,
+  permission: "READ_WRITE" | "READ_ONLY" = "READ_WRITE",
+  updateStrategy: "ON_CHANGE" | "TIMED" = "ON_CHANGE"
+): Promise<any> {
+  return apiCall(`/things/${thingId}/properties`, "PUT", {
+    name,
+    variable_name: variableName,
+    type,
+    permission,
+    update_strategy: updateStrategy,
+  });
+}
+
+export async function publishPropertyValue(thingId: string, propertyId: string, value: any): Promise<any> {
+  return apiCall(`/things/${thingId}/properties/${propertyId}/publish`, "PUT", { value });
+}
+
+const HVAC_SENSOR_PROPERTIES = [
+  { name: "CT Amps", variable_name: "ct_amps", type: "FLOAT" },
+  { name: "CT Watts", variable_name: "ct_watts", type: "FLOAT" },
+  { name: "Supply Temp", variable_name: "supply_temp_f", type: "FLOAT" },
+  { name: "Return Temp", variable_name: "return_temp_f", type: "FLOAT" },
+  { name: "Suction Temp", variable_name: "suction_temp_f", type: "FLOAT" },
+  { name: "Liquid Temp", variable_name: "liquid_temp_f", type: "FLOAT" },
+  { name: "Ambient Temp", variable_name: "ambient_temp_f", type: "FLOAT" },
+  { name: "Ambient Humidity", variable_name: "ambient_humidity", type: "FLOAT" },
+  { name: "Suction PSI", variable_name: "suction_psi", type: "FLOAT" },
+  { name: "Discharge PSI", variable_name: "discharge_psi", type: "FLOAT" },
+];
+
+export async function provisionHVACThing(
+  customerName: string,
+  locationName: string,
+  deviceId?: string
+): Promise<{ thing: any; properties: any[] }> {
+  const thingName = `${customerName} - ${locationName}`;
+  console.log(`[arduino-cloud] Provisioning Thing: ${thingName}`);
+
+  const thing = await createThing(thingName, deviceId);
+  console.log(`[arduino-cloud] Thing created: ${thing.id}`);
+
+  const properties: any[] = [];
+  for (const prop of HVAC_SENSOR_PROPERTIES) {
+    try {
+      const created = await createProperty(
+        thing.id,
+        prop.name,
+        prop.variable_name,
+        prop.type,
+        "READ_WRITE",
+        "ON_CHANGE"
+      );
+      properties.push(created);
+      console.log(`[arduino-cloud]   Property: ${prop.variable_name} → ${created.id}`);
+    } catch (err: any) {
+      console.error(`[arduino-cloud]   Failed: ${prop.variable_name}: ${err.message}`);
+    }
+  }
+
+  return { thing, properties };
+}
+
 export function isConfigured(): boolean {
   return !!(process.env.ARDUINO_CLOUD_CLIENT_ID && process.env.ARDUINO_CLOUD_CLIENT_SECRET);
 }

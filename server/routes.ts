@@ -3103,6 +3103,57 @@ Example response:
     }
   });
 
+  app.post("/api/arduino/cloud/provision", async (req, res) => {
+    try {
+      const { customerName, locationName, customerId, arduinoDeviceId } = req.body;
+      if (!customerName || !locationName || !customerId) {
+        return res.status(400).json({ message: "customerName, locationName, and customerId required" });
+      }
+
+      const { provisionHVACThing } = await import("./arduino-cloud");
+      const { thing, properties } = await provisionHVACThing(customerName, locationName, arduinoDeviceId);
+
+      const [device] = await db.insert(shellyDevices).values({
+        name: locationName,
+        deviceType: "arduino_cloud",
+        customerId,
+        cloudDeviceId: arduinoDeviceId || thing.id,
+        cloudEnabled: "true",
+        lastStatus: {
+          online: false,
+          arduinoCloud: {
+            thingId: thing.id,
+            thingName: thing.name,
+            deviceId: arduinoDeviceId || null,
+            provisionedAt: new Date().toISOString(),
+            propertyMap: properties.reduce((acc: any, p: any) => {
+              acc[p.variable_name] = p.id;
+              return acc;
+            }, {}),
+          },
+        } as any,
+      }).returning();
+
+      res.json({
+        ok: true,
+        device,
+        arduinoCloud: {
+          thingId: thing.id,
+          thingName: thing.name,
+          propertiesCreated: properties.length,
+          properties: properties.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            variable_name: p.variable_name,
+          })),
+        },
+      });
+    } catch (err: any) {
+      console.error("[arduino-cloud] Provision error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/arduino/cloud/discover", async (_req, res) => {
     try {
       const { discoverThingsWithSensors } = await import("./arduino-cloud");

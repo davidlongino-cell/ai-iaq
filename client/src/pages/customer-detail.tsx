@@ -52,15 +52,26 @@ import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud, Plus, Cpu, Search } from "lucide-react";
 
 function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
+  const [mode, setMode] = useState<"choose" | "link" | "provision">("choose");
   const [discovering, setDiscovering] = useState(false);
   const [things, setThings] = useState<any[]>([]);
   const [selectedThing, setSelectedThing] = useState<any>(null);
   const [locationName, setLocationName] = useState("");
   const [adding, setAdding] = useState(false);
+  const [provisionResult, setProvisionResult] = useState<any>(null);
+
+  const { data: customer } = useQuery<Customer>({
+    queryKey: ["/api/customers", customerId],
+    queryFn: async () => {
+      const res = await fetch(resolveUrl(`/api/customers/${customerId}`));
+      return res.json();
+    },
+    enabled: !!customerId,
+  });
 
   const discover = async () => {
     setDiscovering(true);
@@ -70,7 +81,7 @@ function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string;
       const data = await resp.json();
       setThings(data);
       if (data.length === 0) {
-        toast({ title: "No Things found", description: "Make sure your Arduino is set up in Arduino IoT Cloud" });
+        toast({ title: "No Things found", description: "No existing Things in your Arduino Cloud account" });
       }
     } catch (err: any) {
       toast({ title: "Discovery failed", description: err.message, variant: "destructive" });
@@ -88,6 +99,7 @@ function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string;
         deviceType: "arduino_cloud",
         customerId,
         cloudDeviceId: selectedThing.deviceId || selectedThing.thingId,
+        cloudEnabled: "true",
       });
       const device = await resp.json();
 
@@ -112,25 +124,137 @@ function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string;
     }
   };
 
+  const provisionNew = async () => {
+    if (!locationName) return;
+    setAdding(true);
+    try {
+      const resp = await apiRequest("POST", "/api/arduino/cloud/provision", {
+        customerName: customer?.name || "Customer",
+        locationName,
+        customerId,
+      });
+      const data = await resp.json();
+      setProvisionResult(data);
+      toast({
+        title: "Arduino Cloud setup complete!",
+        description: `Created "${data.arduinoCloud.thingName}" with ${data.arduinoCloud.propertiesCreated} sensor variables`,
+      });
+      onDone();
+    } catch (err: any) {
+      toast({ title: "Provisioning failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  if (mode === "choose") {
+    return (
+      <div className="space-y-3">
+        <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3">
+          <div className="text-xs font-medium text-violet-600 mb-1">Arduino IoT Cloud</div>
+          <div className="text-[10px] text-muted-foreground">
+            Set up an Arduino Cloud sensor hub for this customer. Everything is configured from here.
+          </div>
+        </div>
+        <button
+          className="w-full text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+          onClick={() => setMode("provision")}
+          data-testid="button-provision-new"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-violet-500/10 flex items-center justify-center">
+              <Plus className="w-4 h-4 text-violet-500" />
+            </div>
+            <div>
+              <div className="font-medium text-xs">Create New Sensor Hub</div>
+              <div className="text-[10px] text-muted-foreground">Auto-creates a Thing with all HVAC sensor variables in Arduino Cloud</div>
+            </div>
+          </div>
+        </button>
+        <button
+          className="w-full text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+          onClick={() => { setMode("link"); discover(); }}
+          data-testid="button-link-existing"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center">
+              <Search className="w-4 h-4 text-blue-500" />
+            </div>
+            <div>
+              <div className="font-medium text-xs">Link Existing Thing</div>
+              <div className="text-[10px] text-muted-foreground">Connect a Thing that's already set up in Arduino Cloud</div>
+            </div>
+          </div>
+        </button>
+        <Button variant="outline" className="w-full" onClick={onBack} data-testid="button-back-arduino-cloud">Back</Button>
+      </div>
+    );
+  }
+
+  if (mode === "provision") {
+    return (
+      <div className="space-y-3">
+        <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3 space-y-2">
+          <div className="text-xs font-medium text-violet-600">Create HVAC Sensor Hub</div>
+          <div className="text-[10px] text-muted-foreground">
+            This will create a new Thing in Arduino Cloud for <span className="font-medium">{customer?.name || "this customer"}</span> with all HVAC sensor variables pre-configured:
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground mt-1">
+            <div>• CT Amps / Watts</div>
+            <div>• Supply Temp</div>
+            <div>• Return Temp</div>
+            <div>• Suction Temp</div>
+            <div>• Liquid Temp</div>
+            <div>• Ambient Temp</div>
+            <div>• Ambient Humidity</div>
+            <div>• Suction PSI</div>
+            <div>• Discharge PSI</div>
+          </div>
+        </div>
+        <div>
+          <label className="text-xs font-medium">Install Location</label>
+          <Input
+            placeholder="Condenser, Air Handler, Attic..."
+            value={locationName}
+            onChange={(e) => setLocationName(e.target.value)}
+            className="mt-1"
+            data-testid="input-provision-location"
+          />
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={() => setMode("choose")} data-testid="button-back-provision">Back</Button>
+          <Button
+            className="flex-1"
+            disabled={!locationName || adding}
+            onClick={provisionNew}
+            data-testid="button-create-hub"
+          >
+            {adding ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Cpu className="w-4 h-4 mr-2" />}
+            {adding ? "Creating..." : "Create Hub"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
-      <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3">
-        <div className="text-xs font-medium text-violet-600 mb-1">Arduino IoT Cloud</div>
+      <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-3">
+        <div className="text-xs font-medium text-blue-600 mb-1">Link Existing Thing</div>
         <div className="text-[10px] text-muted-foreground">
-          Discover Things from your Arduino Cloud account and link them to this customer for live monitoring.
+          Select a Thing from your Arduino Cloud account to link to this customer.
         </div>
       </div>
 
-      {things.length === 0 && (
-        <Button
-          className="w-full"
-          variant="outline"
-          onClick={discover}
-          disabled={discovering}
-          data-testid="button-discover-things"
-        >
-          {discovering ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Search className="w-4 h-4 mr-2" />}
-          {discovering ? "Discovering..." : "Discover Things"}
+      {things.length === 0 && discovering && (
+        <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
+          <Loader2 className="w-4 h-4 animate-spin mr-2" /> Discovering Things...
+        </div>
+      )}
+
+      {things.length === 0 && !discovering && (
+        <Button className="w-full" variant="outline" onClick={discover} data-testid="button-retry-discover">
+          <Search className="w-4 h-4 mr-2" /> Retry Discovery
         </Button>
       )}
 
@@ -186,7 +310,7 @@ function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string;
       )}
 
       <div className="flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onBack} data-testid="button-back-arduino-cloud">Back</Button>
+        <Button variant="outline" className="flex-1" onClick={() => setMode("choose")} data-testid="button-back-link">Back</Button>
         {selectedThing && (
           <Button
             className="flex-1"
