@@ -998,7 +998,7 @@ Example response:
         }
 
         const custDevices = await db.select().from(shellyDevices).where(eq(shellyDevices.customerId, customer.id));
-        const hasRemoteMonitoring = custDevices.some(d => d.webhookConfigured === "true");
+        const hasRemoteMonitoring = custDevices.some(d => d.webhookConfigured === "true" || d.cloudEnabled === "true");
         const shellyLive = custDevices.map(dev => {
           const ls = dev.lastStatus as any;
           return {
@@ -1010,7 +1010,7 @@ Example response:
             apower: ls?.apower ?? null,
             voltage: ls?.voltage ?? null,
             healthScore: dev.healthScore ?? 100,
-            remoteEnabled: dev.webhookConfigured === "true",
+            remoteEnabled: dev.webhookConfigured === "true" || dev.cloudEnabled === "true",
           };
         });
 
