@@ -4,6 +4,10 @@ const config: CapacitorConfig = {
   appId: 'com.absolutebestair.hvacpro',
   appName: 'HVAC Pro',
   webDir: 'dist/public',
+  server: {
+    url: 'https://hvacpro.replit.app',
+    cleartext: false
+  },
   ios: {
     scheme: 'HVAC Pro',
     contentInset: 'automatic',
