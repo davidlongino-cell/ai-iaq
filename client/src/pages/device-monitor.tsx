@@ -382,6 +382,97 @@ export default function DeviceMonitor() {
         ))}
       </div>
 
+      {lastStatus && (() => {
+        const power = lastStatus.apower ?? 0;
+        const pollAt = lastStatus.lastPollAt ? new Date(lastStatus.lastPollAt) : null;
+        const pollAgo = pollAt ? Math.round((Date.now() - pollAt.getTime()) / 1000) : null;
+        const relayOn = lastStatus.relayOn === true;
+
+        let systemState = "Idle";
+        let stateColor = "text-muted-foreground";
+        let stateBg = "bg-muted/30";
+        let stateIcon = "⏸";
+        if (!isOnline) {
+          systemState = "Offline";
+          stateColor = "text-red-500";
+          stateBg = "bg-red-500/10";
+          stateIcon = "🔴";
+        } else if (power > 500) {
+          systemState = "Running — High Load";
+          stateColor = "text-emerald-600";
+          stateBg = "bg-emerald-500/10";
+          stateIcon = "🟢";
+        } else if (power > 50) {
+          systemState = "Running";
+          stateColor = "text-emerald-600";
+          stateBg = "bg-emerald-500/10";
+          stateIcon = "🟢";
+        } else if (power > 5) {
+          systemState = "Standby";
+          stateColor = "text-yellow-600";
+          stateBg = "bg-yellow-500/10";
+          stateIcon = "🟡";
+        } else {
+          systemState = relayOn ? "Relay On — No Load" : "Idle";
+          stateColor = relayOn ? "text-yellow-600" : "text-muted-foreground";
+          stateBg = relayOn ? "bg-yellow-500/10" : "bg-muted/30";
+          stateIcon = relayOn ? "🟡" : "⚪";
+        }
+
+        const formatPollAgo = (s: number) => {
+          if (s < 60) return `${s}s ago`;
+          if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+          return `${Math.floor(s / 3600)}h ago`;
+        };
+
+        return (
+          <Card className={`border ${isOnline ? "border-emerald-500/30" : "border-red-500/30"}`} data-testid="card-system-status">
+            <CardContent className="p-3">
+              <div className="flex items-center gap-3">
+                <div className={`w-12 h-12 rounded-lg flex items-center justify-center text-xl ${stateBg}`}>
+                  {stateIcon}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-sm font-semibold ${stateColor}`} data-testid="text-system-state">{systemState}</span>
+                    {isOnline && (
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] text-muted-foreground mt-0.5">
+                    {pollAt && (
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Last reading: {pollAgo != null ? formatPollAgo(pollAgo) : "—"}
+                      </span>
+                    )}
+                    {isOnline && (
+                      <span className="flex items-center gap-1">
+                        <Zap className="w-3 h-3" />
+                        {power.toFixed(0)}W
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className={`text-[10px] uppercase tracking-wider font-medium ${isOnline ? "text-emerald-600" : "text-red-500"}`}>
+                    {isOnline ? "LIVE" : "DISCONNECTED"}
+                  </div>
+                  {lastStatus.source && (
+                    <div className="text-[9px] text-muted-foreground mt-0.5">
+                      via {lastStatus.source === "cloud" ? "Cloud" : "Local"}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       {isOnline && lastStatus && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Card>
