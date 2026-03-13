@@ -392,14 +392,47 @@ export function startAutoCloudPolling(intervalMs = 60000) {
 
       if (cloudDevices.length === 0) return;
 
+      const byCloudId = new Map<string, typeof cloudDevices>();
+      for (const device of cloudDevices) {
+        if (!device.cloudDeviceId) continue;
+        const key = `${device.cloudServer}|${device.cloudDeviceId}`;
+        if (!byCloudId.has(key)) byCloudId.set(key, []);
+        byCloudId.get(key)!.push(device);
+      }
+
       let polled = 0;
       let failed = 0;
-      for (const device of cloudDevices) {
+      for (const [, devices] of byCloudId) {
+        const primary = devices[0];
         try {
-          await pollDeviceViaCloud(device.id);
+          const status = await pollDeviceViaCloud(primary.id);
           polled++;
+          if (status && devices.length > 1) {
+            const [polledDevice] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, primary.id));
+            if (polledDevice?.lastStatus) {
+              for (let i = 1; i < devices.length; i++) {
+                let weather: WeatherData | null = null;
+                if (devices[i].customerId) {
+                  const coords = await geocodeAndCacheCustomer(devices[i].customerId);
+                  if (coords) weather = await fetchWeatherForCoords(coords.lat, coords.lng);
+                }
+                const sharedStatus: any = { ...(polledDevice.lastStatus as any) };
+                if (weather) {
+                  sharedStatus.weather = {
+                    outdoorTemp: weather.temperature,
+                    outdoorHumidity: weather.humidity,
+                    dewPoint: weather.dewPoint,
+                  };
+                }
+                await db.update(shellyDevices)
+                  .set({ lastStatus: sharedStatus })
+                  .where(eq(shellyDevices.id, devices[i].id));
+                polled++;
+              }
+            }
+          }
         } catch (e: any) {
-          failed++;
+          failed += devices.length;
         }
       }
       if (polled > 0 || failed > 0) {
