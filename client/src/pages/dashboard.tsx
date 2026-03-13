@@ -42,7 +42,7 @@ interface DashboardSummary {
 
 export default function Dashboard() {
   const [, navigate] = useLocation();
-  const { data, isLoading } = useQuery<DashboardSummary>({
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardSummary>({
     queryKey: ["/api/dashboard/summary"],
   });
 
@@ -63,6 +63,16 @@ export default function Dashboard() {
             </Button>
           </Link>
         </div>
+
+        {isError && (
+          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-sm" data-testid="dashboard-error">
+            <p className="font-medium text-destructive">Failed to load dashboard data</p>
+            <p className="text-muted-foreground mt-1">{(error as Error)?.message || "Network error"}</p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/sessions")} data-testid="card-active-sessions">
