@@ -372,11 +372,7 @@ async function classifySystemStateWithAI(
       }
     }
 
-    const dataLines: string[] = [
-      `Power: ${lastStatus.apower ?? 0}W`,
-      `Voltage: ${lastStatus.voltage ?? 0}V`,
-      `Current: ${lastStatus.current ?? 0}A`,
-    ];
+    const dataLines: string[] = [];
     if (includeDeviceTemp) dataLines.push(`Device internal temp: ${deviceTempF!.toFixed(0)}°F (OVERHEATING ALERT)`);
     if (lastStatus.weather) {
       dataLines.push(`Outdoor: ${lastStatus.weather.outdoorTemp}°F, ${lastStatus.weather.outdoorHumidity}% RH`);
@@ -388,15 +384,20 @@ async function classifySystemStateWithAI(
       }
     }
 
-    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live monitoring data. Respond ONLY with valid JSON, no markdown.
+    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live sensor temperatures, weather data, and equipment info. Do NOT use device power/voltage/current — a separate current clamp will be added for that. Respond ONLY with valid JSON, no markdown.
 ${equipInfo}
 
 LIVE DATA:
 ${dataLines.join("\n")}
 
 Classify into exactly ONE state and provide a short technician insight (1 sentence).
+Use supply/return temperature split and suction/liquid line temps to determine state:
+- Cooling: supply significantly cooler than return (typically 15-22°F split), suction line cold
+- Heating: supply warmer than return
+- Fan only: supply ≈ return (minimal split)
+- Idle/standby: no meaningful temperature differential or no sensor data available
 
-States: "cooling" (active cooling cycle), "heating" (active heating cycle), "fan_only" (blower running, no compressor), "defrost" (defrost cycle), "startup" (compressor startup surge), "standby" (control board power only), "idle" (system off/minimal draw), "running_unknown" (significant power but unclear mode)${includeDeviceTemp ? ', "overheat_alert" (device temp dangerously high)' : ""}
+States: "cooling" (active cooling cycle), "heating" (active heating cycle), "fan_only" (blower running, no compressor), "defrost" (defrost cycle), "standby" (system idle, no activity), "idle" (system off), "running_unknown" (unclear mode from available data)${includeDeviceTemp ? ', "overheat_alert" (device temp dangerously high)' : ""}
 
 Respond: {"state":"...","label":"...","insight":"...","confidence":"high|medium|low"}`;
 

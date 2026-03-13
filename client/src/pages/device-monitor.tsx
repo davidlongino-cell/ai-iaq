@@ -475,26 +475,11 @@ export default function DeviceMonitor() {
           } else {
             stateColor = "text-emerald-600"; stateBg = "bg-emerald-500/10"; stateIcon = "🟢";
           }
-        } else if (power > 500) {
-          systemState = "Running — High Load";
-          stateColor = "text-emerald-600";
-          stateBg = "bg-emerald-500/10";
-          stateIcon = "🟢";
-        } else if (power > 50) {
-          systemState = "Running";
-          stateColor = "text-emerald-600";
-          stateBg = "bg-emerald-500/10";
-          stateIcon = "🟢";
-        } else if (power > 5) {
-          systemState = "Standby";
-          stateColor = "text-yellow-600";
-          stateBg = "bg-yellow-500/10";
-          stateIcon = "🟡";
         } else {
-          systemState = relayOn ? "Relay On — No Load" : "Idle";
-          stateColor = relayOn ? "text-yellow-600" : "text-muted-foreground";
-          stateBg = relayOn ? "bg-yellow-500/10" : "bg-muted/30";
-          stateIcon = relayOn ? "🟡" : "⚪";
+          systemState = "Awaiting AI Classification";
+          stateColor = "text-muted-foreground";
+          stateBg = "bg-muted/30";
+          stateIcon = "⏸";
         }
 
         const formatPollAgo = (s: number) => {
