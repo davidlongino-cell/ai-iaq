@@ -4,6 +4,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { seedDatabase } from "./seed";
+import { startAutoCloudPolling } from "./shelly-cloud";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -104,6 +105,8 @@ app.use((req, res, next) => {
   } catch (e) {
     console.error("Seed error:", e);
   }
+
+  startAutoCloudPolling(60000);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

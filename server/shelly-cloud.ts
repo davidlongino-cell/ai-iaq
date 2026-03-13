@@ -275,3 +275,45 @@ export async function autoLinkAllDevices(server: string): Promise<{ linked: numb
 export function isCloudConfigured(): boolean {
   return !!SHELLY_CLOUD_AUTH_KEY;
 }
+
+let autoPollingInterval: ReturnType<typeof setInterval> | null = null;
+
+export function startAutoCloudPolling(intervalMs = 60000) {
+  if (autoPollingInterval) {
+    clearInterval(autoPollingInterval);
+  }
+  if (!SHELLY_CLOUD_AUTH_KEY) {
+    console.log("[shelly-cloud] No auth key configured, skipping auto-polling");
+    return;
+  }
+
+  console.log(`[shelly-cloud] Starting auto cloud polling every ${intervalMs / 1000}s`);
+
+  const pollAllCloudDevices = async () => {
+    try {
+      const cloudDevices = await db.select().from(shellyDevices)
+        .where(eq(shellyDevices.cloudEnabled, "true"));
+
+      if (cloudDevices.length === 0) return;
+
+      let polled = 0;
+      let failed = 0;
+      for (const device of cloudDevices) {
+        try {
+          await pollDeviceViaCloud(device.id);
+          polled++;
+        } catch (e: any) {
+          failed++;
+        }
+      }
+      if (polled > 0 || failed > 0) {
+        console.log(`[shelly-cloud] Auto-poll: ${polled} succeeded, ${failed} failed`);
+      }
+    } catch (err: any) {
+      console.error("[shelly-cloud] Auto-poll error:", err.message);
+    }
+  };
+
+  pollAllCloudDevices();
+  autoPollingInterval = setInterval(pollAllCloudDevices, intervalMs);
+}
