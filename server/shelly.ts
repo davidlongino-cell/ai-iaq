@@ -82,6 +82,31 @@ export async function pollShellyDevice(
           rh: value?.rh ?? null,
         });
       }
+      if (key.startsWith("dht:")) {
+        const sensorId = parseInt(key.split(":")[1]);
+        if (value?.tC != null || value?.tF != null) {
+          const label = mapping[`dhtTemp${sensorId}`] || `DHT Temp ${sensorId}`;
+          sensors.push({
+            id: 200 + sensorId,
+            type: "temperature",
+            label,
+            tC: value.tC ?? null,
+            tF: value.tF ?? null,
+            rh: null,
+          });
+        }
+        if (value?.rh != null) {
+          const label = mapping[`dhtHumidity${sensorId}`] || `DHT Humidity ${sensorId}`;
+          sensors.push({
+            id: 300 + sensorId,
+            type: "humidity",
+            label,
+            tC: null,
+            tF: null,
+            rh: value.rh,
+          });
+        }
+      }
     }
 
     return {

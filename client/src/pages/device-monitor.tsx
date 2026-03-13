@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
 import { useGoBack } from "@/hooks/use-go-back";
@@ -240,6 +240,66 @@ export default function DeviceMonitor() {
       queryClient.invalidateQueries({ queryKey: ["/api/predictive/health", params.id] });
     },
   });
+
+  const localPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const doLocalPoll = useCallback(async () => {
+    if (!device || !device.deviceIp) return;
+    if (device.cloudEnabled === "true" && device.cloudDeviceId) return;
+    try {
+      const rpcUrl = `http://${device.deviceIp}/rpc/Shelly.GetStatus`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(rpcUrl, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return;
+      const statusData = await res.json();
+      const switchData = statusData["switch:0"] || {};
+      const sensors: any[] = [];
+      for (const [key, value] of Object.entries(statusData)) {
+        if (key.startsWith("temperature:")) {
+          const sId = parseInt(key.split(":")[1]);
+          sensors.push({ id: sId, type: "temperature", label: `Sensor ${sId}`, tC: (value as any)?.tC ?? null, tF: (value as any)?.tF ?? null, rh: null });
+        }
+        if (key.startsWith("humidity:")) {
+          const sId = parseInt(key.split(":")[1]);
+          sensors.push({ id: sId, type: "humidity", label: `Humidity ${sId}`, tC: null, tF: null, rh: (value as any)?.rh ?? null });
+        }
+        if (key.startsWith("dht:")) {
+          const sId = parseInt(key.split(":")[1]);
+          const v = value as any;
+          if (v?.tC != null || v?.tF != null) {
+            sensors.push({ id: 200 + sId, type: "temperature", label: `DHT Temp ${sId}`, tC: v.tC ?? null, tF: v.tF ?? null, rh: null });
+          }
+          if (v?.rh != null) {
+            sensors.push({ id: 300 + sId, type: "humidity", label: `DHT Humidity ${sId}`, tC: null, tF: null, rh: v.rh });
+          }
+        }
+      }
+      await apiRequest("POST", "/api/shelly/readings/log", {
+        deviceId: device.id,
+        customerId: device.customerId,
+        apower: switchData.apower ?? 0,
+        voltage: switchData.voltage ?? 0,
+        current: switchData.current ?? 0,
+        energyTotal: switchData.aenergy?.total ?? 0,
+        deviceTempC: switchData.temperature?.tC ?? null,
+        sensorData: sensors,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices", params.id] });
+    } catch {
+    }
+  }, [device, params.id]);
+
+  useEffect(() => {
+    if (!device || !device.deviceIp) return;
+    if (device.cloudEnabled === "true" && device.cloudDeviceId) return;
+    doLocalPoll();
+    localPollRef.current = setInterval(doLocalPoll, 15000);
+    return () => {
+      if (localPollRef.current) clearInterval(localPollRef.current);
+    };
+  }, [device?.id, device?.cloudEnabled, device?.deviceIp, doLocalPoll]);
 
   const [monitorAiAnalysis, setMonitorAiAnalysis] = useState<any>(null);
   const [monitorAiLoading, setMonitorAiLoading] = useState(false);

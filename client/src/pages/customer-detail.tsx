@@ -1067,6 +1067,16 @@ export default function CustomerDetail() {
             const sId = parseInt(key.split(":")[1]);
             sensors.push({ id: sId, type: "humidity", label: `Humidity ${sId}`, tC: null, tF: null, rh: (value as any)?.rh ?? null });
           }
+          if (key.startsWith("dht:")) {
+            const sId = parseInt(key.split(":")[1]);
+            const v = value as any;
+            if (v?.tC != null || v?.tF != null) {
+              sensors.push({ id: 200 + sId, type: "temperature", label: `DHT Temp ${sId}`, tC: v.tC ?? null, tF: v.tF ?? null, rh: null });
+            }
+            if (v?.rh != null) {
+              sensors.push({ id: 300 + sId, type: "humidity", label: `DHT Humidity ${sId}`, tC: null, tF: null, rh: v.rh });
+            }
+          }
         }
         const result = {
           online: true,
