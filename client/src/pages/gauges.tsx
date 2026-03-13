@@ -45,7 +45,7 @@ import { getSatTemp, calculateSuperheat, calculateSubcooling, calculatePerforman
 import type { HvacRecommendation, PotentialCause } from "@/lib/hvac-diagnostics";
 import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { subscribeToSession, onSessionMessage, disconnectWs, sendWsMessage } from "@/lib/websocket";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
@@ -356,7 +356,7 @@ export default function Gauges() {
     if (!make) return;
     setWarrantyLoading(prev => ({ ...prev, [unitType]: true }));
     try {
-      const res = await fetch("/api/warranty-check", {
+      const res = await fetch(resolveUrl("/api/warranty-check"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ make, specs }),
@@ -386,7 +386,7 @@ export default function Gauges() {
   ]);
 
   useEffect(() => {
-    fetch("/api/turn-credentials")
+    fetch(resolveUrl("/api/turn-credentials"))
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.iceServers?.length) {

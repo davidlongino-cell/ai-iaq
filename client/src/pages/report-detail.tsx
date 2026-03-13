@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { isCapacitorNative } from "@/lib/testo-ble";
+import { resolveUrl } from "@/lib/queryClient";
 import {
   ArrowLeft,
   Download,
@@ -61,7 +62,7 @@ export default function ReportDetail() {
     if (!report) return;
     setDownloading(true);
     try {
-      const pdfUrl = `/api/reports/${report.id}/pdf`;
+      const pdfUrl = resolveUrl(`/api/reports/${report.id}/pdf`);
       const fileName = `HVAC_Pro_Report_${new Date(report.createdAt).toISOString().slice(0, 10)}.pdf`;
 
       if (isCapacitorNative()) {

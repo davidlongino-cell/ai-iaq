@@ -188,7 +188,7 @@ export default function LiveView() {
   ]);
 
   useEffect(() => {
-    fetch("/api/turn-credentials")
+    fetch(resolveUrl("/api/turn-credentials"))
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data?.iceServers?.length) {
