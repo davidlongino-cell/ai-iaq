@@ -2985,9 +2985,13 @@ export default function CustomerDetail() {
               className="flex-1"
               disabled={!peripheralDialog.selectedType || addonLoading[peripheralDialog.deviceId]}
               onClick={async () => {
-                const device = shellyDevices?.find((d: ShellyDevice) => d.id === peripheralDialog.deviceId);
-                if (!device) return;
+                const device = shellyDevicesList?.find((d: ShellyDevice) => d.id === peripheralDialog.deviceId);
+                if (!device) {
+                  toast({ title: "Device not found", variant: "destructive" });
+                  return;
+                }
                 const selectedType = peripheralDialog.selectedType;
+                toast({ title: `Adding ${selectedType}...`, description: `Sending command to ${device.deviceIp}` });
                 setPeripheralDialog(prev => ({ ...prev, open: false }));
                 try {
                   await addPeripheral(device, selectedType);
