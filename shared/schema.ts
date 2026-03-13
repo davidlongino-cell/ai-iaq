@@ -510,6 +510,8 @@ export const commissioningBaselines = pgTable("commissioning_baselines", {
   baselineType: text("baseline_type").notNull().default("commissioning"),
   systemType: text("system_type"),
   refrigerantType: text("refrigerant_type"),
+  tonnage: real("tonnage"),
+  seerRating: text("seer_rating"),
   superheat: real("superheat"),
   subcooling: real("subcooling"),
   tempSplit: real("temp_split"),

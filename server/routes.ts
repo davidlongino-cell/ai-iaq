@@ -3409,6 +3409,8 @@ Example response:
         baselineType,
         systemType: session.systemType,
         refrigerantType: session.refrigerantType,
+        tonnage: session.nominalTonnage,
+        seerRating: session.seerRating,
         superheat: reading.superheat,
         subcooling: reading.subcooling,
         tempSplit,
@@ -3640,9 +3642,28 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
         sensors: sensorData,
       };
 
+      let equipmentInfo: Record<string, any> = {};
+      if (baseline) {
+        if (baseline.tonnage) equipmentInfo.tonnage = baseline.tonnage;
+        if (baseline.seerRating) equipmentInfo.seerRating = baseline.seerRating;
+        if (baseline.systemType) equipmentInfo.systemType = baseline.systemType;
+        if (baseline.refrigerantType) equipmentInfo.refrigerantType = baseline.refrigerantType;
+      }
+      if (device.customerId && !equipmentInfo.seerRating) {
+        const custEquip = await db.select().from(equipment).where(eq(equipment.customerId, device.customerId)).limit(1);
+        if (custEquip.length > 0) {
+          const specs = custEquip[0].specs as any;
+          if (specs?.seerRating) equipmentInfo.seerRating = specs.seerRating;
+          if (specs?.tonnage) equipmentInfo.tonnage = specs.tonnage;
+          if (custEquip[0].type) equipmentInfo.systemType = custEquip[0].type;
+        }
+      }
+
       let prompt: string;
       if (baseline) {
         prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. A commissioning baseline exists for this system.
+
+EQUIPMENT: ${JSON.stringify(equipmentInfo)}
 
 COMMISSIONING BASELINE (from ${baseline.createdAt}):
 ${JSON.stringify({
@@ -3655,15 +3676,17 @@ ${JSON.stringify({
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Compare current monitoring data against the commissioning baseline. Account for differences in outdoor temperature. Provide a brief JSON assessment:
+Compare current monitoring data against the commissioning baseline. Use the equipment SEER rating and tonnage to evaluate whether power draw and capacity metrics are reasonable for this unit's rated efficiency. Account for differences in outdoor temperature. Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."]}`;
       } else {
         prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. No commissioning baseline exists — use assumptive industry standards.
 
+${Object.keys(equipmentInfo).length > 0 ? `EQUIPMENT: ${JSON.stringify(equipmentInfo)}` : ""}
+
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Assess the current monitoring data using industry standards. Provide a brief JSON assessment:
+Assess the current monitoring data using industry standards.${equipmentInfo.seerRating ? ` This unit is rated at ${equipmentInfo.seerRating} SEER — use that to evaluate power draw efficiency.` : ""}${equipmentInfo.tonnage ? ` Nominal capacity is ${equipmentInfo.tonnage} tons.` : ""} Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."],"note":"No commissioning baseline — analysis based on industry standards"}`;
       }
 
