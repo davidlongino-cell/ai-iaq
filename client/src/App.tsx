@@ -14,7 +14,6 @@ import { Component, type ErrorInfo, type ReactNode, lazy, Suspense } from "react
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Sessions = lazy(() => import("@/pages/sessions"));
 const SessionDetail = lazy(() => import("@/pages/session-detail"));
-const Readings = lazy(() => import("@/pages/readings"));
 const Diagnostics = lazy(() => import("@/pages/diagnostics"));
 const Reports = lazy(() => import("@/pages/reports"));
 const ReportDetail = lazy(() => import("@/pages/report-detail"));
@@ -89,7 +88,6 @@ function Router() {
         <Route path="/alerts" component={Alerts} />
         <Route path="/customers" component={Customers} />
         <Route path="/customers/:id" component={CustomerDetail} />
-        <Route path="/readings" component={Readings} />
         <Route path="/gauges" component={Gauges} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route path="/reports" component={Reports} />
