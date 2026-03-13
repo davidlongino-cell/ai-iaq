@@ -4,19 +4,8 @@
 // ============================================================
 //  AI IAQ — Arduino HVAC Sensor Hub Configuration
 //  Board: Arduino UNO R4 WiFi (ABX00087)
+//  All WiFi/Device config is sent from the app via BLE
 // ============================================================
-
-// --- WiFi ---
-#define WIFI_SSID       "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD   "YOUR_WIFI_PASSWORD"
-
-// --- Server ---
-#define SERVER_URL      "https://hvacpro.replit.app/api/arduino/readings"
-#define DEVICE_ID       "YOUR_DEVICE_ID"
-#define API_KEY         ""
-
-// --- Poll interval (ms) ---
-#define POLL_INTERVAL_MS  15000
 
 // --- Pin assignments ---
 #define PIN_DS18B20       2
@@ -35,7 +24,6 @@
 #define MAINS_VOLTAGE     120.0
 
 // --- Pressure transducer calibration ---
-// 0.5V–4.5V → 0–500 PSI (typical 4–20mA with 250Ω burden, or 0.5–4.5V ratiometric)
 #define PRESSURE_MIN_V    0.5
 #define PRESSURE_MAX_V    4.5
 #define PRESSURE_MIN_PSI  0.0
@@ -48,13 +36,22 @@
 // --- DS18B20 max sensors on bus ---
 #define MAX_DS18B20       4
 
+// --- Poll interval (ms) ---
+#define POLL_INTERVAL_MS  15000
+
 // --- Enable/disable sensors ---
 #define ENABLE_DS18B20    true
 #define ENABLE_DHT22      true
 #define ENABLE_CT_CLAMP   true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
-#define ENABLE_BLE        true
-#define ENABLE_WIFI       true
+
+// --- EEPROM addresses ---
+#define EEPROM_MAGIC_ADDR     0
+#define EEPROM_SSID_ADDR      4
+#define EEPROM_PASS_ADDR      68
+#define EEPROM_DEVICEID_ADDR  132
+#define EEPROM_SERVER_ADDR    196
+#define EEPROM_MAGIC_VALUE    0xABCD1234
 
 #endif
