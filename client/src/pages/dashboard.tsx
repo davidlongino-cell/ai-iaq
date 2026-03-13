@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useLocation } from "wouter";
+import { resolveUrl } from "@/lib/queryClient";
+import { Capacitor } from "@capacitor/core";
+import { useState, useEffect } from "react";
 import {
   ClipboardList,
   Gauge,
@@ -16,6 +19,38 @@ import {
   TrendingUp,
   AlertTriangle,
 } from "lucide-react";
+
+function DebugPanel() {
+  const [info, setInfo] = useState<string>("Loading...");
+  useEffect(() => {
+    const lines: string[] = [];
+    const isNative = Capacitor.isNativePlatform();
+    const platform = Capacitor.getPlatform();
+    const url = resolveUrl("/api/dashboard/summary");
+    lines.push(`Platform: ${platform}`);
+    lines.push(`isNative: ${isNative}`);
+    lines.push(`URL: ${url}`);
+    lines.push(`Origin: ${window.location.origin}`);
+    lines.push(`Href: ${window.location.href}`);
+    setInfo(lines.join("\n"));
+    fetch(url)
+      .then(async (r) => {
+        const text = await r.text();
+        lines.push(`Status: ${r.status}`);
+        lines.push(`Response: ${text.substring(0, 200)}`);
+        setInfo(lines.join("\n"));
+      })
+      .catch((e) => {
+        lines.push(`FETCH ERROR: ${e.message}`);
+        setInfo(lines.join("\n"));
+      });
+  }, []);
+  return (
+    <div className="p-3 rounded-lg bg-yellow-100 dark:bg-yellow-900 border border-yellow-400 text-xs font-mono whitespace-pre-wrap break-all" data-testid="debug-panel">
+      {info}
+    </div>
+  );
+}
 
 interface DashboardSummary {
   activeSessions: number;
@@ -53,7 +88,7 @@ export default function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">Dashboard</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              HVAC system diagnostics overview <span className="text-xs opacity-50">(v3)</span>
+              HVAC system diagnostics overview <span className="text-xs opacity-50">(v5-debug)</span>
             </p>
           </div>
           <Link href="/sessions">
@@ -63,6 +98,8 @@ export default function Dashboard() {
             </Button>
           </Link>
         </div>
+
+        <DebugPanel />
 
         {isError && (
           <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-sm" data-testid="dashboard-error">
