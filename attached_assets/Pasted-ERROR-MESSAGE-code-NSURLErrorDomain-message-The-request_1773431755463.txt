@@ -1,0 +1,23 @@
+ERROR MESSAGE:  {"code":"NSURLErrorDomain","message":"The request timed out.","errorMessage":"The request timed out."}
+⚡️  [error] - {"code":"NSURLErrorDomain","message":"The request timed out.","errorMessage":"The request timed out."}
+⚡️  To Native ->  CapacitorHttp get 126658709
+⚡️  To Native ->  CapacitorHttp get 126658710
+⚡️  TO JS {"status":200,"headers":{"content-length":"835","content-type":"application\/json","connection":"close","server":"ShellyHTTP\/1.0.0"},"data":{"wifi":{"sta_ip":"10.0.0.63","bssid":"3a:98:b5:5a:f7:a3","rssi":-45,"ssid":"Longino","status":"got ip"},"sys":{"ti
+⚡️  To Native ->  CapacitorHttp request 126658711
+⚡️  TO JS {"status":200,"headers":{"vary":"Accept-Encoding","etag":"W\/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"","access-control-allow-origin":"*","access-control-allow-headers":"Content-Type, Authorization, X-Requested-With","x-cloud-trace-context":"4b1fb2ed3626fa08c8988b
+Task <FAF0A67C-8350-4B6F-95FB-A70D0EF210B7>.<17> finished with error [-1001] Error Domain=NSURLErrorDomain Code=-1001 "The request timed out." UserInfo={_kCFStreamErrorCodeKey=-2102, NSUnderlyingError=0x12c57e370 {Error Domain=kCFErrorDomainCFNetwork Code=-1001 "(null)" UserInfo={_kCFStreamErrorCodeKey=-2102, _kCFStreamErrorDomainKey=4}}, _NSURLErrorFailingURLSessionTaskErrorKey=LocalDataTask <FAF0A67C-8350-4B6F-95FB-A70D0EF210B7>.<17>, _NSURLErrorRelatedURLSessionTaskErrorKey=(
+    "LocalDataTask <FAF0A67C-8350-4B6F-95FB-A70D0EF210B7>.<17>"
+), NSLocalizedDescription=The request timed out., NSErrorFailingURLStringKey=http://192.168.0.180/rpc/Shelly.GetStatus, NSErrorFailingURLKey=http://192.168.0.180/rpc/Shelly.GetStatus, _kCFStreamErrorDomainKey=4}
+nw_connection_copy_protocol_metadata_internal_block_invoke [C15] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+nw_connection_copy_protocol_metadata_internal_block_invoke [C15] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+nw_connection_copy_protocol_metadata_internal_block_invoke [C15] Client called nw_connection_copy_protocol_metadata_internal on unconnected nw_connection
+nw_connection_copy_connected_local_endpoint_block_invoke [C15] Client called nw_connection_copy_connected_local_endpoint on unconnected nw_connection
+ERROR MESSAGE:  {"code":"NSURLErrorDomain","message":"The request timed out.","errorMessage":"The request timed out."}
+nw_connection_copy_connected_remote_endpoint_block_invoke [C15] Client called nw_connection_copy_connected_remote_endpoint on unconnected nw_connection
+⚡️  [error] - {"code":"NSURLErrorDomain","message":"The request timed out.","errorMessage":"The request timed out."}
+⚡️  [warn] - Warning: Missing `Description` or `aria-describedby={undefined}` for {DialogContent}.
+⚡️  To Native ->  CapacitorHttp get 126658712
+⚡️  To Native ->  CapacitorHttp get 126658713
+⚡️  TO JS {"headers":{"content-type":"application\/json","content-length":"835","connection":"close","server":"ShellyHTTP\/1.0.0"},"status":200,"url":"http:\/\/10.0.0.63\/rpc\/Shelly.GetStatus","data":{"input:0":{"id":0,"state":false},"ble":{},"cloud":{"connected":f
+⚡️  To Native ->  CapacitorHttp request 126658714
+⚡️  TO JS {"headers":{"strict-transport-security":"max-age=63072000; includeSubDomains","alt-svc":"h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000","access-control-allow-headers":"Content-Type, Authorization, X-Requested-With","etag":"W\/\"b-Ai2R8hgEarLmHKwesT1qc
