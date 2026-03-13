@@ -4,9 +4,6 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useLocation } from "wouter";
-import { resolveUrl } from "@/lib/queryClient";
-import { Capacitor } from "@capacitor/core";
-import { useState, useEffect } from "react";
 import {
   ClipboardList,
   Gauge,
@@ -19,52 +16,6 @@ import {
   TrendingUp,
   AlertTriangle,
 } from "lucide-react";
-
-function DebugPanel() {
-  const [info, setInfo] = useState<string>("Loading...");
-  useEffect(() => {
-    const lines: string[] = [];
-    const isNative = Capacitor.isNativePlatform();
-    const platform = Capacitor.getPlatform();
-    const origin = window.location.origin;
-    const resolvedUrl = resolveUrl("/api/dashboard/summary");
-    const relativeUrl = "/api/dashboard/summary";
-    lines.push(`Platform: ${platform}`);
-    lines.push(`isNative: ${isNative}`);
-    lines.push(`Origin: ${origin}`);
-    lines.push(`resolveUrl: ${resolvedUrl}`);
-    setInfo(lines.join("\n"));
-    lines.push(`--- Trying relative fetch ---`);
-    setInfo(lines.join("\n"));
-    fetch(relativeUrl)
-      .then(async (r) => {
-        const text = await r.text();
-        lines.push(`Relative OK: ${r.status} ${text.substring(0, 100)}`);
-        setInfo(lines.join("\n"));
-      })
-      .catch((e) => {
-        lines.push(`Relative FAIL: ${e.message}`);
-        setInfo(lines.join("\n"));
-        lines.push(`--- Trying absolute fetch ---`);
-        setInfo(lines.join("\n"));
-        fetch("https://hvacpro.replit.app/api/dashboard/summary")
-          .then(async (r) => {
-            const text = await r.text();
-            lines.push(`Absolute OK: ${r.status} ${text.substring(0, 100)}`);
-            setInfo(lines.join("\n"));
-          })
-          .catch((e2) => {
-            lines.push(`Absolute FAIL: ${e2.message}`);
-            setInfo(lines.join("\n"));
-          });
-      });
-  }, []);
-  return (
-    <div className="p-3 rounded-lg bg-yellow-100 dark:bg-yellow-900 border border-yellow-400 text-xs font-mono whitespace-pre-wrap break-all" data-testid="debug-panel">
-      {info}
-    </div>
-  );
-}
 
 interface DashboardSummary {
   activeSessions: number;
@@ -102,7 +53,7 @@ export default function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">Dashboard</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              HVAC system diagnostics overview <span className="text-xs opacity-50">(v6-debug)</span>
+              HVAC system diagnostics overview
             </p>
           </div>
           <Link href="/sessions">
@@ -112,8 +63,6 @@ export default function Dashboard() {
             </Button>
           </Link>
         </div>
-
-        <DebugPanel />
 
         {isError && (
           <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-sm" data-testid="dashboard-error">

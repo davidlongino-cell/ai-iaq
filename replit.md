@@ -51,6 +51,13 @@ The application follows a client-server architecture.
 - **API Routes**: `/api/predictive/alerts/*`, `/api/predictive/baselines/:deviceId`, `/api/predictive/snapshots/:deviceId`, `/api/predictive/health/:deviceId`, `PATCH /api/shelly/devices/:id/equipment-config`.
 - **Cleanup**: Old snapshots (>30 days) and resolved alerts (>90 days) cleaned up alongside readings every 6h.
 
+## iOS / Capacitor Architecture
+- **server.url**: `capacitor.config.ts` uses `server: { url: 'https://hvacpro.replit.app' }` so the app loads all web content from the deployed server. Code changes go live after deployment — no Xcode rebuild needed.
+- **API URLs must be relative**: When the WKWebView loads from `https://hvacpro.replit.app`, API calls must use relative URLs (`/api/...`), NOT absolute (`https://hvacpro.replit.app/api/...`). Absolute URLs get intercepted by CapacitorHttp native plugin and fail with "Load failed". The `resolveUrl()` function in `queryClient.ts` detects when the app is already on the server origin and skips prepending `API_BASE`.
+- **CapacitorHttp**: Enabled in config but only needed when loading from local files (no server.url). With server.url, same-origin requests go through standard WKWebView fetch.
+- **Build flow** (only needed for native config changes): On Mac run `npm run build && npx cap sync ios`, then Clean Build + Run in Xcode.
+- **Project path on Mac**: `~/Desktop/hvac-pro`
+
 ## Key Pages
 - `/alerts` — Predictive Maintenance Alerts Dashboard with severity/category filters, sort by severity or time, resolve buttons.
 - `/monitoring` — Customer monitoring cards with health score badges from connected Shelly devices.
