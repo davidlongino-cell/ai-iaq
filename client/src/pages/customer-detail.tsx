@@ -54,6 +54,155 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
 import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud } from "lucide-react";
 
+function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
+  const { toast } = useToast();
+  const [discovering, setDiscovering] = useState(false);
+  const [things, setThings] = useState<any[]>([]);
+  const [selectedThing, setSelectedThing] = useState<any>(null);
+  const [locationName, setLocationName] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const discover = async () => {
+    setDiscovering(true);
+    try {
+      const resp = await fetch(resolveUrl("/api/arduino/cloud/discover"));
+      if (!resp.ok) throw new Error(await resp.text());
+      const data = await resp.json();
+      setThings(data);
+      if (data.length === 0) {
+        toast({ title: "No Things found", description: "Make sure your Arduino is set up in Arduino IoT Cloud" });
+      }
+    } catch (err: any) {
+      toast({ title: "Discovery failed", description: err.message, variant: "destructive" });
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const addCloudDevice = async () => {
+    if (!selectedThing || !locationName) return;
+    setAdding(true);
+    try {
+      const resp = await apiRequest("POST", "/api/shelly/devices", {
+        name: locationName,
+        deviceType: "arduino_cloud",
+        customerId,
+        cloudDeviceId: selectedThing.deviceId || selectedThing.thingId,
+      });
+      const device = await resp.json();
+
+      await apiRequest("PATCH", `/api/shelly/devices/${device.id}/last-status`, {
+        arduinoCloud: {
+          thingId: selectedThing.thingId,
+          thingName: selectedThing.thingName,
+          deviceId: selectedThing.deviceId,
+          deviceName: selectedThing.deviceName,
+        },
+      });
+
+      toast({
+        title: "Arduino Cloud device linked!",
+        description: `${selectedThing.thingName} → ${locationName}`,
+      });
+      onDone();
+    } catch (err: any) {
+      toast({ title: "Failed to add", description: err.message, variant: "destructive" });
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3">
+        <div className="text-xs font-medium text-violet-600 mb-1">Arduino IoT Cloud</div>
+        <div className="text-[10px] text-muted-foreground">
+          Discover Things from your Arduino Cloud account and link them to this customer for live monitoring.
+        </div>
+      </div>
+
+      {things.length === 0 && (
+        <Button
+          className="w-full"
+          variant="outline"
+          onClick={discover}
+          disabled={discovering}
+          data-testid="button-discover-things"
+        >
+          {discovering ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Search className="w-4 h-4 mr-2" />}
+          {discovering ? "Discovering..." : "Discover Things"}
+        </Button>
+      )}
+
+      {things.length > 0 && (
+        <div className="space-y-2 max-h-48 overflow-y-auto">
+          {things.map((t: any) => (
+            <button
+              key={t.thingId}
+              className={`w-full text-left border rounded-lg p-2.5 transition-colors cursor-pointer ${
+                selectedThing?.thingId === t.thingId
+                  ? "border-violet-500 bg-violet-500/5"
+                  : "hover:bg-accent"
+              }`}
+              onClick={() => setSelectedThing(t)}
+              data-testid={`thing-${t.thingId}`}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-medium text-xs">{t.thingName}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {t.deviceName || "No device"} · {t.sensorProperties?.length || 0} sensor properties
+                  </div>
+                </div>
+                {selectedThing?.thingId === t.thingId && (
+                  <Badge variant="default" className="text-[10px]">Selected</Badge>
+                )}
+              </div>
+              {t.sensorProperties?.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {t.sensorProperties.slice(0, 6).map((p: any) => (
+                    <Badge key={p.id} variant="outline" className="text-[9px] font-mono">
+                      {p.variable_name}: {p.last_value != null ? (typeof p.last_value === "number" ? p.last_value.toFixed(1) : p.last_value) : "—"}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {selectedThing && (
+        <div>
+          <label className="text-xs font-medium">Install Location</label>
+          <Input
+            placeholder="Condenser, Air Handler, Attic..."
+            value={locationName}
+            onChange={(e) => setLocationName(e.target.value)}
+            className="mt-1"
+            data-testid="input-arduino-cloud-name"
+          />
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onBack} data-testid="button-back-arduino-cloud">Back</Button>
+        {selectedThing && (
+          <Button
+            className="flex-1"
+            disabled={!locationName || adding}
+            onClick={addCloudDevice}
+            data-testid="button-add-arduino-cloud"
+          >
+            {adding ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Cloud className="w-4 h-4 mr-2" />}
+            Link Thing
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function WarrantyBadge({ equipId }: { equipId: string }) {
   const { data: warranty, isLoading } = useQuery<any>({
     queryKey: ["/api/equipment", equipId, "warranty"],
@@ -1861,13 +2010,46 @@ export default function CustomerDetail() {
 
                 {setupStep === "arduino-setup" && (
                   <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        className="text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+                        onClick={() => setSetupStep("arduino-direct")}
+                        data-testid="button-arduino-direct"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Wifi className="w-4 h-4 text-blue-500" />
+                          <div>
+                            <div className="font-medium text-xs">Direct WiFi</div>
+                            <div className="text-[10px] text-muted-foreground">Arduino POSTs data to server</div>
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        className="text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+                        onClick={() => setSetupStep("arduino-cloud")}
+                        data-testid="button-arduino-cloud"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Cloud className="w-4 h-4 text-violet-500" />
+                          <div>
+                            <div className="font-medium text-xs">Arduino Cloud</div>
+                            <div className="text-[10px] text-muted-foreground">Link an Arduino IoT Cloud Thing</div>
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+                    <Button variant="outline" className="w-full" onClick={() => setSetupStep("choose")} data-testid="button-back-arduino-choose">Back</Button>
+                  </div>
+                )}
+
+                {setupStep === "arduino-direct" && (
+                  <div className="space-y-3">
                     <div className="bg-violet-500/5 border border-violet-500/20 rounded-lg p-3 space-y-2">
-                      <div className="text-xs font-medium text-violet-600">Arduino UNO R4 WiFi Setup</div>
+                      <div className="text-xs font-medium text-violet-600">Arduino UNO R4 WiFi — Direct Mode</div>
                       <ol className="text-xs text-muted-foreground space-y-1 ml-4 list-decimal">
-                        <li>Flash the <span className="font-mono text-[10px]">hvac_sensor_hub.ino</span> sketch to your Arduino</li>
-                        <li>Update <span className="font-mono text-[10px]">config.h</span> with your WiFi credentials</li>
-                        <li>Enter the Arduino's IP address below (check Serial Monitor)</li>
-                        <li>The Device ID will be auto-generated when you add it</li>
+                        <li>Flash <span className="font-mono text-[10px]">hvac_sensor_hub.ino</span> to your Arduino</li>
+                        <li>Update <span className="font-mono text-[10px]">config.h</span> with WiFi credentials</li>
+                        <li>Enter the Arduino's IP (check Serial Monitor)</li>
                       </ol>
                     </div>
                     <div>
@@ -1890,18 +2072,8 @@ export default function CustomerDetail() {
                         data-testid="input-arduino-name"
                       />
                     </div>
-                    <div className="bg-muted/30 rounded-lg p-2 text-[10px] text-muted-foreground space-y-1">
-                      <div className="font-medium">Supported Sensors:</div>
-                      <div className="grid grid-cols-2 gap-x-2">
-                        <div>CT Current Clamp (analog)</div>
-                        <div>DS18B20 (OneWire)</div>
-                        <div>DHT22 (temp + humidity)</div>
-                        <div>Pressure Transducers (analog)</div>
-                      </div>
-                      <div className="mt-1">Connects via WiFi (direct POST) or BLE (phone relay)</div>
-                    </div>
                     <div className="flex gap-2">
-                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("choose")} data-testid="button-back-arduino">Back</Button>
+                      <Button variant="outline" className="flex-1" onClick={() => setSetupStep("arduino-setup")} data-testid="button-back-arduino-direct">Back</Button>
                       <Button
                         className="flex-1"
                         disabled={!gatewayIp || !gatewayName || addGatewayMutation.isPending}
@@ -1932,6 +2104,18 @@ export default function CustomerDetail() {
                       </Button>
                     </div>
                   </div>
+                )}
+
+                {setupStep === "arduino-cloud" && (
+                  <ArduinoCloudSetup
+                    customerId={params.id!}
+                    onDone={() => {
+                      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+                      setAddGatewayOpen(false);
+                      resetSetup();
+                    }}
+                    onBack={() => setSetupStep("arduino-setup")}
+                  />
                 )}
 
               </DialogContent>

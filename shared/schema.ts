@@ -302,7 +302,7 @@ export const shellyDevices = pgTable("shelly_devices", {
   customerId: varchar("customer_id").references(() => customers.id),
   sessionId: varchar("session_id"),
   name: text("name").notNull(),
-  deviceIp: text("device_ip").notNull(),
+  deviceIp: text("device_ip"),
   deviceType: text("device_type").notNull().default("plus_1pm"),
   authUser: text("auth_user"),
   authPass: text("auth_pass"),

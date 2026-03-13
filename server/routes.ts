@@ -2781,6 +2781,24 @@ Example response:
     }
   });
 
+  app.patch("/api/shelly/devices/:id/last-status", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      const existingLastStatus = (device.lastStatus as any) || {};
+      const merged = { ...existingLastStatus, ...req.body };
+
+      const [updated] = await db.update(shellyDevices)
+        .set({ lastStatus: merged })
+        .where(eq(shellyDevices.id, req.params.id))
+        .returning();
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   app.delete("/api/shelly/devices/:id", async (req, res) => {
     try {
       const [device] = await db.delete(shellyDevices)
@@ -3028,6 +3046,200 @@ Example response:
       res.json({ ok: true, sensorsReceived: sensorData.length, ctAmps, ctWatts });
     } catch (err: any) {
       console.error("[arduino] Readings error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/status", async (_req, res) => {
+    try {
+      const { isConfigured } = await import("./arduino-cloud");
+      res.json({ configured: isConfigured() });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/devices", async (_req, res) => {
+    try {
+      const { listDevices } = await import("./arduino-cloud");
+      const devices = await listDevices();
+      res.json(devices);
+    } catch (err: any) {
+      console.error("[arduino-cloud] List devices error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/things", async (_req, res) => {
+    try {
+      const { listThings } = await import("./arduino-cloud");
+      const things = await listThings();
+      res.json(things);
+    } catch (err: any) {
+      console.error("[arduino-cloud] List things error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/things/:thingId", async (req, res) => {
+    try {
+      const { fetchThingReadings } = await import("./arduino-cloud");
+      const readings = await fetchThingReadings(req.params.thingId);
+      res.json(readings);
+    } catch (err: any) {
+      console.error("[arduino-cloud] Thing readings error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/things/:thingId/properties", async (req, res) => {
+    try {
+      const { getThingProperties } = await import("./arduino-cloud");
+      const props = await getThingProperties(req.params.thingId);
+      res.json(props);
+    } catch (err: any) {
+      console.error("[arduino-cloud] Properties error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/arduino/cloud/discover", async (_req, res) => {
+    try {
+      const { discoverThingsWithSensors } = await import("./arduino-cloud");
+      const things = await discoverThingsWithSensors();
+      res.json(things);
+    } catch (err: any) {
+      console.error("[arduino-cloud] Discover error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/arduino/cloud/poll/:deviceId", async (req, res) => {
+    try {
+      const deviceId = req.params.deviceId;
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      const cloudConfig = (device.lastStatus as any)?.arduinoCloud;
+      if (!cloudConfig?.thingId) {
+        return res.status(400).json({ message: "No Arduino Cloud thingId linked to this device" });
+      }
+
+      const { fetchThingReadings, safeParseFloat } = await import("./arduino-cloud");
+      const readings = await fetchThingReadings(cloudConfig.thingId);
+
+      const sensorData: any[] = [];
+      let ctAmps: number | null = null;
+      let ctWatts: number | null = null;
+
+      for (const prop of readings.properties) {
+        const vn = (prop.variable_name || prop.name || "").toLowerCase();
+        const val = prop.last_value;
+
+        if (vn.includes("ct_amps") || vn.includes("ctamps") || vn.includes("current")) {
+          ctAmps = safeParseFloat(val);
+        } else if (vn.includes("ct_watts") || vn.includes("ctwatts") || vn.includes("power") || vn.includes("watt")) {
+          ctWatts = safeParseFloat(val);
+        } else if (vn.includes("temp") || vn.includes("ds18b20")) {
+          const tC = safeParseFloat(val);
+          if (tC != null) {
+            sensorData.push({
+              id: prop.name,
+              type: "temperature",
+              label: prop.name,
+              tC,
+              tF: tC * 9 / 5 + 32,
+              source: "arduino_cloud",
+            });
+          }
+        } else if (vn.includes("humid") || vn.includes("rh")) {
+          const rh = safeParseFloat(val);
+          if (rh != null) {
+            sensorData.push({
+              id: prop.name,
+              type: "humidity",
+              label: prop.name,
+              rh,
+              source: "arduino_cloud",
+            });
+          }
+        } else if (vn.includes("pressure") || vn.includes("psi")) {
+          const psi = safeParseFloat(val);
+          if (psi != null) {
+            sensorData.push({
+              id: prop.name,
+              type: "pressure",
+              label: prop.name,
+              psi,
+              source: "arduino_cloud",
+            });
+          }
+        }
+      }
+
+      if (ctAmps != null && ctWatts == null) {
+        ctWatts = ctAmps * 240;
+      }
+
+      await db.insert(shellyReadings).values({
+        deviceId,
+        customerId: device.customerId || null,
+        apower: ctWatts,
+        current: ctAmps,
+        voltage: null,
+        energyTotal: null,
+        deviceTempC: null,
+        sensorData,
+        online: "true",
+      });
+
+      const existingLastStatus = (device.lastStatus as any) || {};
+      const lastStatus: any = {
+        ...existingLastStatus,
+        online: true,
+        apower: ctWatts ?? existingLastStatus.apower ?? 0,
+        current: ctAmps ?? existingLastStatus.current ?? 0,
+        sensors: sensorData,
+        lastPollAt: new Date().toISOString(),
+        ctClamp: ctAmps != null ? { amps: ctAmps, watts: ctWatts } : existingLastStatus.ctClamp || null,
+        arduinoCloud: {
+          ...cloudConfig,
+          lastFetched: new Date().toISOString(),
+          thingName: readings.thingName,
+        },
+      };
+
+      if (existingLastStatus.aiState) {
+        lastStatus.aiState = existingLastStatus.aiState;
+      }
+
+      await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, deviceId));
+
+      const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
+      const { classifySystemStateWithAI } = await import("./shelly-cloud");
+      classifySystemStateWithAI(deviceId, lastStatus, sensorRoles, device.customerId)
+        .then(aiResult => {
+          if (aiResult) {
+            lastStatus.aiState = aiResult;
+            db.update(shellyDevices)
+              .set({ lastStatus })
+              .where(eq(shellyDevices.id, deviceId))
+              .then(() => console.log(`[arduino-cloud] ${device.name}: ${aiResult.state} (${aiResult.confidence})`))
+              .catch(() => {});
+          }
+        })
+        .catch(() => {});
+
+      res.json({
+        ok: true,
+        thingName: readings.thingName,
+        sensorsReceived: sensorData.length,
+        ctAmps,
+        ctWatts,
+        properties: readings.properties.length,
+      });
+    } catch (err: any) {
+      console.error("[arduino-cloud] Poll error:", err.message);
       res.status(500).json({ message: err.message });
     }
   });

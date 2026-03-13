@@ -615,70 +615,166 @@ export function startAutoCloudPolling(intervalMs = 60000) {
   if (autoPollingInterval) {
     clearInterval(autoPollingInterval);
   }
-  if (!SHELLY_CLOUD_AUTH_KEY) {
-    console.log("[shelly-cloud] No auth key configured, skipping auto-polling");
+
+  const hasShelly = !!SHELLY_CLOUD_AUTH_KEY;
+  const hasArduino = !!(process.env.ARDUINO_CLOUD_CLIENT_ID && process.env.ARDUINO_CLOUD_CLIENT_SECRET);
+
+  if (!hasShelly && !hasArduino) {
+    console.log("[shelly-cloud] No cloud auth keys configured, skipping auto-polling");
     return;
   }
 
-  console.log(`[shelly-cloud] Starting auto cloud polling every ${intervalMs / 1000}s`);
+  console.log(`[shelly-cloud] Starting auto cloud polling every ${intervalMs / 1000}s (shelly=${hasShelly}, arduino=${hasArduino})`);
 
   const pollAllCloudDevices = async () => {
     try {
       const allDevices = await db.select().from(shellyDevices);
       const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true");
 
-      if (allDevices.length > cloudDevices.length) {
+      if (hasShelly && allDevices.length > cloudDevices.length) {
         const skippedDevices = allDevices.filter(d => d.cloudEnabled !== "true");
         console.log(`[shelly-cloud] Poll: ${cloudDevices.length} cloud-enabled, ${skippedDevices.length} skipped: ${skippedDevices.map(d => `${d.name}(enabled=${d.cloudEnabled},cloudId=${d.cloudDeviceId || "none"})`).join(", ")}`);
       }
 
-      if (cloudDevices.length === 0) return;
+      if (hasShelly && cloudDevices.length > 0) {
+        const byCloudId = new Map<string, typeof cloudDevices>();
+        for (const device of cloudDevices) {
+          if (!device.cloudDeviceId) continue;
+          const key = `${device.cloudServer}|${device.cloudDeviceId}`;
+          if (!byCloudId.has(key)) byCloudId.set(key, []);
+          byCloudId.get(key)!.push(device);
+        }
 
-      const byCloudId = new Map<string, typeof cloudDevices>();
-      for (const device of cloudDevices) {
-        if (!device.cloudDeviceId) continue;
-        const key = `${device.cloudServer}|${device.cloudDeviceId}`;
-        if (!byCloudId.has(key)) byCloudId.set(key, []);
-        byCloudId.get(key)!.push(device);
+        let polled = 0;
+        let failed = 0;
+        for (const [, devices] of byCloudId) {
+          const primary = devices[0];
+          try {
+            const status = await pollDeviceViaCloud(primary.id);
+            polled++;
+            if (status && devices.length > 1) {
+              const [polledDevice] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, primary.id));
+              if (polledDevice?.lastStatus) {
+                for (let i = 1; i < devices.length; i++) {
+                  let weather: WeatherData | null = null;
+                  if (devices[i].customerId) {
+                    const coords = await geocodeAndCacheCustomer(devices[i].customerId);
+                    if (coords) weather = await fetchWeatherForCoords(coords.lat, coords.lng);
+                  }
+                  const sharedStatus: any = { ...(polledDevice.lastStatus as any) };
+                  if (weather) {
+                    sharedStatus.weather = {
+                      outdoorTemp: weather.temperature,
+                      outdoorHumidity: weather.humidity,
+                      dewPoint: weather.dewPoint,
+                    };
+                  }
+                  await db.update(shellyDevices)
+                    .set({ lastStatus: sharedStatus })
+                    .where(eq(shellyDevices.id, devices[i].id));
+                  polled++;
+                }
+              }
+            }
+          } catch (e: any) {
+            failed += devices.length;
+          }
+        }
+        if (polled > 0 || failed > 0) {
+          console.log(`[shelly-cloud] Auto-poll: ${polled} succeeded, ${failed} failed`);
+        }
       }
 
-      let polled = 0;
-      let failed = 0;
-      for (const [, devices] of byCloudId) {
-        const primary = devices[0];
+      const arduinoCloudDevices = allDevices.filter(d => {
+        const ls = d.lastStatus as any;
+        return ls?.arduinoCloud?.thingId;
+      });
+
+      if (arduinoCloudDevices.length > 0) {
+        let acPolled = 0;
+        let acFailed = 0;
         try {
-          const status = await pollDeviceViaCloud(primary.id);
-          polled++;
-          if (status && devices.length > 1) {
-            const [polledDevice] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, primary.id));
-            if (polledDevice?.lastStatus) {
-              for (let i = 1; i < devices.length; i++) {
-                let weather: WeatherData | null = null;
-                if (devices[i].customerId) {
-                  const coords = await geocodeAndCacheCustomer(devices[i].customerId);
-                  if (coords) weather = await fetchWeatherForCoords(coords.lat, coords.lng);
+          const { isConfigured, fetchThingReadings, safeParseFloat } = await import("./arduino-cloud");
+          if (isConfigured()) {
+            for (const device of arduinoCloudDevices) {
+              try {
+                const ls = device.lastStatus as any;
+                const thingId = ls.arduinoCloud.thingId;
+                const readings = await fetchThingReadings(thingId);
+
+                const sensorData: any[] = [];
+                let ctAmps: number | null = null;
+                let ctWatts: number | null = null;
+
+                for (const prop of readings.properties) {
+                  const vn = (prop.variable_name || prop.name || "").toLowerCase();
+                  const val = prop.last_value;
+                  if (vn.includes("ct_amps") || vn.includes("ctamps") || vn.includes("current")) {
+                    ctAmps = safeParseFloat(val);
+                  } else if (vn.includes("ct_watts") || vn.includes("ctwatts") || vn.includes("power") || vn.includes("watt")) {
+                    ctWatts = safeParseFloat(val);
+                  } else if (vn.includes("temp") || vn.includes("ds18b20")) {
+                    const tC = safeParseFloat(val);
+                    if (tC != null) sensorData.push({ id: prop.name, type: "temperature", label: prop.name, tC, tF: tC * 9 / 5 + 32, source: "arduino_cloud" });
+                  } else if (vn.includes("humid") || vn.includes("rh")) {
+                    const rh = safeParseFloat(val);
+                    if (rh != null) sensorData.push({ id: prop.name, type: "humidity", label: prop.name, rh, source: "arduino_cloud" });
+                  } else if (vn.includes("pressure") || vn.includes("psi")) {
+                    const psi = safeParseFloat(val);
+                    if (psi != null) sensorData.push({ id: prop.name, type: "pressure", label: prop.name, psi, source: "arduino_cloud" });
+                  }
                 }
-                const sharedStatus: any = { ...(polledDevice.lastStatus as any) };
-                if (weather) {
-                  sharedStatus.weather = {
-                    outdoorTemp: weather.temperature,
-                    outdoorHumidity: weather.humidity,
-                    dewPoint: weather.dewPoint,
-                  };
-                }
-                await db.update(shellyDevices)
-                  .set({ lastStatus: sharedStatus })
-                  .where(eq(shellyDevices.id, devices[i].id));
-                polled++;
+
+                if (ctAmps != null && ctWatts == null) ctWatts = ctAmps * 240;
+
+                await db.insert(shellyReadings).values({
+                  deviceId: device.id,
+                  customerId: device.customerId || null,
+                  apower: ctWatts,
+                  current: ctAmps,
+                  voltage: null,
+                  energyTotal: null,
+                  deviceTempC: null,
+                  sensorData,
+                  online: "true",
+                });
+
+                const newStatus: any = {
+                  ...ls,
+                  online: true,
+                  sensors: sensorData,
+                  lastPollAt: new Date().toISOString(),
+                  ctClamp: ctAmps != null ? { amps: ctAmps, watts: ctWatts } : ls.ctClamp || null,
+                  arduinoCloud: { ...ls.arduinoCloud, lastFetched: new Date().toISOString(), thingName: readings.thingName },
+                };
+
+                if (ls.aiState) newStatus.aiState = ls.aiState;
+
+                await db.update(shellyDevices).set({ lastStatus: newStatus }).where(eq(shellyDevices.id, device.id));
+
+                const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
+                classifySystemStateWithAI(device.id, newStatus, sensorRoles, device.customerId)
+                  .then(aiResult => {
+                    if (aiResult) {
+                      newStatus.aiState = aiResult;
+                      db.update(shellyDevices).set({ lastStatus: newStatus }).where(eq(shellyDevices.id, device.id)).catch(() => {});
+                    }
+                  })
+                  .catch(() => {});
+
+                acPolled++;
+              } catch (e: any) {
+                console.error(`[arduino-cloud] Poll ${device.name} failed:`, e.message);
+                acFailed++;
               }
+            }
+            if (acPolled > 0 || acFailed > 0) {
+              console.log(`[arduino-cloud] Auto-poll: ${acPolled} succeeded, ${acFailed} failed`);
             }
           }
         } catch (e: any) {
-          failed += devices.length;
+          console.error("[arduino-cloud] Auto-poll module error:", e.message);
         }
-      }
-      if (polled > 0 || failed > 0) {
-        console.log(`[shelly-cloud] Auto-poll: ${polled} succeeded, ${failed} failed`);
       }
     } catch (err: any) {
       console.error("[shelly-cloud] Auto-poll error:", err.message);
