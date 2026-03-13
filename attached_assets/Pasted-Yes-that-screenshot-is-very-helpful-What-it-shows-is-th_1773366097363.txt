@@ -1,0 +1,151 @@
+Yes — that screenshot is very helpful.
+
+What it shows is:
+	•	the app is launching
+	•	the bundled HTML is loading
+	•	but the real styling / full app bundle is not loading correctly
+
+That usually means one of these is happening:
+	1.	the wrong build folder is being bundled
+	2.	the JS/CSS asset paths in the built app are wrong for Capacitor
+	3.	Xcode is still using stale bundled files
+	4.	less commonly, the app is loading a fallback page instead of the actual built SPA
+
+From your screen, this does not look like the old dev-server problem anymore. It looks more like a bad local bundle / asset path problem.
+
+What I suspect most
+
+Your capacitor.config.ts uses:
+
+webDir: 'dist/public'
+
+If the Vite build is generating asset references that expect a hosted web root, Capacitor may load the HTML but fail to load the CSS/JS properly from local files.
+
+That would produce exactly what you’re seeing:
+	•	plain text
+	•	broken layout
+	•	missing design system
+	•	app technically opens, but doesn’t look like the real app
+
+First thing to check
+
+Open this file in your project root:
+
+cat capacitor.config.ts
+
+Make sure it has no server block and currently looks roughly like this:
+
+import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: 'com.absolutebestair.hvacpro',
+  appName: 'HVAC Pro',
+  webDir: 'dist/public',
+  ios: {
+    scheme: 'HVAC Pro',
+    contentInset: 'automatic'
+  }
+};
+
+export default config;
+
+Then check the built HTML
+
+Run:
+
+cat dist/public/index.html
+
+Look for how the CSS and JS files are referenced.
+
+You want them to look like this:
+
+/assets/index-xxxxx.css
+/assets/index-xxxxx.js
+
+or ideally relative paths if needed for Capacitor.
+
+If they are pointing to:
+	•	https://...
+	•	http://...
+	•	/src/...
+	•	localhost
+	•	replit.dev
+
+then that is the problem.
+
+Most likely fix
+
+In your Vite config, set the base path for local app bundling.
+
+Open:
+
+vite.config.ts
+
+and make sure it includes:
+
+export default defineConfig({
+  base: './',
+});
+
+If it currently uses /, that often breaks Capacitor local bundles.
+
+That one setting is a very common cause of:
+	•	app opens
+	•	but looks nothing like the real app
+
+because the app cannot find its CSS/JS assets from local files.
+
+After that, do a clean rebuild
+
+Run these exactly:
+
+npm run build
+npx cap sync ios
+
+Then in Xcode:
+	•	Product
+	•	Clean Build Folder
+	•	run again
+
+Shortcut for clean build folder:
+	•	hold Option
+	•	click Product
+	•	choose Clean Build Folder
+
+Then rerun the simulator.
+
+Also check for stale iOS bundle files
+
+Run:
+
+ls ios/App/App/public
+ls ios/App/App/public/assets
+
+You should see:
+	•	index.html
+	•	built CSS
+	•	built JS
+
+If those are missing or stale, the wrong web content is being copied.
+
+Why your screenshot matters
+
+Your screenshot proves:
+	•	the native shell is fine
+	•	Capacitor is opening the bundled app
+	•	but the actual built frontend assets are not matching the real app
+
+So this is almost certainly a build-output / asset-path issue, not Xcode itself.
+
+Do this next
+
+Check these two files and send me what they show:
+
+cat capacitor.config.ts
+cat vite.config.ts
+
+Also run:
+
+grep -n "base:" vite.config.ts
+
+I strongly suspect we’ll find the fix there.
