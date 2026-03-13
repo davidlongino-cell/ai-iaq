@@ -148,7 +148,6 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
 
   for (const dev of devices) {
     if (dev.online) anyOnline = true;
-    if (dev.sensors.length === 0) continue;
 
     const roles = dev.sensorRoles || {};
     const sensors: SensorReading[] = [];
@@ -174,6 +173,14 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     if (supplyS?.numValue != null && returnS?.numValue != null) {
       state = inferStateFromTemps(supplyS.numValue, returnS.numValue, suctionS?.numValue);
       coolingSplit = returnS.numValue - supplyS.numValue;
+    }
+
+    if (!state && dev.online) {
+      const pw = dev.apower ?? 0;
+      if (pw > 500) state = "running_high";
+      else if (pw > 50) state = "running";
+      else if (pw > 5) state = "standby";
+      else state = "idle";
     }
 
     groups.push({
@@ -267,8 +274,16 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
     splitStatus = group.coolingSplit >= 16 && group.coolingSplit <= 22 ? "Normal" : group.coolingSplit >= 10 ? "Watch" : "Alert";
   }
 
-  const stateLabel = group.state === "cooling" ? "Cooling" : group.state === "heating" ? "Heating" : group.state === "off_or_fan_only" ? "Idle" : group.state ? "Active" : null;
-  const stateGradient = isCooling ? "from-blue-600 to-cyan-500" : isHeating ? "from-orange-600 to-amber-500" : "from-slate-600 to-slate-500";
+  const stateLabels: Record<string, string> = {
+    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan",
+    running_high: "Running — High Load", running: "Running", standby: "Standby", idle: "Idle", unknown: "Active",
+  };
+  const stateLabel = group.state ? stateLabels[group.state] || group.state : null;
+  const stateGradient = isCooling ? "from-blue-600 to-cyan-500"
+    : isHeating ? "from-orange-600 to-amber-500"
+    : group.state === "running_high" || group.state === "running" ? "from-emerald-600 to-green-500"
+    : group.state === "standby" ? "from-amber-600 to-yellow-500"
+    : "from-slate-600 to-slate-500";
 
   const liveEer = calcLiveEer(tonnage, group.power);
   const ratedNum = parseFloat(ratedSeer || "0");
@@ -387,8 +402,16 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
 
   const allSensors = groups.flatMap(g => g.sensors);
   const anyState = groups.find(g => g.state)?.state ?? null;
-  const stateLabel = anyState === "cooling" ? "Cooling" : anyState === "heating" ? "Heating" : anyState === "off_or_fan_only" ? "Idle" : null;
-  const stateGradient = anyState === "cooling" ? "from-blue-600 to-cyan-500" : anyState === "heating" ? "from-orange-600 to-amber-500" : "from-slate-600 to-slate-500";
+  const custStateLabels: Record<string, string> = {
+    cooling: "Cooling", heating: "Heating", off_or_fan_only: "Idle / Fan",
+    running_high: "Running", running: "Running", standby: "Standby", idle: "Idle", unknown: "Active",
+  };
+  const stateLabel = anyState ? custStateLabels[anyState] || null : null;
+  const stateGradient = anyState === "cooling" ? "from-blue-600 to-cyan-500"
+    : anyState === "heating" ? "from-orange-600 to-amber-500"
+    : anyState === "running_high" || anyState === "running" ? "from-emerald-600 to-green-500"
+    : anyState === "standby" ? "from-amber-600 to-yellow-500"
+    : "from-slate-600 to-slate-500";
 
   return (
     <div
