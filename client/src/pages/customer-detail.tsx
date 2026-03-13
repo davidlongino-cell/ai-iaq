@@ -329,6 +329,7 @@ export default function CustomerDetail() {
   const { data: shellyDevicesList } = useQuery<ShellyDevice[]>({
     queryKey: ["/api/shelly/devices/customer", params.id],
     enabled: !!params.id,
+    refetchInterval: 15000,
   });
 
   const { data: shellyHistory } = useQuery<any[]>({
