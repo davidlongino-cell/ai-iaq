@@ -111,7 +111,7 @@ async function makeJobberRequest(
         headers: {
           Authorization: `Bearer ${currentToken}`,
           "Content-Type": "application/json",
-          "X-JOBBER-GRAPHQL-VERSION": "2025-01-20",
+          "X-JOBBER-GRAPHQL-VERSION": "2024-06-28",
         },
         body: JSON.stringify({ query, variables }),
         signal: controller.signal,

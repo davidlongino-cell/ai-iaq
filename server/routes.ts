@@ -3147,6 +3147,17 @@ Example response:
     }
   });
 
+  app.get("/api/jobber/introspect", async (_req, res) => {
+    try {
+      const { introspectMutations } = await import("./jobber");
+      const mutations = await introspectMutations();
+      const noteRelated = mutations.filter((m: string) => m.toLowerCase().includes("note") || m.toLowerCase().includes("job"));
+      res.json({ total: mutations.length, noteRelated, allMutations: mutations });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/jobber/disconnect", async (_req, res) => {
     try {
       const { disconnect } = await import("./jobber");
