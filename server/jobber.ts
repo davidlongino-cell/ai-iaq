@@ -239,28 +239,56 @@ export async function getJob(jobNumber: string): Promise<any> {
   return nodes.length > 0 ? nodes[0] : null;
 }
 
-export async function createJobNote(jobId: string, message: string): Promise<any> {
+export async function introspectMutations(): Promise<any> {
   const data = await graphql(`
-    mutation CreateNote($jobId: EncodedId!, $message: String!) {
-      noteCreate(input: { jobId: $jobId, message: $message }) {
-        note {
-          id
-          message
-          createdAt
-        }
-        userErrors {
-          message
-          path
+    query {
+      __schema {
+        mutationType {
+          fields {
+            name
+          }
         }
       }
     }
-  `, { jobId, message }, 10);
+  `, {}, 1);
+  return data.__schema?.mutationType?.fields?.map((f: any) => f.name) || [];
+}
 
-  if (data.noteCreate?.userErrors?.length) {
-    throw new Error(`Note creation failed: ${data.noteCreate.userErrors.map((e: any) => e.message).join(", ")}`);
+export async function createJobNote(jobId: string, message: string): Promise<any> {
+  let mutations: string[] = [];
+  try {
+    mutations = await introspectMutations();
+    console.log("[jobber] Available note mutations:", mutations.filter((m: string) => m.toLowerCase().includes("note")));
+  } catch (e) {
+    console.log("[jobber] Introspection failed, trying known mutations");
   }
 
-  return data.noteCreate?.note;
+  const noteMutations = [
+    { name: "jobInternalNoteCreate", query: `mutation($jobId: EncodedId!, $message: String!) { jobInternalNoteCreate(input: { jobId: $jobId, message: $message }) { note { id message createdAt } userErrors { message path } } }` },
+    { name: "internalNoteCreate", query: `mutation($jobId: EncodedId!, $message: String!) { internalNoteCreate(input: { jobId: $jobId, message: $message }) { note { id message createdAt } userErrors { message path } } }` },
+    { name: "noteCreate", query: `mutation($jobId: EncodedId!, $message: String!) { noteCreate(input: { jobId: $jobId, message: $message }) { note { id message createdAt } userErrors { message path } } }` },
+  ];
+
+  const matchedMutation = noteMutations.find(m => mutations.includes(m.name));
+  const toTry = matchedMutation ? [matchedMutation] : noteMutations;
+
+  let lastError: string = "";
+  for (const mutation of toTry) {
+    try {
+      const data = await graphql(mutation.query, { jobId, message }, 10);
+      const result = data[mutation.name];
+      if (result?.userErrors?.length) {
+        throw new Error(`Note creation failed: ${result.userErrors.map((e: any) => e.message).join(", ")}`);
+      }
+      console.log(`[jobber] Note created via ${mutation.name}`);
+      return result?.note;
+    } catch (err: any) {
+      lastError = err.message;
+      console.log(`[jobber] ${mutation.name} failed: ${err.message}`);
+      if (matchedMutation) throw err;
+    }
+  }
+  throw new Error(lastError || "Could not create note - no compatible mutation found");
 }
 
 export function isConfigured(): boolean {
