@@ -111,14 +111,14 @@ function AnalogGauge({
     ? { primary: "#3b82f6", light: "#93c5fd", glow: "rgba(59,130,246,0.3)", glowStrong: "rgba(59,130,246,0.5)" }
     : { primary: "#ef4444", light: "#fca5a5", glow: "rgba(239,68,68,0.3)", glowStrong: "rgba(239,68,68,0.5)" };
 
-  const tickCount = 6;
+  const tickCount = 5;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
     const frac = i / tickCount;
     const angle = startAngle + frac * totalAngle;
     const tickVal = min + frac * (max - min);
-    const innerR = radius + strokeWidth / 2 + 1;
-    const outerR = radius + strokeWidth / 2 + (size * 0.03);
-    const labelR = radius + strokeWidth / 2 + (size * 0.08);
+    const outerR = radius - strokeWidth / 2 - 1;
+    const innerR = outerR - (size * 0.03);
+    const labelR = outerR - (size * 0.065);
     const rad = (angle * Math.PI) / 180;
     return {
       x1: cx + innerR * Math.cos(rad), y1: cy + innerR * Math.sin(rad),
@@ -128,25 +128,18 @@ function AnalogGauge({
     };
   });
 
-  const glassId = `glass-${uid}`;
-  const glassHighlightId = `glasshl-${uid}`;
-
   return (
     <div
       className="flex flex-col items-center"
-      style={{
-        perspective: "600px",
-        transformStyle: "preserve-3d",
-      }}
+      style={{ perspective: "600px" }}
       data-testid={`analog-gauge-${label.toLowerCase().replace(/\s+/g, '-')}`}
     >
       <div
         style={{
           transform: "rotateX(6deg) scale(1.06)",
-          transformStyle: "preserve-3d",
           borderRadius: "50%",
-          boxShadow: `0 14px 44px -8px ${colors.glow}, 0 6px 20px -4px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)`,
           position: "relative",
+          overflow: "hidden",
         }}
       >
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
@@ -167,21 +160,9 @@ function AnalogGauge({
               <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.05)" : "rgba(239,68,68,0.05)"} />
               <stop offset="100%" stopColor="transparent" />
             </radialGradient>
-            <radialGradient id={glassId} cx="50%" cy="30%" r="50%">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.12)" />
-              <stop offset="40%" stopColor="rgba(255,255,255,0.04)" />
-              <stop offset="100%" stopColor="transparent" />
-            </radialGradient>
-            <linearGradient id={glassHighlightId} x1="0.3" y1="0" x2="0.7" y2="1">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.18)" />
-              <stop offset="30%" stopColor="rgba(255,255,255,0.03)" />
-              <stop offset="60%" stopColor="transparent" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.02)" />
-            </linearGradient>
           </defs>
 
-          <circle cx={cx} cy={cy} r={size * 0.48} fill={`url(#${bgGradId})`} />
-          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" stroke={color === "blue" ? "rgba(59,130,246,0.1)" : "rgba(239,68,68,0.1)"} strokeWidth="1.5" />
+          <circle cx={cx} cy={cy} r={size * 0.49} fill={`url(#${bgGradId})`} />
 
           <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/12" strokeWidth={strokeWidth} strokeLinecap="round" />
           {clampedValue != null && (
@@ -192,8 +173,8 @@ function AnalogGauge({
           )}
           {ticks.map((t, i) => (
             <g key={i}>
-              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/30" strokeWidth={0.8} />
-              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground/70" fontSize={size * 0.042} fontWeight="500">{t.val}</text>
+              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/25" strokeWidth={0.7} />
+              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground/50" fontSize={size * 0.038}>{t.val}</text>
             </g>
           ))}
           {clampedValue != null && (
@@ -204,19 +185,36 @@ function AnalogGauge({
           )}
           <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
 
-          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.15}>
+          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.14}>
             {satTemp != null ? satTemp.toFixed(1) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.055} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.06}>°F</text>
-          <text x={cx} y={cy + size * 0.27} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.12}>
+          <text x={cx} y={cy + size * 0.05} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>°F</text>
+          <text x={cx} y={cy + size * 0.26} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.11}>
             {value != null ? value.toFixed(0) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.37} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.08}>{unit}</text>
-
-          <circle cx={cx} cy={cy} r={size * 0.46} fill={`url(#${glassId})`} />
-          <ellipse cx={cx} cy={cy * 0.65} rx={size * 0.3} ry={size * 0.18} fill={`url(#${glassHighlightId})`} />
-          <circle cx={cx} cy={cy} r={size * 0.46} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+          <text x={cx} y={cy + size * 0.35} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.07}>{unit}</text>
         </svg>
+
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: "50%",
+            pointerEvents: "none",
+            background: `
+              radial-gradient(ellipse 70% 50% at 45% 20%, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.08) 30%, transparent 60%),
+              radial-gradient(ellipse 80% 40% at 55% 85%, rgba(255,255,255,0.04) 0%, transparent 50%),
+              linear-gradient(170deg, rgba(255,255,255,0.12) 0%, transparent 40%)
+            `,
+            boxShadow: `
+              inset 0 2px 4px rgba(255,255,255,0.15),
+              inset 0 -2px 6px rgba(0,0,0,0.1),
+              0 14px 44px -8px ${colors.glow},
+              0 6px 20px -4px rgba(0,0,0,0.35)
+            `,
+            border: "1px solid rgba(255,255,255,0.1)",
+          }}
+        />
       </div>
     </div>
   );
