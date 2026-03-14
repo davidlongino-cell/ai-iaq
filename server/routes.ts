@@ -3147,9 +3147,14 @@ Example response:
     }
   });
 
-  app.get("/api/jobber/introspect", async (_req, res) => {
+  app.get("/api/jobber/introspect", async (req, res) => {
     try {
-      const { introspectMutations } = await import("./jobber");
+      const { introspectMutations, introspectMutation } = await import("./jobber");
+      const mutationName = req.query.mutation as string;
+      if (mutationName) {
+        const detail = await introspectMutation(mutationName);
+        return res.json({ mutation: mutationName, detail });
+      }
       const mutations = await introspectMutations();
       const noteRelated = mutations.filter((m: string) => m.toLowerCase().includes("note") || m.toLowerCase().includes("job"));
       res.json({ total: mutations.length, noteRelated, allMutations: mutations });

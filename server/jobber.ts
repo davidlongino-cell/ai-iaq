@@ -254,6 +254,37 @@ export async function introspectMutations(): Promise<any> {
   return data.__schema?.mutationType?.fields?.map((f: any) => f.name) || [];
 }
 
+export async function introspectMutation(name: string): Promise<any> {
+  const data = await graphql(`
+    query IntrospectMutation($name: String!) {
+      __type(name: "Mutation") {
+        fields {
+          name
+          args {
+            name
+            type {
+              name
+              kind
+              ofType { name kind ofType { name kind } }
+              inputFields { name type { name kind ofType { name kind } } }
+            }
+          }
+          type {
+            name
+            kind
+            fields {
+              name
+              type { name kind ofType { name kind } }
+            }
+          }
+        }
+      }
+    }
+  `, { name }, 1);
+  const fields = data.__type?.fields || [];
+  return fields.find((f: any) => f.name === name);
+}
+
 export async function createJobNote(jobId: string, message: string): Promise<any> {
   console.log(`[jobber] Creating note on job ${jobId}`);
   const start = Date.now();
