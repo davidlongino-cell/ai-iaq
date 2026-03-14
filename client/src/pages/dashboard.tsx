@@ -80,7 +80,7 @@ export default function Dashboard() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <FadeIn delay={50}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions")} data-testid="card-active-sessions">
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions?status=active")} data-testid="card-active-sessions">
               <UpdateDot show={showUpdates} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
@@ -108,7 +108,7 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={100}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions")} data-testid="card-completed-sessions">
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions?status=completed")} data-testid="card-completed-sessions">
               <UpdateDot show={showUpdates} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
@@ -133,7 +133,7 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={150}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics")} data-testid="card-warnings">
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics?status=warning")} data-testid="card-warnings">
               <UpdateDot show={showUpdates} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
@@ -161,7 +161,7 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={200}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics")} data-testid="card-failures">
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics?status=fail")} data-testid="card-failures">
               <UpdateDot show={showUpdates} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">

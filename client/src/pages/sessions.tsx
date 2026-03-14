@@ -58,8 +58,17 @@ export default function Sessions() {
   const pullStartY = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialFilter = urlParams.get("status") as "active" | "completed" | "all" | null;
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed">(initialFilter || "all");
+
   const { data: sessions, isLoading, refetch } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions?slim=true"],
+  });
+
+  const filteredSessions = sessions?.filter(s => {
+    if (statusFilter === "all") return true;
+    return s.status === statusFilter;
   });
 
   const handlePullRefresh = useCallback(async () => {
@@ -169,8 +178,23 @@ export default function Sessions() {
               Test Sessions
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Active diagnostic sessions. Completed sessions move to customer profiles.
+              {statusFilter === "active" ? "Active diagnostic sessions" : statusFilter === "completed" ? "Completed diagnostic sessions" : "All diagnostic sessions"}
             </p>
+            <div className="flex gap-2 mt-2">
+              {(["all", "active", "completed"] as const).map(f => (
+                <button
+                  key={f}
+                  onClick={() => setStatusFilter(f)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${statusFilter === f
+                    ? f === "active" ? "bg-blue-500 text-white shadow" : f === "completed" ? "bg-emerald-500 text-white shadow" : "bg-primary text-primary-foreground shadow"
+                    : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+                  data-testid={`filter-${f}`}
+                >
+                  {f === "all" ? "All" : f === "active" ? "Active" : "Completed"}
+                  {sessions && ` (${f === "all" ? sessions.length : sessions.filter(s => s.status === f).length})`}
+                </button>
+              ))}
+            </div>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
@@ -553,10 +577,10 @@ export default function Sessions() {
               <SkeletonCard key={i} lines={3} />
             ))}
           </div>
-        ) : sessions && sessions.length > 0 ? (
+        ) : filteredSessions && filteredSessions.length > 0 ? (
           <div className="space-y-3">
             <StaggeredList staggerMs={60}>
-              {sessions.map((session) => (
+              {filteredSessions.map((session) => (
                 <SwipeableCard
                   key={session.id}
                   onSwipeRight={() => {
@@ -628,14 +652,22 @@ export default function Sessions() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-16">
                 <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
-                <p className="text-lg font-medium text-muted-foreground">No sessions</p>
-                <p className="text-sm text-muted-foreground/70 mt-1">
-                  Create a new session to start diagnostics.
+                <p className="text-lg font-medium text-muted-foreground">
+                  {statusFilter !== "all" ? `No ${statusFilter} sessions` : "No sessions"}
                 </p>
-                <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Session
-                </Button>
+                <p className="text-sm text-muted-foreground/70 mt-1">
+                  {statusFilter !== "all" ? "Try a different filter or create a new session." : "Create a new session to start diagnostics."}
+                </p>
+                {statusFilter !== "all" ? (
+                  <Button variant="outline" className="mt-4" onClick={() => setStatusFilter("all")} data-testid="button-clear-filter">
+                    Show All Sessions
+                  </Button>
+                ) : (
+                  <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create Session
+                  </Button>
+                )}
               </CardContent>
             </Card>
           </FadeIn>

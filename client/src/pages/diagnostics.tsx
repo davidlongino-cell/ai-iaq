@@ -17,7 +17,9 @@ const categoryIcons: Record<string, any> = {
 type StatusFilter = "all" | "pass" | "warning" | "fail";
 
 export default function Diagnostics() {
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialFilter = urlParams.get("status") as StatusFilter | null;
+  const [filter, setFilter] = useState<StatusFilter>(initialFilter && ["pass", "warning", "fail"].includes(initialFilter) ? initialFilter : "all");
   const { data: diagnostics, isLoading } = useQuery<DiagnosticResult[]>({
     queryKey: ["/api/diagnostics/recent"],
   });
