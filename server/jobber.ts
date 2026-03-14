@@ -338,9 +338,7 @@ export async function createJobNote(jobId: string, message: string, pdfUrl?: str
       const attachData = await graphql(`
         mutation AddNoteAttachment($noteId: EncodedId!, $jobId: EncodedId!, $noteAddAttachmentAttributes: [NoteAttachmentAttributes!]!) {
           jobNoteAddAttachment(noteId: $noteId, jobId: $jobId, noteAddAttachmentAttributes: $noteAddAttachmentAttributes) {
-            attachmentsToBeAdded {
-              url
-            }
+            attachmentsToBeAdded
             userErrors {
               message
               path
