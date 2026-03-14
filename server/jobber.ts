@@ -255,6 +255,8 @@ export async function introspectMutations(): Promise<any> {
 }
 
 export async function createJobNote(jobId: string, message: string): Promise<any> {
+  console.log(`[jobber] Creating note on job ${jobId}`);
+  const start = Date.now();
   const data = await graphql(`
     mutation CreateJobNote($jobId: EncodedId!, $message: String!) {
       jobCreateNote(jobId: $jobId, message: $message) {
@@ -275,7 +277,7 @@ export async function createJobNote(jobId: string, message: string): Promise<any
     throw new Error(`Note creation failed: ${data.jobCreateNote.userErrors.map((e: any) => e.message).join(", ")}`);
   }
 
-  console.log("[jobber] Note created on job");
+  console.log(`[jobber] Note created on job in ${Date.now() - start}ms`);
   return data.jobCreateNote?.note;
 }
 
