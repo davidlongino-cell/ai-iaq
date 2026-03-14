@@ -238,17 +238,25 @@ function AnalogGauge({
           <circle cx={cx} cy={cy} r={size * 0.015} fill="#111" />
 
           {(() => {
-            const logoSize = size * 0.16;
+            const logoSize = size * 0.2;
             return (
-              <image
-                href="/logo-icon.png"
-                x={cx - logoSize / 2}
-                y={cy - size * 0.26}
-                width={logoSize}
-                height={logoSize}
-                opacity={0.7}
-                style={{ borderRadius: "50%" }}
-              />
+              <>
+                <defs>
+                  <filter id={`logo-glow-${uid}`}>
+                    <feGaussianBlur stdDeviation="2" result="blur" />
+                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
+                </defs>
+                <image
+                  href="/logo-icon.png"
+                  x={cx - logoSize / 2}
+                  y={cy - size * 0.28}
+                  width={logoSize}
+                  height={logoSize}
+                  opacity={1}
+                  filter={`url(#logo-glow-${uid})`}
+                />
+              </>
             );
           })()}
 
