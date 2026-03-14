@@ -237,6 +237,21 @@ function AnalogGauge({
           )}
           <circle cx={cx} cy={cy} r={size * 0.015} fill="#111" />
 
+          {(() => {
+            const logoSize = size * 0.16;
+            return (
+              <image
+                href="/logo-icon.png"
+                x={cx - logoSize / 2}
+                y={cy - size * 0.26}
+                width={logoSize}
+                height={logoSize}
+                opacity={0.7}
+                style={{ borderRadius: "50%" }}
+              />
+            );
+          })()}
+
           <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.14}>
             {satTemp != null ? satTemp.toFixed(1) : "--"}
           </text>
