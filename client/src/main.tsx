@@ -7,7 +7,7 @@ const isNative = Capacitor.isNativePlatform();
 
 const API_BASE = isNative ? "https://hvacpro.replit.app" : "";
 const splashStart = Date.now();
-const MIN_SPLASH_MS = 800;
+const MIN_SPLASH_MS = 5000;
 
 (window as any).__API_BASE = API_BASE;
 (window as any).__IS_NATIVE = isNative;
