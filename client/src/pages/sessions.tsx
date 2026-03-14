@@ -31,12 +31,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Link, useLocation } from "wouter";
-import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp } from "lucide-react";
-import { useState } from "react";
+import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp, RefreshCw, Trash2, CheckCircle } from "lucide-react";
+import { useState, useRef, useCallback } from "react";
 import { insertTestSessionSchema, SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
 import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { FadeIn, StaggeredList, SkeletonCard, SwipeableCard, FloatingActionButton, UpdateDot } from "@/components/ui-enhancements";
 
 const TEST_TYPE_OPTIONS = [
   { value: "refrigeration", label: "Refrigeration", icon: Gauge, description: "Pressures, superheat, subcooling" },
@@ -53,10 +54,32 @@ export default function Sessions() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sessionPreset, setSessionPreset] = useState<"full" | "quick">("full");
   const { toast } = useToast();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const pullStartY = useRef(0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  const { data: sessions, isLoading } = useQuery<TestSession[]>({
+  const { data: sessions, isLoading, refetch } = useQuery<TestSession[]>({
     queryKey: ["/api/sessions?slim=true"],
   });
+
+  const handlePullRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    if ("vibrate" in navigator) navigator.vibrate(10);
+    await refetch();
+    setTimeout(() => setIsRefreshing(false), 600);
+  }, [refetch]);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    pullStartY.current = e.touches[0].clientY;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const diff = e.changedTouches[0].clientY - pullStartY.current;
+    const container = scrollContainerRef.current;
+    if (container && container.scrollTop <= 0 && diff > 80 && !isRefreshing) {
+      handlePullRefresh();
+    }
+  };
 
   const { data: customers } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
@@ -138,7 +161,7 @@ export default function Sessions() {
   };
 
   return (
-    <div className="h-full overflow-auto">
+    <div className="h-full overflow-auto" ref={scrollContainerRef} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
       <div className="p-6 max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
@@ -517,83 +540,113 @@ export default function Sessions() {
           </Dialog>
         </div>
 
+        {isRefreshing && (
+          <div className="flex items-center justify-center py-3">
+            <RefreshCw className="w-5 h-5 text-primary animate-spin" />
+            <span className="text-sm text-muted-foreground ml-2">Refreshing...</span>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-24 w-full" />
+              <SkeletonCard key={i} lines={3} />
             ))}
           </div>
         ) : sessions && sessions.length > 0 ? (
           <div className="space-y-3">
-            {sessions.map((session) => (
-              <Card key={session.id} className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`} onClick={() => navigate(`/sessions/${session.id}`)}>
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-4 min-w-0">
-                      <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10 shrink-0">
-                        <ClipboardList className="w-5 h-5 text-primary" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold truncate">{session.name}</p>
-                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                          <span>{session.systemType}</span>
-                          {session.testTypes?.includes("refrigeration") && (
-                            <>
-                              <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
-                              <span>{session.refrigerantType}</span>
-                            </>
-                          )}
-                          {session.customerName && (
-                            <>
-                              <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
-                              <span>{session.customerName}</span>
-                            </>
-                          )}
-                        </div>
-                        {session.testTypes && session.testTypes.length > 0 && session.testTypes.length < 5 && (
-                          <div className="flex gap-1 mt-1 flex-wrap">
-                            {session.testTypes.map(t => (
-                              <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary">
-                                {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
-                              </span>
-                            ))}
+            <StaggeredList staggerMs={60}>
+              {sessions.map((session) => (
+                <SwipeableCard
+                  key={session.id}
+                  onSwipeRight={() => {
+                    if ("vibrate" in navigator) navigator.vibrate(10);
+                    navigate(`/sessions/${session.id}`);
+                  }}
+                  rightLabel="Open"
+                  rightColor="bg-primary"
+                  leftLabel="Details"
+                  leftColor="bg-blue-500"
+                  onSwipeLeft={() => navigate(`/sessions/${session.id}`)}
+                >
+                  <Card className="hover-elevate cursor-pointer" data-testid={`card-session-${session.id}`} onClick={() => navigate(`/sessions/${session.id}`)}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between gap-4 flex-wrap">
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary/10 shrink-0">
+                            <ClipboardList className="w-5 h-5 text-primary" />
                           </div>
-                        )}
+                          <div className="min-w-0">
+                            <p className="font-semibold truncate">{session.name}</p>
+                            <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+                              <span>{session.systemType}</span>
+                              {session.testTypes?.includes("refrigeration") && (
+                                <>
+                                  <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                                  <span>{session.refrigerantType}</span>
+                                </>
+                              )}
+                              {session.customerName && (
+                                <>
+                                  <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                                  <span>{session.customerName}</span>
+                                </>
+                              )}
+                            </div>
+                            {session.testTypes && session.testTypes.length > 0 && session.testTypes.length < 5 && (
+                              <div className="flex gap-1 mt-1 flex-wrap">
+                                {session.testTypes.map(t => (
+                                  <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary">
+                                    {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Calendar className="w-3 h-3" />
+                            {new Date(session.createdAt).toLocaleDateString()}
+                          </div>
+                          <StatusBadge
+                            status={session.status === "active" ? "info" : session.status === "completed" ? "pass" : "warning"}
+                            label={session.status}
+                            size="sm"
+                          />
+                          <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <Calendar className="w-3 h-3" />
-                        {new Date(session.createdAt).toLocaleDateString()}
-                      </div>
-                      <StatusBadge
-                        status={session.status === "active" ? "info" : session.status === "completed" ? "pass" : "warning"}
-                        label={session.status}
-                        size="sm"
-                      />
-                      <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                    </CardContent>
+                  </Card>
+                </SwipeableCard>
+              ))}
+            </StaggeredList>
           </div>
         ) : (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center py-16">
-              <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
-              <p className="text-lg font-medium text-muted-foreground">No sessions</p>
-              <p className="text-sm text-muted-foreground/70 mt-1">
-                Create a new session to start diagnostics.
-              </p>
-              <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
-                <Plus className="w-4 h-4 mr-2" />
-                Create Session
-              </Button>
-            </CardContent>
-          </Card>
+          <FadeIn>
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center py-16">
+                <ClipboardList className="w-12 h-12 text-muted-foreground/30 mb-4" />
+                <p className="text-lg font-medium text-muted-foreground">No sessions</p>
+                <p className="text-sm text-muted-foreground/70 mt-1">
+                  Create a new session to start diagnostics.
+                </p>
+                <Button className="mt-4" onClick={() => setDialogOpen(true)} data-testid="button-empty-create">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Create Session
+                </Button>
+              </CardContent>
+            </Card>
+          </FadeIn>
         )}
       </div>
+
+      <FloatingActionButton
+        onClick={() => setDialogOpen(true)}
+        icon={<Plus className="w-5 h-5" />}
+        label="New Session"
+      />
     </div>
   );
 }

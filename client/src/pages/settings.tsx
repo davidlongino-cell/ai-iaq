@@ -3,10 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug, BookOpen, ChevronRight, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { FadeIn, UpdateDot } from "@/components/ui-enhancements";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
@@ -58,13 +59,66 @@ export default function Settings() {
     }
   };
 
+  const [showTour, setShowTour] = useState(() => {
+    try { return !localStorage.getItem("ai-iaq-tour-dismissed"); } catch { return true; }
+  });
+
+  const dismissTour = () => {
+    setShowTour(false);
+    try { localStorage.setItem("ai-iaq-tour-dismissed", "1"); } catch {}
+  };
+
+  const tourSteps = [
+    { title: "Create a Test Session", desc: "Go to Test Sessions and tap 'New Session'. Choose your system type, refrigerant, and test types.", icon: Activity },
+    { title: "Add Readings", desc: "Use Testo Smart Probes or manual entry to capture pressure, temperature, and electrical data.", icon: Thermometer },
+    { title: "Run AI Analysis", desc: "Tap 'AI Analysis' in a session to get instant AI-powered diagnostics and a letter grade.", icon: BookOpen },
+    { title: "Generate Reports", desc: "Create professional PDF reports to share with customers or send directly to Jobber.", icon: Briefcase },
+  ];
+
   return (
     <div className="h-full overflow-auto">
       <div className="p-6 max-w-3xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-settings-title">Settings</h1>
-          <p className="text-sm text-muted-foreground mt-1">Application preferences and configuration</p>
-        </div>
+        <FadeIn>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight" data-testid="text-settings-title">Settings</h1>
+            <p className="text-sm text-muted-foreground mt-1">Application preferences and configuration</p>
+          </div>
+        </FadeIn>
+
+        {showTour && (
+          <FadeIn delay={50}>
+            <Card className="border-primary/30 bg-primary/5 relative">
+              <UpdateDot />
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-primary" />
+                    Getting Started Guide
+                  </CardTitle>
+                  <Button variant="ghost" size="icon" className="h-6 w-6" onClick={dismissTour} data-testid="button-dismiss-tour">
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="pb-4">
+                <div className="space-y-3">
+                  {tourSteps.map((step, i) => (
+                    <div key={i} className="flex items-start gap-3 p-2 rounded-md hover:bg-primary/5 transition-colors">
+                      <div className="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 shrink-0 mt-0.5">
+                        <span className="text-xs font-bold text-primary">{i + 1}</span>
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium">{step.title}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{step.desc}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 mt-1" />
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </FadeIn>
+        )}
 
         <Card>
           <CardHeader className="pb-2">

@@ -38,7 +38,9 @@ import type { Customer } from "@shared/schema";
 import { insertCustomerSchema } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
+import { FadeIn, StaggeredList, SkeletonCard, SwipeableCard, FloatingActionButton } from "@/components/ui-enhancements";
+import { RefreshCw } from "lucide-react";
 
 export default function Customers() {
   const [, navigate] = useLocation();
@@ -47,9 +49,20 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
 
-  const { data: customers, isLoading, error } = useQuery<Customer[]>({
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const pullStartY = useRef(0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const { data: customers, isLoading, error, refetch } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
   });
+
+  const handlePullRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    if ("vibrate" in navigator) navigator.vibrate(10);
+    await refetch();
+    setTimeout(() => setIsRefreshing(false), 600);
+  }, [refetch]);
 
   const form = useForm({
     resolver: zodResolver(insertCustomerSchema),
@@ -102,7 +115,20 @@ export default function Customers() {
   }) || [];
 
   return (
-    <div className="p-4 max-w-4xl mx-auto space-y-4">
+    <div className="h-full overflow-auto p-4 max-w-4xl mx-auto space-y-4"
+      ref={scrollContainerRef}
+      onTouchStart={(e) => { pullStartY.current = e.touches[0].clientY; }}
+      onTouchEnd={(e) => {
+        const diff = e.changedTouches[0].clientY - pullStartY.current;
+        if (scrollContainerRef.current && scrollContainerRef.current.scrollTop <= 0 && diff > 80 && !isRefreshing) handlePullRefresh();
+      }}
+    >
+      {isRefreshing && (
+        <div className="flex items-center justify-center py-3">
+          <RefreshCw className="w-5 h-5 text-primary animate-spin" />
+          <span className="text-sm text-muted-foreground ml-2">Refreshing...</span>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold" data-testid="text-customers-title">Customers</h1>
         <Dialog open={open} onOpenChange={setOpen}>
@@ -188,7 +214,7 @@ export default function Customers() {
         </Card>
       ) : isLoading ? (
         <div className="space-y-3">
-          {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
+          {[1, 2, 3].map(i => <SkeletonCard key={i} lines={2} />)}
         </div>
       ) : filtered.length === 0 ? (
         <Card>
@@ -269,6 +295,12 @@ export default function Customers() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <FloatingActionButton
+        onClick={() => setOpen(true)}
+        icon={<Plus className="w-5 h-5" />}
+        label="Add Customer"
+      />
     </div>
   );
 }

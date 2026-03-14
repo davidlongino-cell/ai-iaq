@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getPotentialCauses, calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume, getSatPressure } from "@/lib/hvac-diagnostics";
 import type { PotentialCause } from "@/lib/hvac-diagnostics";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
@@ -41,6 +41,7 @@ import type { TestSession, Reading, DiagnosticResult, AirflowReading } from "@sh
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { calculatePerformance } from "@/lib/hvac-diagnostics";
+import { FadeIn, ProgressTimeline, UpdateDot } from "@/components/ui-enhancements";
 
 export default function SessionDetail() {
   const { id } = useParams<{ id: string }>();
@@ -331,6 +332,24 @@ export default function SessionDetail() {
             )}
           </div>
         </div>
+
+        <FadeIn delay={100}>
+          <Card className="relative">
+            <UpdateDot />
+            <CardContent className="p-4">
+              <ProgressTimeline
+                steps={[
+                  { label: "Created", completed: true },
+                  { label: "Readings", completed: (readings?.length ?? 0) > 0, active: session.status === "active" && (readings?.length ?? 0) === 0 },
+                  { label: "Diagnostics", completed: (diagnostics?.length ?? 0) > 0, active: (readings?.length ?? 0) > 0 && (diagnostics?.length ?? 0) === 0 },
+                  { label: "Analysis", completed: !!aiAnalysis },
+                  { label: "Complete", completed: session.status === "completed" },
+                  { label: "Report", completed: session.status === "completed" && (diagnostics?.length ?? 0) > 0 },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        </FadeIn>
 
         {aiAnalysis && (
           <Card className="border-primary/30 bg-primary/5" data-testid="card-ai-analysis">

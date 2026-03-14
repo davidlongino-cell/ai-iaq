@@ -35,6 +35,7 @@ import { useState, useEffect } from "react";
 import type { Report, TestSession } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { FadeIn, UpdateDot } from "@/components/ui-enhancements";
 
 interface SessionImage {
   id: string;
@@ -601,44 +602,101 @@ export default function ReportDetail() {
           )}
 
           {diagnosticData.length > 0 && (
-            <Card className="mt-4 print:border print:shadow-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Diagnostic Results</CardTitle>
-              </CardHeader>
-              <CardContent className="pb-4">
-                <div className="space-y-4">
-                  {categoryOrder.map((cat) => {
-                    const items = groupedDiagnostics[cat];
-                    if (!items || items.length === 0) return null;
-                    return (
-                      <div key={cat}>
-                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{cat}</p>
-                        <div className="space-y-2">
-                          {items.map((d: any, i: number) => (
-                            <div key={i} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/30 last:border-0">
-                              <div className="flex items-center gap-2 min-w-0">
-                                {d.status === "pass" && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
-                                {d.status === "warning" && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
-                                {d.status === "fail" && <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />}
-                                <span className="text-sm">{d.parameter}</span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {d.value != null && (
-                                  <span className="text-sm font-semibold tabular-nums">
-                                    {d.value} {d.unit}
-                                  </span>
-                                )}
-                                <StatusBadge status={d.status} size="sm" />
-                              </div>
+            <>
+              <FadeIn delay={100}>
+                <Card className="mt-4 print:border print:shadow-none relative">
+                  <UpdateDot />
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Diagnostic Summary</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pb-4">
+                    {(() => {
+                      const passCount = diagnosticData.filter((d: any) => d.status === "pass").length;
+                      const warnCount = diagnosticData.filter((d: any) => d.status === "warning").length;
+                      const failCount = diagnosticData.filter((d: any) => d.status === "fail").length;
+                      const total = diagnosticData.length;
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex gap-2 h-4 rounded-full overflow-hidden bg-muted">
+                            {passCount > 0 && (
+                              <div
+                                className="bg-emerald-500 transition-all duration-700 rounded-l-full"
+                                style={{ width: `${(passCount / total) * 100}%` }}
+                              />
+                            )}
+                            {warnCount > 0 && (
+                              <div
+                                className="bg-amber-500 transition-all duration-700"
+                                style={{ width: `${(warnCount / total) * 100}%` }}
+                              />
+                            )}
+                            {failCount > 0 && (
+                              <div
+                                className="bg-red-500 transition-all duration-700 rounded-r-full"
+                                style={{ width: `${(failCount / total) * 100}%` }}
+                              />
+                            )}
+                          </div>
+                          <div className="flex items-center gap-4 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                              <span className="text-muted-foreground">Pass ({passCount})</span>
                             </div>
-                          ))}
+                            <div className="flex items-center gap-1.5">
+                              <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                              <span className="text-muted-foreground">Warning ({warnCount})</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <div className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                              <span className="text-muted-foreground">Fail ({failCount})</span>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
+                      );
+                    })()}
+                  </CardContent>
+                </Card>
+              </FadeIn>
+
+              <Card className="mt-4 print:border print:shadow-none">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Diagnostic Results</CardTitle>
+                </CardHeader>
+                <CardContent className="pb-4">
+                  <div className="space-y-4">
+                    {categoryOrder.map((cat) => {
+                      const items = groupedDiagnostics[cat];
+                      if (!items || items.length === 0) return null;
+                      return (
+                        <div key={cat}>
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{cat}</p>
+                          <div className="space-y-2">
+                            {items.map((d: any, i: number) => (
+                              <div key={i} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/30 last:border-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {d.status === "pass" && <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                                  {d.status === "warning" && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
+                                  {d.status === "fail" && <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />}
+                                  <span className="text-sm">{d.parameter}</span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {d.value != null && (
+                                    <span className="text-sm font-semibold tabular-nums">
+                                      {d.value} {d.unit}
+                                    </span>
+                                  )}
+                                  <StatusBadge status={d.status} size="sm" />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            </>
           )}
 
           {sessionImages && sessionImages.length > 0 && (

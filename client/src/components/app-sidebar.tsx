@@ -25,6 +25,9 @@ import {
   Wind,
   Radio,
 } from "lucide-react";
+import { UpdateDot } from "@/components/ui-enhancements";
+
+const UPDATED_PAGES = ["/", "/sessions", "/reports", "/customers", "/diagnostics", "/settings"];
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
@@ -83,7 +86,15 @@ export function AppSidebar() {
                       onClick={handleNavClick}
                     >
                       <Link href={item.url} data-testid={`link-nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
-                        <item.icon className="w-4 h-4" />
+                        <div className="relative">
+                          <item.icon className="w-4 h-4" />
+                          {UPDATED_PAGES.includes(item.url) && (
+                            <span className="absolute -top-1.5 -right-1.5 flex h-2 w-2">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
+                            </span>
+                          )}
+                        </div>
                         <span>{item.title}</span>
                       </Link>
                     </SidebarMenuButton>
