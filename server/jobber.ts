@@ -305,9 +305,13 @@ export async function introspectType(typeName: string): Promise<any> {
   return data.__type;
 }
 
-export async function createJobNote(jobId: string, message: string): Promise<any> {
-  console.log(`[jobber] Creating note on job ${jobId}`);
+export async function createJobNote(jobId: string, message: string, attachments?: { url: string }[]): Promise<any> {
+  console.log(`[jobber] Creating note on job ${jobId}${attachments ? ` with ${attachments.length} attachment(s)` : ""}`);
   const start = Date.now();
+  const input: any = { message };
+  if (attachments?.length) {
+    input.attachments = attachments;
+  }
   const data = await graphql(`
     mutation CreateJobNote($jobId: EncodedId!, $input: JobCreateNoteInput!) {
       jobCreateNote(jobId: $jobId, input: $input) {
@@ -322,7 +326,7 @@ export async function createJobNote(jobId: string, message: string): Promise<any
         }
       }
     }
-  `, { jobId, input: { message } }, 10);
+  `, { jobId, input }, 10);
 
   if (data.jobCreateNote?.userErrors?.length) {
     throw new Error(`Note creation failed: ${data.jobCreateNote.userErrors.map((e: any) => e.message).join(", ")}`);

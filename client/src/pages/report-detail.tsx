@@ -146,10 +146,11 @@ export default function ReportDetail() {
         noteBody += `\n`;
       }
 
-      noteBody += `Full PDF report available in the AI IAQ app.`;
+      noteBody += `PDF report attached.`;
 
       await apiRequest("POST", `/api/jobber/jobs/${selectedJob.id}/note`, {
         message: noteBody,
+        reportId: id,
       });
 
       toast({

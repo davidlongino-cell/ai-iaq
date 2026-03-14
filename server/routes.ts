@@ -3137,10 +3137,23 @@ Example response:
   app.post("/api/jobber/jobs/:jobId/note", async (req, res) => {
     try {
       const { jobId } = req.params;
-      const { message } = req.body;
+      const { message, reportId } = req.body;
       if (!message) return res.status(400).json({ message: "Message required" });
       const { createJobNote } = await import("./jobber");
-      const note = await createJobNote(jobId, message);
+
+      let attachments: { url: string }[] | undefined;
+      if (reportId) {
+        const baseUrl = process.env.REPLIT_DEPLOYMENT_URL
+          ? `https://${process.env.REPLIT_DEPLOYMENT_URL}`
+          : process.env.REPL_SLUG
+            ? `https://${process.env.REPL_SLUG}.${process.env.REPL_OWNER}.repl.co`
+            : `https://hvacpro.replit.app`;
+        const pdfUrl = `${baseUrl}/api/reports/${reportId}/pdf`;
+        attachments = [{ url: pdfUrl }];
+        console.log(`[jobber] Attaching PDF: ${pdfUrl}`);
+      }
+
+      const note = await createJobNote(jobId, message, attachments);
       res.json({ ok: true, note });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
