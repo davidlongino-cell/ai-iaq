@@ -111,14 +111,14 @@ function AnalogGauge({
     ? { primary: "#3b82f6", light: "#93c5fd", glow: "rgba(59,130,246,0.3)", glowStrong: "rgba(59,130,246,0.5)" }
     : { primary: "#ef4444", light: "#fca5a5", glow: "rgba(239,68,68,0.3)", glowStrong: "rgba(239,68,68,0.5)" };
 
-  const tickCount = 8;
+  const tickCount = 6;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
     const frac = i / tickCount;
     const angle = startAngle + frac * totalAngle;
     const tickVal = min + frac * (max - min);
-    const innerR = radius + strokeWidth / 2 + 2;
-    const outerR = radius + strokeWidth / 2 + (size * 0.04);
-    const labelR = radius + strokeWidth / 2 + (size * 0.1);
+    const innerR = radius + strokeWidth / 2 + 1;
+    const outerR = radius + strokeWidth / 2 + (size * 0.03);
+    const labelR = radius + strokeWidth / 2 + (size * 0.08);
     const rad = (angle * Math.PI) / 180;
     return {
       x1: cx + innerR * Math.cos(rad), y1: cy + innerR * Math.sin(rad),
@@ -127,6 +127,9 @@ function AnalogGauge({
       val: Math.round(tickVal),
     };
   });
+
+  const glassId = `glass-${uid}`;
+  const glassHighlightId = `glasshl-${uid}`;
 
   return (
     <div
@@ -139,11 +142,10 @@ function AnalogGauge({
     >
       <div
         style={{
-          transform: "rotateX(8deg) scale(1.08)",
+          transform: "rotateX(6deg) scale(1.06)",
           transformStyle: "preserve-3d",
           borderRadius: "50%",
-          boxShadow: `0 12px 40px -8px ${colors.glow}, 0 4px 16px -4px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.05)`,
-          background: "var(--gauge-bg, transparent)",
+          boxShadow: `0 14px 44px -8px ${colors.glow}, 0 6px 20px -4px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)`,
           position: "relative",
         }}
       >
@@ -158,17 +160,30 @@ function AnalogGauge({
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
             <filter id={outerGlowId}>
-              <feGaussianBlur stdDeviation="6" result="blur" />
+              <feGaussianBlur stdDeviation="5" result="blur" />
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
-            <radialGradient id={bgGradId} cx="50%" cy="40%" r="60%">
-              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.06)" : "rgba(239,68,68,0.06)"} />
+            <radialGradient id={bgGradId} cx="50%" cy="40%" r="55%">
+              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.05)" : "rgba(239,68,68,0.05)"} />
               <stop offset="100%" stopColor="transparent" />
             </radialGradient>
+            <radialGradient id={glassId} cx="50%" cy="30%" r="50%">
+              <stop offset="0%" stopColor="rgba(255,255,255,0.12)" />
+              <stop offset="40%" stopColor="rgba(255,255,255,0.04)" />
+              <stop offset="100%" stopColor="transparent" />
+            </radialGradient>
+            <linearGradient id={glassHighlightId} x1="0.3" y1="0" x2="0.7" y2="1">
+              <stop offset="0%" stopColor="rgba(255,255,255,0.18)" />
+              <stop offset="30%" stopColor="rgba(255,255,255,0.03)" />
+              <stop offset="60%" stopColor="transparent" />
+              <stop offset="100%" stopColor="rgba(255,255,255,0.02)" />
+            </linearGradient>
           </defs>
+
           <circle cx={cx} cy={cy} r={size * 0.48} fill={`url(#${bgGradId})`} />
-          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" stroke={color === "blue" ? "rgba(59,130,246,0.08)" : "rgba(239,68,68,0.08)"} strokeWidth="1" />
-          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" stroke={color === "blue" ? "rgba(59,130,246,0.1)" : "rgba(239,68,68,0.1)"} strokeWidth="1.5" />
+
+          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/12" strokeWidth={strokeWidth} strokeLinecap="round" />
           {clampedValue != null && (
             <>
               <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${outerGlowId})`} />
@@ -177,25 +192,30 @@ function AnalogGauge({
           )}
           {ticks.map((t, i) => (
             <g key={i}>
-              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/40" strokeWidth={1} />
-              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>{t.val}</text>
+              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/30" strokeWidth={0.8} />
+              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground/70" fontSize={size * 0.042} fontWeight="500">{t.val}</text>
             </g>
           ))}
           {clampedValue != null && (
             <>
               <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
-              <circle cx={cx} cy={cy} r={size * 0.04} fill={colors.primary} filter={`url(#${glowId})`} />
+              <circle cx={cx} cy={cy} r={size * 0.038} fill={colors.primary} filter={`url(#${glowId})`} />
             </>
           )}
-          <circle cx={cx} cy={cy} r={size * 0.022} fill="currentColor" className="text-background" />
-          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.16} style={{ textShadow: `0 0 8px ${colors.glow}` }}>
+          <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
+
+          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.15}>
             {satTemp != null ? satTemp.toFixed(1) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
-          <text x={cx} y={cy + size * 0.28} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.13} style={{ textShadow: `0 0 6px ${colors.glow}` }}>
+          <text x={cx} y={cy + size * 0.055} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.06}>°F</text>
+          <text x={cx} y={cy + size * 0.27} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.12}>
             {value != null ? value.toFixed(0) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.39} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.09}>{unit}</text>
+          <text x={cx} y={cy + size * 0.37} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.08}>{unit}</text>
+
+          <circle cx={cx} cy={cy} r={size * 0.46} fill={`url(#${glassId})`} />
+          <ellipse cx={cx} cy={cy * 0.65} rx={size * 0.3} ry={size * 0.18} fill={`url(#${glassHighlightId})`} />
+          <circle cx={cx} cy={cy} r={size * 0.46} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
         </svg>
       </div>
     </div>
