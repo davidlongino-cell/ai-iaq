@@ -242,7 +242,7 @@ export async function getJob(jobNumber: string): Promise<any> {
 export async function createJobNote(jobId: string, message: string): Promise<any> {
   const data = await graphql(`
     mutation CreateNote($jobId: EncodedId!, $message: String!) {
-      jobNoteCreate(input: { jobId: $jobId, message: $message }) {
+      noteCreate(input: { jobId: $jobId, message: $message }) {
         note {
           id
           message
@@ -256,11 +256,11 @@ export async function createJobNote(jobId: string, message: string): Promise<any
     }
   `, { jobId, message }, 10);
 
-  if (data.jobNoteCreate?.userErrors?.length) {
-    throw new Error(`Note creation failed: ${data.jobNoteCreate.userErrors.map((e: any) => e.message).join(", ")}`);
+  if (data.noteCreate?.userErrors?.length) {
+    throw new Error(`Note creation failed: ${data.noteCreate.userErrors.map((e: any) => e.message).join(", ")}`);
   }
 
-  return data.jobNoteCreate?.note;
+  return data.noteCreate?.note;
 }
 
 export function isConfigured(): boolean {
