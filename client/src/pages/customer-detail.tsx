@@ -52,7 +52,7 @@ import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud, Plus, Cpu, Search } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud } from "lucide-react";
 
 function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
