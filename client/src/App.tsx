@@ -9,7 +9,9 @@ import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Moon, Sun, AlertTriangle, RefreshCw, Home, Loader2 } from "lucide-react";
 import { MasterSearch } from "@/components/master-search";
-import { Component, type ErrorInfo, type ReactNode, lazy, Suspense } from "react";
+import { OfflineIndicator } from "@/components/offline-indicator";
+import { Component, type ErrorInfo, type ReactNode, lazy, Suspense, useEffect } from "react";
+import { startAutoSync } from "@/lib/offline-sync";
 
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Sessions = lazy(() => import("@/pages/sessions"));
@@ -125,6 +127,10 @@ function AppLayout() {
     "--sidebar-width-icon": "3rem",
   };
 
+  useEffect(() => {
+    startAutoSync();
+  }, []);
+
   return (
     <SidebarProvider style={style as React.CSSProperties}>
       <div className="flex h-screen w-full">
@@ -136,6 +142,7 @@ function AppLayout() {
             <MasterSearch />
             <ThemeToggle />
           </header>
+          <OfflineIndicator />
           <main className="flex-1 overflow-auto">
             <Router />
           </main>

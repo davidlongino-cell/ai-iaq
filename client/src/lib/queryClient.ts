@@ -1,5 +1,7 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
+import { cacheSet, cacheGet, isCacheableUrl, queueAdd, getQueueDescription } from "./offline-store";
+import { getOnlineStatus } from "@/hooks/use-online-status";
 
 const isNative = Capacitor.isNativePlatform();
 const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
@@ -24,14 +26,34 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const res = await fetch(resolveUrl(url), {
-    method,
-    headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
-  });
+  try {
+    const res = await fetch(resolveUrl(url), {
+      method,
+      headers: data ? { "Content-Type": "application/json" } : {},
+      body: data ? JSON.stringify(data) : undefined,
+    });
 
-  await throwIfResNotOk(res);
-  return res;
+    await throwIfResNotOk(res);
+    return res;
+  } catch (err) {
+    if (getOnlineStatus() === "offline" || !navigator.onLine) {
+      const desc = getQueueDescription(method, url);
+      if (desc && method !== "GET") {
+        await queueAdd({
+          method,
+          url,
+          body: data,
+          createdAt: Date.now(),
+          description: desc,
+        });
+        return new Response(JSON.stringify({ queued: true, offline: true }), {
+          status: 202,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+    throw err;
+  }
 }
 
 type UnauthorizedBehavior = "returnNull" | "throw";
@@ -41,14 +63,34 @@ export const getQueryFn: <T>(options: {
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
     const url = resolveUrl(queryKey.join("/") as string);
-    const res = await fetch(url);
 
-    if (unauthorizedBehavior === "returnNull" && res.status === 401) {
-      return null;
+    try {
+      const res = await fetch(url);
+
+      if (unauthorizedBehavior === "returnNull" && res.status === 401) {
+        return null;
+      }
+
+      await throwIfResNotOk(res);
+      const data = await res.json();
+
+      if (isCacheableUrl(url)) {
+        cacheSet(url, data).catch(() => {});
+      }
+
+      return data;
+    } catch (err) {
+      if (getOnlineStatus() === "offline" || !navigator.onLine) {
+        if (isCacheableUrl(url)) {
+          const cached = await cacheGet(url);
+          if (cached) {
+            console.log(`[offline] Serving cached: ${url} (${Math.round((Date.now() - cached.timestamp) / 1000)}s old)`);
+            return cached.data as T;
+          }
+        }
+      }
+      throw err;
     }
-
-    await throwIfResNotOk(res);
-    return await res.json();
   };
 
 export const queryClient = new QueryClient({
