@@ -26,7 +26,7 @@ The application follows a client-server architecture.
     - **Security**: Employs `trust proxy`, standard security headers, WebSocket authorization, and server-side API key access.
     - **Predictive Maintenance Engine**: A 10-step analysis pipeline triggered by Shelly data, performing calibration, operating state determination, derived value calculation, sensor health evaluation, threshold checks, baseline drift analysis, sudden change detection, runtime effects, and health score calculation. Supports temperature-only mode for state inference. Tracks fault categories and generates alerts. Manages baselines and equipment configuration.
     - **AI Commissioning & Trend Analysis**: Allows saving test session readings as commissioning baselines. Gemini AI analyzes current readings against baselines or industry standards, providing grades, trends, observations, health assessments, and recommendations. AI also classifies system state automatically from monitoring data.
-    - **Jobber Integration**: Provides OAuth2 flow for authentication and uses the GraphQL API to search jobs and push formatted diagnostic notes from reports.
+    - **Jobber Integration**: Provides OAuth2 flow for authentication and uses the GraphQL API to search jobs, push formatted diagnostic notes from reports, and attach PDF reports to job notes via `jobNoteAddAttachment`. Sessions can optionally store a Jobber Job # for auto-search when sending reports.
 
 ## External Dependencies
 - **PostgreSQL**: Primary database.
