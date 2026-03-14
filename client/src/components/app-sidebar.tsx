@@ -55,14 +55,12 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="p-4">
         <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-10 h-10 rounded-md bg-primary">
-            <Wind className="w-5 h-5 text-primary-foreground" />
-          </div>
+          <img src="/logo-icon.png" alt="AI IAQ" className="w-10 h-10 rounded-md" />
           <div>
             <h1 className="text-base font-semibold tracking-tight" data-testid="text-app-title">
-              HVAC Pro
+              AI IAQ
             </h1>
-            <p className="text-xs text-muted-foreground">Diagnostic Tool</p>
+            <p className="text-xs text-muted-foreground">HVAC Diagnostics</p>
           </div>
         </div>
       </SidebarHeader>
