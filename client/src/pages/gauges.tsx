@@ -104,10 +104,12 @@ function AnalogGauge({
   const uid = `${color}-${label.replace(/\s/g, '')}`;
   const gradientId = `gg-${uid}`;
   const glowId = `gw-${uid}`;
+  const outerGlowId = `og-${uid}`;
+  const bgGradId = `bg-${uid}`;
 
   const colors = color === "blue"
-    ? { primary: "#3b82f6", light: "#93c5fd" }
-    : { primary: "#ef4444", light: "#fca5a5" };
+    ? { primary: "#3b82f6", light: "#93c5fd", glow: "rgba(59,130,246,0.3)", glowStrong: "rgba(59,130,246,0.5)" }
+    : { primary: "#ef4444", light: "#fca5a5", glow: "rgba(239,68,68,0.3)", glowStrong: "rgba(239,68,68,0.5)" };
 
   const tickCount = 8;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
@@ -127,44 +129,75 @@ function AnalogGauge({
   });
 
   return (
-    <div className="flex flex-col items-center" data-testid={`analog-gauge-${label.toLowerCase().replace(/\s+/g, '-')}`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <defs>
-          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={colors.light} />
-            <stop offset="100%" stopColor={colors.primary} />
-          </linearGradient>
-          <filter id={glowId}>
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
-        <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
-        {clampedValue != null && (
-          <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${glowId})`} />
-        )}
-        {ticks.map((t, i) => (
-          <g key={i}>
-            <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/40" strokeWidth={1} />
-            <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>{t.val}</text>
-          </g>
-        ))}
-        {clampedValue != null && (
-          <>
-            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
-            <circle cx={cx} cy={cy} r={size * 0.035} fill={colors.primary} />
-          </>
-        )}
-        <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
-        <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.16}>
-          {satTemp != null ? satTemp.toFixed(1) : "--"}
-        </text>
-        <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
-        <text x={cx} y={cy + size * 0.28} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.13}>
-          {value != null ? value.toFixed(0) : "--"}
-        </text>
-        <text x={cx} y={cy + size * 0.39} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.09}>{unit}</text>
-      </svg>
+    <div
+      className="flex flex-col items-center"
+      style={{
+        perspective: "600px",
+        transformStyle: "preserve-3d",
+      }}
+      data-testid={`analog-gauge-${label.toLowerCase().replace(/\s+/g, '-')}`}
+    >
+      <div
+        style={{
+          transform: "rotateX(8deg) scale(1.08)",
+          transformStyle: "preserve-3d",
+          borderRadius: "50%",
+          boxShadow: `0 12px 40px -8px ${colors.glow}, 0 4px 16px -4px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.05)`,
+          background: "var(--gauge-bg, transparent)",
+          position: "relative",
+        }}
+      >
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          <defs>
+            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={colors.light} />
+              <stop offset="100%" stopColor={colors.primary} />
+            </linearGradient>
+            <filter id={glowId}>
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <filter id={outerGlowId}>
+              <feGaussianBlur stdDeviation="6" result="blur" />
+              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <radialGradient id={bgGradId} cx="50%" cy="40%" r="60%">
+              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.06)" : "rgba(239,68,68,0.06)"} />
+              <stop offset="100%" stopColor="transparent" />
+            </radialGradient>
+          </defs>
+          <circle cx={cx} cy={cy} r={size * 0.48} fill={`url(#${bgGradId})`} />
+          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" stroke={color === "blue" ? "rgba(59,130,246,0.08)" : "rgba(239,68,68,0.08)"} strokeWidth="1" />
+          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
+          {clampedValue != null && (
+            <>
+              <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${outerGlowId})`} />
+              <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" />
+            </>
+          )}
+          {ticks.map((t, i) => (
+            <g key={i}>
+              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/40" strokeWidth={1} />
+              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>{t.val}</text>
+            </g>
+          ))}
+          {clampedValue != null && (
+            <>
+              <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
+              <circle cx={cx} cy={cy} r={size * 0.04} fill={colors.primary} filter={`url(#${glowId})`} />
+            </>
+          )}
+          <circle cx={cx} cy={cy} r={size * 0.022} fill="currentColor" className="text-background" />
+          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.16} style={{ textShadow: `0 0 8px ${colors.glow}` }}>
+            {satTemp != null ? satTemp.toFixed(1) : "--"}
+          </text>
+          <text x={cx} y={cy + size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.065}>°F</text>
+          <text x={cx} y={cy + size * 0.28} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.13} style={{ textShadow: `0 0 6px ${colors.glow}` }}>
+            {value != null ? value.toFixed(0) : "--"}
+          </text>
+          <text x={cx} y={cy + size * 0.39} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.09}>{unit}</text>
+        </svg>
+      </div>
     </div>
   );
 }
