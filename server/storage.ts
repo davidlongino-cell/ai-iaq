@@ -113,6 +113,8 @@ export class DatabaseStorage implements IStorage {
     const updateData: any = { ...data };
     if (data.status === "completed") {
       updateData.completedAt = new Date();
+    } else if (data.status === "active") {
+      updateData.completedAt = null;
     }
     const [updated] = await db.update(testSessions).set(updateData).where(eq(testSessions.id, id)).returning();
     return updated;

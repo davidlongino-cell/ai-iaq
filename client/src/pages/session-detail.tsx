@@ -36,6 +36,7 @@ import {
   Brain,
   Bookmark,
   Sparkles,
+  RotateCcw,
 } from "lucide-react";
 import type { TestSession, Reading, DiagnosticResult, AirflowReading } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -156,6 +157,18 @@ export default function SessionDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
       toast({ title: "Session Completed", description: "Session has been marked as completed." });
+    },
+  });
+
+  const reopenMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/sessions/${id}`, { status: "active", completedAt: null });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+      toast({ title: "Session Reopened", description: "You can now edit readings and add new data." });
     },
   });
 
@@ -291,15 +304,26 @@ export default function SessionDetail() {
                 Add Reading
               </Button>
             </Link>
-            {(session.status === "active" || session.status === "completed") && (
+            {session.status === "active" && (
               <Button
                 variant="outline"
                 onClick={handleCompleteClick}
-                disabled={completeMutation.isPending || session.status === "completed"}
+                disabled={completeMutation.isPending}
                 data-testid="button-complete-session"
               >
                 <CheckCircle className="w-4 h-4 mr-2" />
-                {session.status === "completed" ? "Completed" : "Complete"}
+                Complete
+              </Button>
+            )}
+            {session.status === "completed" && (
+              <Button
+                variant="outline"
+                onClick={() => reopenMutation.mutate()}
+                disabled={reopenMutation.isPending}
+                data-testid="button-reopen-session"
+              >
+                <RotateCcw className="w-4 h-4 mr-2" />
+                {reopenMutation.isPending ? "Reopening..." : "Reopen & Edit"}
               </Button>
             )}
             <Button
