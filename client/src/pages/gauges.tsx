@@ -156,15 +156,37 @@ function AnalogGauge({
               <feGaussianBlur stdDeviation="5" result="blur" />
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
-            <radialGradient id={bgGradId} cx="50%" cy="40%" r="55%">
-              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.05)" : "rgba(239,68,68,0.05)"} />
+            <radialGradient id={bgGradId} cx="50%" cy="45%" r="50%">
+              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.04)" : "rgba(239,68,68,0.04)"} />
               <stop offset="100%" stopColor="transparent" />
             </radialGradient>
+            <radialGradient id={`face-${uid}`} cx="50%" cy="42%" r="50%">
+              <stop offset="0%" stopColor="hsl(220 15% 97%)" />
+              <stop offset="70%" stopColor="hsl(220 10% 93%)" />
+              <stop offset="100%" stopColor="hsl(220 8% 88%)" />
+            </radialGradient>
+            <radialGradient id={`face-dark-${uid}`} cx="50%" cy="42%" r="50%">
+              <stop offset="0%" stopColor="hsl(220 15% 16%)" />
+              <stop offset="70%" stopColor="hsl(220 12% 12%)" />
+              <stop offset="100%" stopColor="hsl(220 10% 9%)" />
+            </radialGradient>
+            <filter id={`inner-shadow-${uid}`}>
+              <feOffset dx="0" dy="3" />
+              <feGaussianBlur stdDeviation="4" result="shadow" />
+              <feComposite in="shadow" in2="SourceGraphic" operator="arithmetic" k1="0" k2="1" k3="0.3" k4="0" />
+            </filter>
           </defs>
 
-          <circle cx={cx} cy={cy} r={size * 0.49} fill={`url(#${bgGradId})`} />
+          <circle cx={cx} cy={cy} r={size * 0.49} className="fill-[hsl(220,8%,90%)] dark:fill-[hsl(220,10%,10%)]" />
+          <circle cx={cx} cy={cy} r={size * 0.47} className="fill-[hsl(220,10%,95%)] dark:fill-[hsl(220,12%,13%)]" />
+          <circle cx={cx} cy={cy} r={size * 0.44} className="fill-[hsl(220,12%,97%)] dark:fill-[hsl(220,14%,15%)]" />
 
-          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/12" strokeWidth={strokeWidth} strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r={size * 0.49} fill="none" className="stroke-[hsl(220,8%,82%)] dark:stroke-[hsl(220,10%,20%)]" strokeWidth="2" />
+          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" className="stroke-[hsl(220,8%,88%)] dark:stroke-[hsl(220,10%,18%)]" strokeWidth="0.5" />
+
+          <circle cx={cx} cy={cy} r={size * 0.44} fill={`url(#${bgGradId})`} />
+
+          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
           {clampedValue != null && (
             <>
               <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${outerGlowId})`} />
@@ -202,17 +224,19 @@ function AnalogGauge({
             borderRadius: "50%",
             pointerEvents: "none",
             background: `
-              radial-gradient(ellipse 70% 50% at 45% 20%, rgba(255,255,255,0.25) 0%, rgba(255,255,255,0.08) 30%, transparent 60%),
-              radial-gradient(ellipse 80% 40% at 55% 85%, rgba(255,255,255,0.04) 0%, transparent 50%),
-              linear-gradient(170deg, rgba(255,255,255,0.12) 0%, transparent 40%)
+              radial-gradient(ellipse 60% 40% at 40% 18%, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0.12) 25%, transparent 55%),
+              radial-gradient(ellipse 50% 25% at 60% 80%, rgba(255,255,255,0.06) 0%, transparent 50%),
+              linear-gradient(165deg, rgba(255,255,255,0.15) 0%, transparent 35%)
             `,
             boxShadow: `
-              inset 0 2px 4px rgba(255,255,255,0.15),
-              inset 0 -2px 6px rgba(0,0,0,0.1),
-              0 14px 44px -8px ${colors.glow},
-              0 6px 20px -4px rgba(0,0,0,0.35)
+              inset 0 3px 6px rgba(255,255,255,0.2),
+              inset 0 -3px 8px rgba(0,0,0,0.15),
+              inset 4px 0 8px rgba(0,0,0,0.03),
+              inset -4px 0 8px rgba(0,0,0,0.03),
+              0 16px 48px -8px ${colors.glow},
+              0 8px 24px -6px rgba(0,0,0,0.4)
             `,
-            border: "1px solid rgba(255,255,255,0.1)",
+            border: "1.5px solid rgba(255,255,255,0.12)",
           }}
         />
       </div>
