@@ -23,10 +23,12 @@ import {
   Monitor,
   Bell,
   Wind,
+  Radio,
 } from "lucide-react";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Active Jobs", url: "/active-jobs", icon: Radio },
   { title: "Monitoring", url: "/monitoring", icon: Monitor },
   { title: "Alerts", url: "/alerts", icon: Bell },
   { title: "Customers", url: "/customers", icon: Users },

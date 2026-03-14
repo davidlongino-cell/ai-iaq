@@ -463,6 +463,35 @@ export async function registerRoutes(
     res.json(sessions);
   });
 
+  app.get("/api/sessions/active-jobs", async (req, res) => {
+    try {
+      const sessions = await storage.getSessions();
+      const activeSessions = sessions.filter(s => s.status === "active");
+      const results = await Promise.all(
+        activeSessions.map(async (session) => {
+          const readings = await storage.getReadingsBySession(session.id);
+          const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
+          return {
+            id: session.id,
+            name: session.name,
+            status: session.status,
+            systemType: session.systemType,
+            refrigerantType: session.refrigerantType,
+            customerName: session.customerName,
+            customerId: session.customerId,
+            createdAt: session.createdAt,
+            shareToken: session.shareToken,
+            readingCount: readings.length,
+            latestReading,
+          };
+        })
+      );
+      res.json(results);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/sessions/:id", async (req, res) => {
     const session = await storage.getSession(req.params.id);
     if (!session) return res.status(404).json({ message: "Session not found" });

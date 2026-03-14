@@ -54,6 +54,7 @@ export default function SessionDetail() {
 
   const { data: readings, isLoading: loadingReadings } = useQuery<Reading[]>({
     queryKey: ["/api/sessions", id, "readings"],
+    refetchInterval: 10000,
   });
 
   const { data: diagnostics } = useQuery<DiagnosticResult[]>({
