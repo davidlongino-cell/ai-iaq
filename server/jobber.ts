@@ -256,7 +256,7 @@ export async function introspectMutations(): Promise<any> {
 
 export async function introspectMutation(name: string): Promise<any> {
   const data = await graphql(`
-    query IntrospectMutation($name: String!) {
+    query {
       __type(name: "Mutation") {
         fields {
           name
@@ -265,7 +265,7 @@ export async function introspectMutation(name: string): Promise<any> {
             type {
               name
               kind
-              ofType { name kind ofType { name kind } }
+              ofType { name kind ofType { name kind ofType { name kind } } }
               inputFields { name type { name kind ofType { name kind } } }
             }
           }
@@ -280,7 +280,7 @@ export async function introspectMutation(name: string): Promise<any> {
         }
       }
     }
-  `, { name }, 1);
+  `, {}, 1);
   const fields = data.__type?.fields || [];
   return fields.find((f: any) => f.name === name);
 }
@@ -289,11 +289,10 @@ export async function createJobNote(jobId: string, message: string): Promise<any
   console.log(`[jobber] Creating note on job ${jobId}`);
   const start = Date.now();
   const data = await graphql(`
-    mutation CreateJobNote($input: JobCreateNoteInput!) {
-      jobCreateNote(input: $input) {
-        note {
-          id
-          note
+    mutation CreateJobNote($jobId: EncodedId!, $message: String!) {
+      jobCreateNote(jobId: $jobId, message: $message) {
+        jobNote {
+          body
           createdAt
         }
         userErrors {
@@ -302,14 +301,14 @@ export async function createJobNote(jobId: string, message: string): Promise<any
         }
       }
     }
-  `, { input: { jobId, note: message } }, 10);
+  `, { jobId, message }, 10);
 
   if (data.jobCreateNote?.userErrors?.length) {
     throw new Error(`Note creation failed: ${data.jobCreateNote.userErrors.map((e: any) => e.message).join(", ")}`);
   }
 
   console.log(`[jobber] Note created on job in ${Date.now() - start}ms`);
-  return data.jobCreateNote?.note;
+  return data.jobCreateNote?.jobNote;
 }
 
 export function isConfigured(): boolean {
