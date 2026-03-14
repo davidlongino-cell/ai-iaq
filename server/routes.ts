@@ -3147,34 +3147,31 @@ Example response:
       if (!message) return res.status(400).json({ message: "Message required" });
       const { createJobNote } = await import("./jobber");
 
-      let attachments: { url: string }[] | undefined;
+      let pdfUrl: string | undefined;
       if (reportId) {
         try {
-          const fs = await import("fs");
-          const path = await import("path");
-          const pdfDir = path.default.join(process.cwd(), "public", "jobber-pdfs");
-          if (!fs.default.existsSync(pdfDir)) {
-            fs.default.mkdirSync(pdfDir, { recursive: true });
+          const pdfDir = path.join(process.cwd(), "public", "jobber-pdfs");
+          if (!fs.existsSync(pdfDir)) {
+            fs.mkdirSync(pdfDir, { recursive: true });
           }
 
           const pdfResp = await fetch(`http://localhost:${process.env.PORT || 5000}/api/reports/${reportId}/pdf`);
           if (pdfResp.ok) {
             const pdfBuffer = Buffer.from(await pdfResp.arrayBuffer());
             const fileName = `report_${reportId}.pdf`;
-            const filePath = path.default.join(pdfDir, fileName);
-            fs.default.writeFileSync(filePath, pdfBuffer);
-            const pdfUrl = `https://hvacpro.replit.app/jobber-pdfs/${fileName}`;
-            attachments = [{ url: pdfUrl }];
-            console.log(`[jobber] PDF saved and attaching: ${pdfUrl} (${pdfBuffer.length} bytes)`);
+            const filePath = path.join(pdfDir, fileName);
+            fs.writeFileSync(filePath, pdfBuffer);
+            pdfUrl = `https://hvacpro.replit.app/jobber-pdfs/${fileName}`;
+            console.log(`[jobber] PDF saved: ${pdfUrl} (${pdfBuffer.length} bytes)`);
           } else {
             console.log(`[jobber] PDF generation failed: ${pdfResp.status}`);
           }
         } catch (pdfErr: any) {
-          console.log(`[jobber] PDF attachment error: ${pdfErr.message}`);
+          console.log(`[jobber] PDF save error: ${pdfErr.message}`);
         }
       }
 
-      const note = await createJobNote(jobId, message, attachments);
+      const note = await createJobNote(jobId, message, pdfUrl);
       res.json({ ok: true, note });
     } catch (err: any) {
       res.status(500).json({ message: err.message });

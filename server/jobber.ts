@@ -305,13 +305,10 @@ export async function introspectType(typeName: string): Promise<any> {
   return data.__type;
 }
 
-export async function createJobNote(jobId: string, message: string, attachments?: { url: string }[]): Promise<any> {
-  console.log(`[jobber] Creating note on job ${jobId}${attachments ? ` with ${attachments.length} attachment(s)` : ""}`);
+export async function createJobNote(jobId: string, message: string, pdfUrl?: string): Promise<any> {
+  console.log(`[jobber] Creating note on job ${jobId}${pdfUrl ? " with PDF" : ""}`);
   const start = Date.now();
-  const input: any = { message };
-  if (attachments?.length) {
-    input.attachments = attachments;
-  }
+
   const data = await graphql(`
     mutation CreateJobNote($jobId: EncodedId!, $input: JobCreateNoteInput!) {
       jobCreateNote(jobId: $jobId, input: $input) {
@@ -326,13 +323,42 @@ export async function createJobNote(jobId: string, message: string, attachments?
         }
       }
     }
-  `, { jobId, input }, 10);
+  `, { jobId, input: { message } }, 10);
 
   if (data.jobCreateNote?.userErrors?.length) {
     throw new Error(`Note creation failed: ${data.jobCreateNote.userErrors.map((e: any) => e.message).join(", ")}`);
   }
 
-  console.log(`[jobber] Note created on job in ${Date.now() - start}ms`);
+  const noteId = data.jobCreateNote?.jobNote?.id;
+  console.log(`[jobber] Note created in ${Date.now() - start}ms, id=${noteId}`);
+
+  if (pdfUrl && noteId) {
+    try {
+      console.log(`[jobber] Adding PDF attachment via jobNoteAddAttachment: ${pdfUrl}`);
+      const attachData = await graphql(`
+        mutation AddNoteAttachment($noteId: EncodedId!, $fileUrl: String!) {
+          jobNoteAddAttachment(noteId: $noteId, fileUrl: $fileUrl) {
+            jobNote {
+              id
+            }
+            userErrors {
+              message
+              path
+            }
+          }
+        }
+      `, { noteId, fileUrl: pdfUrl }, 10);
+
+      if (attachData.jobNoteAddAttachment?.userErrors?.length) {
+        console.log(`[jobber] Attachment userErrors: ${JSON.stringify(attachData.jobNoteAddAttachment.userErrors)}`);
+      } else {
+        console.log(`[jobber] PDF attached successfully`);
+      }
+    } catch (attachErr: any) {
+      console.log(`[jobber] Attachment failed: ${attachErr.message}`);
+    }
+  }
+
   return data.jobCreateNote?.jobNote;
 }
 
