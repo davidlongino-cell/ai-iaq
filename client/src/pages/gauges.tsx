@@ -37,7 +37,18 @@ import {
   ShieldCheck,
   ShieldX,
   ShieldQuestion,
+  Clock,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import type { TestSession, Reading } from "@shared/schema";
 import { SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, METERING_DEVICES } from "@shared/schema";
 import { useMutation } from "@tanstack/react-query";
@@ -435,6 +446,10 @@ export default function Gauges() {
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [warrantyData, setWarrantyData] = useState<Record<string, any>>({});
   const [warrantyLoading, setWarrantyLoading] = useState<Record<string, boolean>>({});
+  const [showCompletePrompt, setShowCompletePrompt] = useState(false);
+  const [showIdleReminder, setShowIdleReminder] = useState(false);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastReadingCountRef = useRef<number>(0);
   const loadSavedProbeAssignments = (): Record<string, ProbeAssignment> => {
     try {
       const raw = localStorage.getItem("hvacpro_probe_assignments");
@@ -936,6 +951,47 @@ export default function Gauges() {
   });
 
   const session = sessions?.find(s => s.id === selectedSessionId);
+
+  const completeSessionMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/sessions/${selectedSessionId}`, { status: "completed" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions", selectedSessionId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+      toast({ title: "Session Completed", description: "Session has been marked as completed." });
+      setShowCompletePrompt(false);
+      setShowIdleReminder(false);
+      setSelectedSessionId("");
+    },
+  });
+
+  const handleBackPress = useCallback(() => {
+    if (session && session.status === "active") {
+      setShowCompletePrompt(true);
+    } else {
+      goBack();
+    }
+  }, [session, goBack]);
+
+  useEffect(() => {
+    if (!session || session.status !== "active") {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      return;
+    }
+    const currentCount = readings?.length || 0;
+    lastReadingCountRef.current = currentCount;
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = setTimeout(() => {
+      if (session?.status === "active") {
+        setShowIdleReminder(true);
+      }
+    }, 10 * 60 * 1000);
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, [readings?.length, session?.status, session?.id]);
   const activeReadingIdx = selectedReadingIdx >= 0 && readings && selectedReadingIdx < readings.length
     ? selectedReadingIdx
     : (readings && readings.length > 0 ? readings.length - 1 : -1);
@@ -1547,7 +1603,7 @@ export default function Gauges() {
       <div className="p-4 max-w-lg mx-auto space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back-gauges">
+            <Button variant="ghost" size="icon" onClick={handleBackPress} data-testid="button-back-gauges">
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <h1 className="text-lg font-bold tracking-tight" data-testid="text-gauges-title">Gauges</h1>
@@ -1842,6 +1898,70 @@ export default function Gauges() {
           onClose={() => setScannerOpen(null)}
         />
       )}
+
+      <AlertDialog open={showCompletePrompt} onOpenChange={setShowCompletePrompt}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+              Complete This Session?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              You have an active session{session?.name ? ` "${session.name}"` : ""}. Would you like to mark it as completed before leaving?
+              <br /><br />
+              Leaving it open means it will stay in your active jobs list.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
+            <AlertDialogCancel onClick={() => { setShowCompletePrompt(false); goBack(); }} data-testid="button-leave-open">
+              Leave Open
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => completeSessionMutation.mutate()}
+              disabled={completeSessionMutation.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700"
+              data-testid="button-complete-and-leave"
+            >
+              {completeSessionMutation.isPending ? (
+                <><Loader2 className="w-4 h-4 animate-spin mr-1" /> Completing...</>
+              ) : (
+                "Complete & Leave"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={showIdleReminder} onOpenChange={setShowIdleReminder}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Clock className="w-5 h-5 text-amber-500" />
+              Session Still Active
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Your session{session?.name ? ` "${session.name}"` : ""} has been active for a while with no new readings. Are you still working on this job?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
+            <AlertDialogCancel onClick={() => setShowIdleReminder(false)} data-testid="button-still-working">
+              Still Working
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => completeSessionMutation.mutate()}
+              disabled={completeSessionMutation.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700"
+              data-testid="button-complete-session-idle"
+            >
+              {completeSessionMutation.isPending ? (
+                <><Loader2 className="w-4 h-4 animate-spin mr-1" /> Completing...</>
+              ) : (
+                "Complete Session"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
