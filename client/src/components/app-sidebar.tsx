@@ -56,14 +56,14 @@ export function AppSidebar() {
 
   return (
     <Sidebar>
-      <SidebarHeader className="p-4">
+      <SidebarHeader className="p-5 pb-4">
         <div className="flex items-center gap-3">
-          <img src="/logo-icon.png" alt="AI IAQ" className="w-10 h-10 rounded-md" />
+          <img src="/logo-icon.png" alt="AI IAQ" className="w-10 h-10 rounded-xl shadow-md" />
           <div>
-            <h1 className="text-base font-semibold tracking-tight" data-testid="text-app-title">
+            <h1 className="text-lg font-bold tracking-tight" data-testid="text-app-title">
               AI IAQ
             </h1>
-            <p className="text-xs text-muted-foreground">HVAC Diagnostics</p>
+            <p className="text-[11px] text-sidebar-foreground/50 font-medium">HVAC Diagnostics</p>
           </div>
         </div>
       </SidebarHeader>

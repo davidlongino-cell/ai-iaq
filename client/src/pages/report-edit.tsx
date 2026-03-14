@@ -370,7 +370,7 @@ export default function ReportEdit() {
             <Button variant="ghost" size="icon" onClick={goBack} data-testid="button-back-to-report">
               <ArrowLeft className="w-4 h-4" />
             </Button>
-            <h1 className="text-xl font-bold tracking-tight">Edit Report</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">Edit Report</h1>
           </div>
           <div className="flex items-center gap-2">
             <Button

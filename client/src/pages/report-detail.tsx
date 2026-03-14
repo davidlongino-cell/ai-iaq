@@ -268,7 +268,7 @@ export default function ReportDetail() {
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <div>
-              <h1 className="text-xl font-bold tracking-tight" data-testid="text-report-title">
+              <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-report-title">
                 {report.title}
               </h1>
               <p className="text-xs text-muted-foreground mt-0.5">

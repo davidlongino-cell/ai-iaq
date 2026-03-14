@@ -1364,7 +1364,7 @@ export default function Readings() {
     <div className="h-full overflow-auto">
       <div className="p-6 max-w-4xl mx-auto space-y-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-readings-title">
+          <h1 className="text-3xl font-extrabold tracking-tight" data-testid="text-readings-title">
             {readingMode === "quick_check" ? "Quick Check" : "Live Readings"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">

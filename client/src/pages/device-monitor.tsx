@@ -391,7 +391,7 @@ export default function DeviceMonitor() {
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <div className="flex-1">
-          <h1 className="text-xl font-bold flex items-center gap-2" data-testid="text-device-name">
+          <h1 className="text-2xl font-extrabold flex items-center gap-2" data-testid="text-device-name">
             <Activity className="w-5 h-5" />
             {device.name}
           </h1>

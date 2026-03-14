@@ -197,7 +197,7 @@ export default function ActiveJobs() {
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <div>
-              <h1 className="text-xl font-bold tracking-tight">Active Jobs</h1>
+              <h1 className="text-3xl font-extrabold tracking-tight">Active Jobs</h1>
               <p className="text-sm text-muted-foreground">
                 Live readings from technicians currently on site
               </p>

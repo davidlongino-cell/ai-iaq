@@ -16,7 +16,7 @@ export default function Reports() {
     <div className="h-full overflow-auto">
       <div className="p-6 max-w-5xl mx-auto space-y-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-reports-title">Reports</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight" data-testid="text-reports-title">Reports</h1>
           <p className="text-sm text-muted-foreground mt-1">Generated diagnostic reports</p>
         </div>
 
