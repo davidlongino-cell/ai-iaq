@@ -108,14 +108,14 @@ function AnalogGauge({
 
   const colors = color === "blue"
     ? {
-        primary: "#60a5fa", light: "#93c5fd", dark: "#1e3a5f",
-        gradStart: "#06b6d4", gradMid: "#3b82f6", gradEnd: "#1e40af",
-        glow: "rgba(59,130,246,0.35)", needle: "#60a5fa",
+        primary: "#22d3ee", light: "#67e8f9", dark: "#164e63",
+        gradStart: "#67e8f9", gradMid: "#06b6d4", gradEnd: "#1e3a5f",
+        glow: "rgba(34,211,238,0.35)", needle: "#22d3ee",
       }
     : {
-        primary: "#f97316", light: "#fdba74", dark: "#7c2d12",
-        gradStart: "#facc15", gradMid: "#f97316", gradEnd: "#dc2626",
-        glow: "rgba(249,115,22,0.35)", needle: "#f97316",
+        primary: "#2563eb", light: "#60a5fa", dark: "#1e3a5f",
+        gradStart: "#60a5fa", gradMid: "#2563eb", gradEnd: "#1e3a5f",
+        glow: "rgba(37,99,235,0.35)", needle: "#3b82f6",
       };
 
   const tickCount = 6;
