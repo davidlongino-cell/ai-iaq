@@ -102,9 +102,10 @@ function JobCard({ job }: { job: ActiveJob }) {
       <CardContent className="p-0">
         <div className="flex items-center justify-between p-3 border-b bg-muted/30">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="relative">
-              <Radio className="w-4 h-4 text-green-500" />
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+            <div className="relative flex items-center justify-center w-8 h-8">
+              <span className="absolute w-6 h-6 bg-green-500/20 rounded-full animate-ping" />
+              <span className="absolute w-4 h-4 bg-green-500/40 rounded-full animate-pulse" />
+              <span className="relative w-3 h-3 bg-green-500 rounded-full shadow-[0_0_8px_2px_rgba(34,197,94,0.6)]" />
             </div>
             <div className="min-w-0">
               <div className="font-medium text-sm truncate" data-testid="text-job-name">
