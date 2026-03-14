@@ -11,15 +11,12 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground border border-primary-border",
+          "bg-primary text-primary-foreground border border-primary-border shadow-md [box-shadow:0_3px_10px_-2px_hsla(217,92%,50%,0.4),inset_0_1px_0_rgba(255,255,255,0.15),inset_0_-1px_0_rgba(0,0,0,0.1)]",
         destructive:
-          "bg-destructive text-destructive-foreground border border-destructive-border",
+          "bg-destructive text-destructive-foreground border border-destructive-border shadow-md [box-shadow:0_3px_10px_-2px_hsla(0,84%,52%,0.4),inset_0_1px_0_rgba(255,255,255,0.15),inset_0_-1px_0_rgba(0,0,0,0.1)]",
         outline:
-          // Shows the background color of whatever card / sidebar / accent background it is inside of.
-          // Inherits the current text color.
-          " border [border-color:var(--button-outline)]  shadow-xs active:shadow-none ",
-        secondary: "border bg-secondary text-secondary-foreground border border-secondary-border ",
-        // Add a transparent border so that when someone toggles a border on later, it doesn't shift layout/size.
+          " border [border-color:var(--button-outline)] shadow-sm [box-shadow:0_2px_4px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.5)] active:shadow-none ",
+        secondary: "border bg-secondary text-secondary-foreground border border-secondary-border shadow-sm [box-shadow:0_2px_4px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.4),inset_0_-1px_0_rgba(0,0,0,0.04)]",
         ghost: "border border-transparent",
       },
       // Heights are set as "min" heights, because sometimes Ai will place large amount of content

@@ -60,14 +60,14 @@ div[style*="position: fixed"][style*="z-index"]:has(a[href*="replit"]),
   --font-serif: Georgia, serif;
   --font-mono: 'SF Mono', Menlo, monospace;
   --radius: .75rem;
-  --shadow-2xs: 0 1px 2px 0 rgba(0,0,0,0.03);
-  --shadow-xs: 0 1px 3px 0 rgba(0,0,0,0.04);
-  --shadow-sm: 0 1px 3px 0 rgba(0,0,0,0.06), 0 1px 2px -1px rgba(0,0,0,0.06);
-  --shadow: 0 2px 6px -1px rgba(0,0,0,0.07), 0 1px 4px -2px rgba(0,0,0,0.05);
-  --shadow-md: 0 4px 12px -2px rgba(0,0,0,0.08), 0 2px 6px -2px rgba(0,0,0,0.04);
-  --shadow-lg: 0 8px 24px -4px rgba(0,0,0,0.1), 0 4px 8px -4px rgba(0,0,0,0.04);
-  --shadow-xl: 0 16px 40px -6px rgba(0,0,0,0.12), 0 8px 16px -6px rgba(0,0,0,0.04);
-  --shadow-2xl: 0 24px 50px -12px rgba(0,0,0,0.2);
+  --shadow-2xs: 0 1px 2px 0 rgba(0,0,0,0.06);
+  --shadow-xs: 0 1px 3px 0 rgba(0,0,0,0.08), 0 1px 2px -1px rgba(0,0,0,0.06);
+  --shadow-sm: 0 2px 4px 0 rgba(0,0,0,0.08), 0 1px 2px -1px rgba(0,0,0,0.08);
+  --shadow: 0 3px 8px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.06);
+  --shadow-md: 0 6px 16px -3px rgba(0,0,0,0.12), 0 3px 8px -3px rgba(0,0,0,0.08);
+  --shadow-lg: 0 12px 28px -5px rgba(0,0,0,0.16), 0 6px 12px -6px rgba(0,0,0,0.1);
+  --shadow-xl: 0 20px 40px -8px rgba(0,0,0,0.2), 0 10px 20px -8px rgba(0,0,0,0.1);
+  --shadow-2xl: 0 28px 56px -12px rgba(0,0,0,0.28), 0 14px 28px -12px rgba(0,0,0,0.12);
   --tracking-normal: -0.01em;
   --spacing: 0.25rem;
 
@@ -127,14 +127,14 @@ div[style*="position: fixed"][style*="z-index"]:has(a[href*="replit"]),
   --chart-3: 38 92% 55%;
   --chart-4: 280 65% 68%;
   --chart-5: 340 75% 62%;
-  --shadow-2xs: 0 1px 2px 0 rgba(0,0,0,0.2);
-  --shadow-xs: 0 1px 3px 0 rgba(0,0,0,0.3);
-  --shadow-sm: 0 1px 3px 0 rgba(0,0,0,0.3), 0 1px 2px -1px rgba(0,0,0,0.3);
-  --shadow: 0 2px 6px -1px rgba(0,0,0,0.4), 0 1px 4px -2px rgba(0,0,0,0.3);
-  --shadow-md: 0 4px 12px -2px rgba(0,0,0,0.4), 0 2px 6px -2px rgba(0,0,0,0.3);
-  --shadow-lg: 0 8px 24px -4px rgba(0,0,0,0.5), 0 4px 8px -4px rgba(0,0,0,0.3);
-  --shadow-xl: 0 16px 40px -6px rgba(0,0,0,0.5), 0 8px 16px -6px rgba(0,0,0,0.3);
-  --shadow-2xl: 0 24px 50px -12px rgba(0,0,0,0.6);
+  --shadow-2xs: 0 1px 3px 0 rgba(0,0,0,0.3);
+  --shadow-xs: 0 2px 4px 0 rgba(0,0,0,0.35), 0 1px 2px -1px rgba(0,0,0,0.3);
+  --shadow-sm: 0 2px 6px 0 rgba(0,0,0,0.35), 0 1px 3px -1px rgba(0,0,0,0.3);
+  --shadow: 0 4px 10px -1px rgba(0,0,0,0.4), 0 2px 5px -2px rgba(0,0,0,0.3);
+  --shadow-md: 0 8px 20px -3px rgba(0,0,0,0.45), 0 4px 10px -3px rgba(0,0,0,0.3);
+  --shadow-lg: 0 14px 32px -5px rgba(0,0,0,0.5), 0 8px 16px -6px rgba(0,0,0,0.35);
+  --shadow-xl: 0 22px 48px -8px rgba(0,0,0,0.55), 0 12px 24px -8px rgba(0,0,0,0.35);
+  --shadow-2xl: 0 32px 64px -12px rgba(0,0,0,0.65), 0 16px 32px -12px rgba(0,0,0,0.3);
 
   --sidebar-primary-border: hsl(var(--sidebar-primary));
   --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
@@ -209,16 +209,17 @@ div[style*="position: fixed"][style*="z-index"]:has(a[href*="replit"]),
   .active-elevate-2:not(.no-default-active-elevate) {
     position: relative;
     z-index: 0;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
   }
 
   .hover-elevate:hover:not(.no-default-hover-elevate) {
-    transform: translateY(-1px);
-    box-shadow: var(--shadow-md);
+    transform: translateY(-3px) scale(1.01);
+    box-shadow: var(--shadow-lg);
   }
 
   .hover-elevate:active:not(.no-default-hover-elevate) {
-    transform: translateY(0);
+    transform: translateY(0px) scale(0.99);
+    box-shadow: var(--shadow-xs);
   }
 
   .hover-elevate:not(.no-default-hover-elevate)::after,
@@ -252,30 +253,96 @@ div[style*="position: fixed"][style*="z-index"]:has(a[href*="replit"]),
   }
 
   .glass-card {
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    background: rgba(255, 255, 255, 0.7);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    box-shadow: 0 4px 16px -2px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.6);
   }
 
   .dark .glass-card {
-    background: rgba(30, 35, 50, 0.7);
+    background: rgba(30, 35, 50, 0.75);
     border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 4px 16px -2px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.04);
   }
 
   .gradient-primary {
-    background: linear-gradient(135deg, hsl(217 92% 55%), hsl(240 80% 62%));
+    background: linear-gradient(180deg, hsl(217 92% 62%), hsl(217 92% 48%));
+    box-shadow: 0 4px 14px -3px hsla(217, 92%, 50%, 0.5), inset 0 1px 0 rgba(255,255,255,0.2), inset 0 -1px 0 rgba(0,0,0,0.15);
   }
 
   .gradient-success {
-    background: linear-gradient(135deg, hsl(160 84% 39%), hsl(140 70% 45%));
+    background: linear-gradient(180deg, hsl(160 84% 45%), hsl(160 84% 33%));
+    box-shadow: 0 4px 14px -3px hsla(160, 84%, 39%, 0.5), inset 0 1px 0 rgba(255,255,255,0.2), inset 0 -1px 0 rgba(0,0,0,0.15);
   }
 
   .gradient-warning {
-    background: linear-gradient(135deg, hsl(38 92% 50%), hsl(25 85% 55%));
+    background: linear-gradient(180deg, hsl(38 92% 56%), hsl(38 92% 44%));
+    box-shadow: 0 4px 14px -3px hsla(38, 92%, 50%, 0.5), inset 0 1px 0 rgba(255,255,255,0.2), inset 0 -1px 0 rgba(0,0,0,0.15);
   }
 
   .gradient-danger {
-    background: linear-gradient(135deg, hsl(0 84% 52%), hsl(350 80% 55%));
+    background: linear-gradient(180deg, hsl(0 84% 58%), hsl(0 84% 46%));
+    box-shadow: 0 4px 14px -3px hsla(0, 84%, 52%, 0.5), inset 0 1px 0 rgba(255,255,255,0.2), inset 0 -1px 0 rgba(0,0,0,0.15);
+  }
+
+  .card-3d {
+    box-shadow:
+      0 2px 4px 0 rgba(0,0,0,0.06),
+      0 6px 16px -2px rgba(0,0,0,0.1),
+      inset 0 1px 0 rgba(255,255,255,0.7),
+      inset 0 -1px 0 rgba(0,0,0,0.04);
+    border: 1px solid rgba(0,0,0,0.06);
+  }
+
+  .dark .card-3d {
+    box-shadow:
+      0 2px 4px 0 rgba(0,0,0,0.2),
+      0 6px 16px -2px rgba(0,0,0,0.35),
+      inset 0 1px 0 rgba(255,255,255,0.06),
+      inset 0 -1px 0 rgba(0,0,0,0.2);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .icon-3d {
+    box-shadow:
+      0 2px 6px -1px rgba(0,0,0,0.1),
+      inset 0 1px 1px rgba(255,255,255,0.5),
+      inset 0 -1px 1px rgba(0,0,0,0.06);
+  }
+
+  .dark .icon-3d {
+    box-shadow:
+      0 2px 6px -1px rgba(0,0,0,0.3),
+      inset 0 1px 1px rgba(255,255,255,0.08),
+      inset 0 -1px 1px rgba(0,0,0,0.2);
+  }
+
+  .inset-3d {
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.06),
+      inset 0 -1px 0 rgba(255,255,255,0.5);
+  }
+
+  .dark .inset-3d {
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.2),
+      inset 0 -1px 0 rgba(255,255,255,0.04);
+  }
+
+  .gauge-3d {
+    box-shadow:
+      0 4px 12px -2px rgba(0,0,0,0.12),
+      inset 0 2px 3px rgba(255,255,255,0.5),
+      inset 0 -2px 3px rgba(0,0,0,0.05);
+    border: 2px solid rgba(0,0,0,0.06);
+  }
+
+  .dark .gauge-3d {
+    box-shadow:
+      0 4px 12px -2px rgba(0,0,0,0.4),
+      inset 0 2px 3px rgba(255,255,255,0.06),
+      inset 0 -2px 3px rgba(0,0,0,0.2);
+    border: 2px solid rgba(255,255,255,0.06);
   }
 }

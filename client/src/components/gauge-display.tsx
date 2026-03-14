@@ -54,7 +54,7 @@ export function GaugeDisplay({
         className={cn(
           s.wrapper,
           "rounded-full flex flex-col items-center justify-center",
-          "ring-2 shadow-md transition-all duration-300",
+          "gauge-3d transition-all duration-300",
           statusBgColors[status],
           statusRingColors[status]
         )}

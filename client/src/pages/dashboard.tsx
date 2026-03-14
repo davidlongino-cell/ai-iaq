@@ -85,7 +85,7 @@ export default function Dashboard() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary/10">
+                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary/10 icon-3d">
                       <ClipboardList className="w-5 h-5 text-primary" />
                     </div>
                     <div>
@@ -113,7 +113,7 @@ export default function Dashboard() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-emerald-500/10">
+                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-emerald-500/10 icon-3d">
                       <Gauge className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                     </div>
                     <div>
@@ -138,7 +138,7 @@ export default function Dashboard() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-amber-500/10">
+                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-amber-500/10 icon-3d">
                       <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
                     </div>
                     <div>
@@ -166,7 +166,7 @@ export default function Dashboard() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-red-500/10">
+                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-red-500/10 icon-3d">
                       <FileText className="w-5 h-5 text-red-600 dark:text-red-400" />
                     </div>
                     <div>
@@ -217,7 +217,7 @@ export default function Dashboard() {
                       {data.recentSessions.map((session) => (
                         <div
                           key={session.id}
-                          className="flex items-center justify-between gap-2 p-3 rounded-xl hover-elevate cursor-pointer bg-muted/30"
+                          className="flex items-center justify-between gap-2 p-3 rounded-xl hover-elevate cursor-pointer bg-muted/40 inset-3d"
                           data-testid={`card-session-${session.id}`}
                           onClick={() => navigate(`/sessions/${session.id}`)}
                         >
@@ -281,7 +281,7 @@ export default function Dashboard() {
                       {data.recentDiagnostics.map((diag) => (
                         <div
                           key={diag.id}
-                          className="flex items-center justify-between gap-2 p-3 rounded-xl hover-elevate cursor-pointer bg-muted/30"
+                          className="flex items-center justify-between gap-2 p-3 rounded-xl hover-elevate cursor-pointer bg-muted/40 inset-3d"
                           data-testid={`card-diagnostic-${diag.id}`}
                           onClick={() => navigate(`/sessions/${diag.sessionId}`)}
                         >
@@ -314,7 +314,7 @@ export default function Dashboard() {
           <FadeIn delay={350}>
             <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/gauges")} data-testid="card-temperature">
               <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-blue-500/10 shrink-0">
+                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-blue-500/10 icon-3d shrink-0">
                   <Thermometer className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                 </div>
                 <div>
@@ -330,7 +330,7 @@ export default function Dashboard() {
           <FadeIn delay={400}>
             <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/gauges")} data-testid="card-refrigerant">
               <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-violet-500/10 shrink-0">
+                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-violet-500/10 icon-3d shrink-0">
                   <Droplets className="w-6 h-6 text-violet-600 dark:text-violet-400" />
                 </div>
                 <div>
@@ -346,7 +346,7 @@ export default function Dashboard() {
           <FadeIn delay={450}>
             <Card className="hover-elevate cursor-pointer" onClick={() => navigate("/readings")} data-testid="card-airflow">
               <CardContent className="p-5 flex items-center gap-4">
-                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-teal-500/10 shrink-0">
+                <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-teal-500/10 icon-3d shrink-0">
                   <Wind className="w-6 h-6 text-teal-600 dark:text-teal-400" />
                 </div>
                 <div>

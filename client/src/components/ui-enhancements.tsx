@@ -218,7 +218,7 @@ export function FloatingActionButton({
   return (
     <button
       onClick={onClick}
-      className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl active:scale-95 transition-all px-4 py-3 text-sm font-medium"
+      className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-full gradient-primary text-white px-5 py-3.5 text-sm font-semibold active:scale-95 transition-all"
       data-testid="fab-button"
     >
       {icon}

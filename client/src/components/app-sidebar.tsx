@@ -25,20 +25,23 @@ import {
   Wind,
   Radio,
 } from "lucide-react";
-import { UpdateDot } from "@/components/ui-enhancements";
 
-const UPDATED_PAGES = ["/", "/sessions", "/reports", "/customers", "/diagnostics", "/settings"];
-
-const navItems = [
+const mainNavItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Active Jobs", url: "/active-jobs", icon: Radio },
   { title: "Monitoring", url: "/monitoring", icon: Monitor },
   { title: "Alerts", url: "/alerts", icon: Bell },
+];
+
+const workNavItems = [
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Test Sessions", url: "/sessions", icon: ClipboardList },
   { title: "Gauges", url: "/gauges", icon: Gauge },
   { title: "Diagnostics", url: "/diagnostics", icon: Activity },
   { title: "Reports", url: "/reports", icon: FileText },
+];
+
+const systemNavItems = [
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
@@ -54,61 +57,95 @@ export function AppSidebar() {
     }
   };
 
+  const renderNavItem = (item: { title: string; url: string; icon: any }) => {
+    const isActive =
+      item.url === "/"
+        ? location === "/"
+        : location.startsWith(item.url);
+    return (
+      <SidebarMenuItem key={item.title}>
+        <SidebarMenuButton
+          asChild
+          data-active={isActive}
+          className={
+            isActive
+              ? "data-[active=true]:bg-gradient-to-r data-[active=true]:from-primary/20 data-[active=true]:to-transparent data-[active=true]:border-l-[3px] data-[active=true]:border-l-primary data-[active=true]:text-primary data-[active=true]:font-semibold data-[active=true]:rounded-l-none"
+              : ""
+          }
+          onClick={handleNavClick}
+        >
+          <Link href={item.url} data-testid={`link-nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
+            <item.icon className="w-[18px] h-[18px]" />
+            <span className="text-[13px]">{item.title}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
+
   return (
     <Sidebar>
-      <SidebarHeader className="p-5 pb-4">
+      <SidebarHeader className="px-5 pt-6 pb-5">
         <div className="flex items-center gap-3">
-          <img src="/logo-icon.png" alt="AI IAQ" className="w-10 h-10 rounded-xl shadow-md" />
+          <div className="w-11 h-11 rounded-2xl overflow-hidden icon-3d flex-shrink-0">
+            <img src="/logo-icon.png" alt="AI IAQ" className="w-full h-full object-cover" />
+          </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight" data-testid="text-app-title">
+            <h1 className="text-lg font-extrabold tracking-tight leading-tight" data-testid="text-app-title">
               AI IAQ
             </h1>
-            <p className="text-[11px] text-sidebar-foreground/50 font-medium">HVAC Diagnostics</p>
+            <p className="text-[11px] text-sidebar-foreground/40 font-medium tracking-wide uppercase">
+              HVAC Diagnostics
+            </p>
           </div>
         </div>
       </SidebarHeader>
-      <SidebarContent>
+
+      <SidebarContent className="px-2">
         <SidebarGroup>
-          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
+          <SidebarGroupLabel className="text-[10px] uppercase tracking-widest text-sidebar-foreground/30 font-bold px-3 mb-1">
+            Overview
+          </SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
-              {navItems.map((item) => {
-                const isActive =
-                  item.url === "/"
-                    ? location === "/"
-                    : location.startsWith(item.url);
-                return (
-                  <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton
-                      asChild
-                      data-active={isActive}
-                      className="data-[active=true]:bg-sidebar-accent"
-                      onClick={handleNavClick}
-                    >
-                      <Link href={item.url} data-testid={`link-nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
-                        <div className="relative">
-                          <item.icon className="w-4 h-4" />
-                          {UPDATED_PAGES.includes(item.url) && (
-                            <span className="absolute -top-1.5 -right-1.5 flex h-2 w-2">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                              <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
-                            </span>
-                          )}
-                        </div>
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
+            <SidebarMenu className="space-y-0.5">
+              {mainNavItems.map(renderNavItem)}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <div className="mx-4 my-2 h-px bg-sidebar-border/50" />
+
+        <SidebarGroup>
+          <SidebarGroupLabel className="text-[10px] uppercase tracking-widest text-sidebar-foreground/30 font-bold px-3 mb-1">
+            Workspace
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu className="space-y-0.5">
+              {workNavItems.map(renderNavItem)}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <div className="mx-4 my-2 h-px bg-sidebar-border/50" />
+
+        <SidebarGroup>
+          <SidebarGroupLabel className="text-[10px] uppercase tracking-widest text-sidebar-foreground/30 font-bold px-3 mb-1">
+            System
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu className="space-y-0.5">
+              {systemNavItems.map(renderNavItem)}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="p-4">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Activity className="w-3 h-3" />
-          <span>AI IAQ by Absolute Best Air</span>
+
+      <SidebarFooter className="px-5 py-4 border-t border-sidebar-border/30">
+        <div className="flex items-center gap-2.5">
+          <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="text-[11px] text-sidebar-foreground/40 font-medium">
+            AI IAQ by Absolute Best Air
+          </span>
         </div>
       </SidebarFooter>
     </Sidebar>
