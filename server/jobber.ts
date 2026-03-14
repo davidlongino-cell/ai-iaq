@@ -2,10 +2,10 @@ import fetch from "node-fetch";
 import crypto from "crypto";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
+import { makeJobberRequest } from "./jobber-rate-limiter";
 
 const JOBBER_AUTH_URL = "https://api.getjobber.com/api/oauth/authorize";
 const JOBBER_TOKEN_URL = "https://api.getjobber.com/api/oauth/token";
-const JOBBER_GRAPHQL_URL = "https://api.getjobber.com/api/graphql";
 
 function getRedirectUri(): string {
   if (process.env.REPLIT_DOMAINS) {
@@ -109,15 +109,15 @@ async function loadTokenFromDb(): Promise<boolean> {
   return false;
 }
 
-async function refreshAccessToken(): Promise<void> {
+async function refreshAccessToken(): Promise<string | null> {
   if (!tokenCache?.refreshToken) {
     await clearTokens();
-    throw new Error("No refresh token available. Please reconnect Jobber in Settings.");
+    return null;
   }
 
   const clientId = process.env.JOBBER_CLIENT_ID?.trim();
   const clientSecret = process.env.JOBBER_CLIENT_SECRET?.trim();
-  if (!clientId || !clientSecret) throw new Error("Jobber credentials not configured");
+  if (!clientId || !clientSecret) return null;
 
   const resp = await fetch(JOBBER_TOKEN_URL, {
     method: "POST",
@@ -133,7 +133,7 @@ async function refreshAccessToken(): Promise<void> {
   if (!resp.ok) {
     console.error("[jobber] Token refresh failed:", resp.status);
     await clearTokens();
-    throw new Error("Jobber session expired. Please reconnect in Settings.");
+    return null;
   }
 
   const data = (await resp.json()) as any;
@@ -150,6 +150,7 @@ async function refreshAccessToken(): Promise<void> {
   `);
 
   console.log("[jobber] Token refreshed");
+  return tokenCache.accessToken;
 }
 
 async function clearTokens(): Promise<void> {
@@ -166,37 +167,25 @@ async function getAccessToken(): Promise<string> {
   }
 
   if (Date.now() >= tokenCache!.expiresAt - 60000) {
-    await refreshAccessToken();
+    const newToken = await refreshAccessToken();
+    if (!newToken) throw new Error("Jobber session expired. Please reconnect in Settings.");
+    return newToken;
   }
 
   return tokenCache!.accessToken;
 }
 
-async function graphql(query: string, variables?: any, retried = false): Promise<any> {
+async function graphql(query: string, variables?: any, estimatedCost = 50): Promise<any> {
   const token = await getAccessToken();
 
-  const resp = await fetch(JOBBER_GRAPHQL_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "X-JOBBER-GRAPHQL-VERSION": "2024-11-15",
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-
-  if (!resp.ok) {
-    if (resp.status === 401 && !retried) {
-      await refreshAccessToken();
-      return graphql(query, variables, true);
-    }
-    throw new Error("Jobber API request failed");
-  }
-
-  const result = (await resp.json()) as any;
-  if (result.errors?.length) {
-    throw new Error(`Jobber: ${result.errors.map((e: any) => e.message).join(", ")}`);
-  }
+  const result = await makeJobberRequest(
+    token,
+    query,
+    variables || {},
+    estimatedCost,
+    5,
+    async () => refreshAccessToken()
+  );
 
   return result.data;
 }
@@ -220,7 +209,7 @@ export async function searchJobs(searchTerm: string): Promise<any[]> {
         }
       }
     }
-  `, { searchTerm });
+  `, { searchTerm }, 50);
 
   return data.jobs?.nodes || [];
 }
@@ -244,7 +233,7 @@ export async function getJob(jobNumber: string): Promise<any> {
         }
       }
     }
-  `, { searchTerm: jobNumber });
+  `, { searchTerm: jobNumber }, 50);
 
   const nodes = data.jobs?.nodes || [];
   return nodes.length > 0 ? nodes[0] : null;
@@ -265,7 +254,7 @@ export async function createJobNote(jobId: string, message: string): Promise<any
         }
       }
     }
-  `, { jobId, message });
+  `, { jobId, message }, 10);
 
   if (data.jobNoteCreate?.userErrors?.length) {
     throw new Error(`Note creation failed: ${data.jobNoteCreate.userErrors.map((e: any) => e.message).join(", ")}`);
