@@ -261,13 +261,13 @@ function AnalogGauge({
           })()}
 
           <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.14}>
-            {satTemp != null ? satTemp.toFixed(1) : "--"}
-          </text>
-          <text x={cx} y={cy + size * 0.08} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.55)" fontSize={size * 0.055}>°F</text>
-          <text x={cx} y={cy + size * 0.26} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.11}>
             {value != null ? value.toFixed(0) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.35} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.6)" fontWeight="600" fontSize={size * 0.07}>{unit}</text>
+          <text x={cx} y={cy + size * 0.08} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.55)" fontSize={size * 0.055}>{unit}</text>
+          <text x={cx} y={cy + size * 0.26} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.11}>
+            {satTemp != null ? satTemp.toFixed(1) : "--"}
+          </text>
+          <text x={cx} y={cy + size * 0.35} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.6)" fontWeight="600" fontSize={size * 0.07}>°F</text>
         </svg>
 
         <div
