@@ -3143,12 +3143,7 @@ Example response:
 
       let attachments: { url: string }[] | undefined;
       if (reportId) {
-        const baseUrl = process.env.REPLIT_DEPLOYMENT_URL
-          ? `https://${process.env.REPLIT_DEPLOYMENT_URL}`
-          : process.env.REPL_SLUG
-            ? `https://${process.env.REPL_SLUG}.${process.env.REPL_OWNER}.repl.co`
-            : `https://hvacpro.replit.app`;
-        const pdfUrl = `${baseUrl}/api/reports/${reportId}/pdf`;
+        const pdfUrl = `https://hvacpro.replit.app/api/reports/${reportId}/pdf`;
         attachments = [{ url: pdfUrl }];
         console.log(`[jobber] Attaching PDF: ${pdfUrl}`);
       }
