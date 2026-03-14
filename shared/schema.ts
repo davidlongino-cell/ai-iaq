@@ -543,3 +543,8 @@ export const insertCommissioningBaselineSchema = createInsertSchema(commissionin
 
 export type InsertCommissioningBaseline = z.infer<typeof insertCommissioningBaselineSchema>;
 export type CommissioningBaseline = typeof commissioningBaselines.$inferSelect;
+
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value"),
+});

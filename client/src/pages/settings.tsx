@@ -3,10 +3,60 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug } from "lucide-react";
+import { useState, useEffect } from "react";
+import { resolveUrl } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
+  const { toast } = useToast();
+  const [jobberStatus, setJobberStatus] = useState<{ configured: boolean; connected: boolean } | null>(null);
+  const [jobberLoading, setJobberLoading] = useState(false);
+
+  const fetchJobberStatus = () => {
+    fetch(resolveUrl("/api/jobber/status"))
+      .then(r => r.json())
+      .then(d => setJobberStatus(d))
+      .catch(() => setJobberStatus({ configured: false, connected: false }));
+  };
+
+  useEffect(() => {
+    fetchJobberStatus();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("jobber") === "connected") {
+      toast({ title: "Jobber Connected!", description: "Your Jobber account is now linked." });
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  const connectJobber = async () => {
+    setJobberLoading(true);
+    try {
+      const resp = await fetch(resolveUrl("/api/jobber/auth-url"));
+      if (!resp.ok) throw new Error("Failed to get authorization URL");
+      const data = await resp.json();
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        throw new Error("No authorization URL returned");
+      }
+    } catch (err: any) {
+      toast({ title: "Connection failed", description: err.message, variant: "destructive" });
+      setJobberLoading(false);
+    }
+  };
+
+  const disconnectJobber = async () => {
+    try {
+      const resp = await fetch(resolveUrl("/api/jobber/disconnect"), { method: "POST" });
+      if (!resp.ok) throw new Error("Failed to disconnect");
+      setJobberStatus({ configured: true, connected: false });
+      toast({ title: "Disconnected", description: "Jobber account has been disconnected" });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
 
   return (
     <div className="h-full overflow-auto">
@@ -229,6 +279,53 @@ export default function Settings() {
               <p className="text-[11px] text-muted-foreground">
                 Complete project with both iOS and Android, plus all web app source code.
               </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Briefcase className="w-4 h-4" />
+              Jobber Integration
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Connect your Jobber account to send diagnostic reports directly to jobs as notes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pb-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Connection Status</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {jobberStatus === null ? "Checking..." : jobberStatus.connected
+                    ? "Your Jobber account is connected"
+                    : "Connect to push reports to Jobber jobs"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {jobberStatus?.connected ? (
+                  <>
+                    <Badge variant="default" className="bg-green-600" data-testid="badge-jobber-connected">
+                      <CheckCircle2 className="w-3 h-3 mr-1" />
+                      Connected
+                    </Badge>
+                    <Button variant="outline" size="sm" onClick={disconnectJobber} data-testid="button-jobber-disconnect">
+                      <Unplug className="w-4 h-4 mr-1" />
+                      Disconnect
+                    </Button>
+                  </>
+                ) : (
+                  <Button onClick={connectJobber} disabled={jobberLoading} data-testid="button-jobber-connect">
+                    {jobberLoading ? (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <ExternalLink className="w-4 h-4 mr-2" />
+                    )}
+                    Connect Jobber
+                  </Button>
+                )}
+              </div>
             </div>
           </CardContent>
         </Card>

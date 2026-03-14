@@ -3079,6 +3079,84 @@ Example response:
     }
   });
 
+  // ── Jobber Integration ──────────────────────────────────────
+  app.get("/api/jobber/status", async (_req, res) => {
+    try {
+      const jobber = await import("./jobber");
+      const connected = await jobber.isConnected();
+      res.json({ configured: jobber.isConfigured(), connected });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/jobber/auth-url", async (_req, res) => {
+    try {
+      const { getAuthUrl } = await import("./jobber");
+      const { url } = getAuthUrl();
+      res.json({ url });
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to generate authorization URL" });
+    }
+  });
+
+  app.get("/api/jobber/callback", async (req, res) => {
+    try {
+      const code = req.query.code as string;
+      const state = req.query.state as string;
+      const error = req.query.error as string;
+
+      if (error) return res.redirect("/?jobber=error");
+      if (!code || !state) return res.status(400).send("Invalid callback parameters");
+
+      const { validateOAuthState, exchangeCode } = await import("./jobber");
+      if (!validateOAuthState(state)) {
+        return res.status(403).send("Invalid or expired authorization state");
+      }
+
+      await exchangeCode(code);
+      res.redirect("/?jobber=connected");
+    } catch (err: any) {
+      console.error("[jobber] OAuth callback error:", err.message);
+      res.redirect("/?jobber=error");
+    }
+  });
+
+  app.get("/api/jobber/jobs/search", async (req, res) => {
+    try {
+      const term = (req.query.q as string) || "";
+      if (!term) return res.json([]);
+      const { searchJobs } = await import("./jobber");
+      const jobs = await searchJobs(term);
+      res.json(jobs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/jobber/jobs/:jobId/note", async (req, res) => {
+    try {
+      const { jobId } = req.params;
+      const { message } = req.body;
+      if (!message) return res.status(400).json({ message: "Message required" });
+      const { createJobNote } = await import("./jobber");
+      const note = await createJobNote(jobId, message);
+      res.json({ ok: true, note });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/jobber/disconnect", async (_req, res) => {
+    try {
+      const { disconnect } = await import("./jobber");
+      await disconnect();
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/arduino/cloud/status", async (_req, res) => {
     try {
       const { isConfigured } = await import("./arduino-cloud");

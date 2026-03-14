@@ -8,6 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { isCapacitorNative } from "@/lib/testo-ble";
 import { resolveUrl } from "@/lib/queryClient";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
   Download,
@@ -24,9 +27,14 @@ import {
   XCircle,
   Camera,
   Clipboard,
+  Loader2,
+  Search,
+  Briefcase,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { Report, TestSession } from "@shared/schema";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface SessionImage {
   id: string;
@@ -56,7 +64,112 @@ export default function ReportDetail() {
     enabled: !!report?.sessionId,
   });
 
+  const { toast } = useToast();
   const [downloading, setDownloading] = useState(false);
+  const [showJobberDialog, setShowJobberDialog] = useState(false);
+  const [jobberSearch, setJobberSearch] = useState("");
+  const [jobberJobs, setJobberJobs] = useState<any[]>([]);
+  const [jobberSearching, setJobberSearching] = useState(false);
+  const [selectedJob, setSelectedJob] = useState<any>(null);
+  const [jobberSending, setJobberSending] = useState(false);
+  const [jobberConnected, setJobberConnected] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch(resolveUrl("/api/jobber/status"))
+      .then(r => r.json())
+      .then(d => setJobberConnected(d.connected))
+      .catch(() => setJobberConnected(false));
+  }, []);
+
+  const searchJobber = async () => {
+    if (!jobberSearch.trim()) return;
+    setJobberSearching(true);
+    try {
+      const resp = await fetch(resolveUrl(`/api/jobber/jobs/search?q=${encodeURIComponent(jobberSearch.trim())}`));
+      if (!resp.ok) throw new Error(await resp.text());
+      const data = await resp.json();
+      setJobberJobs(data);
+      if (data.length === 0) {
+        toast({ title: "No jobs found", description: `No Jobber jobs matching "${jobberSearch}"` });
+      }
+    } catch (err: any) {
+      toast({ title: "Search failed", description: err.message, variant: "destructive" });
+    } finally {
+      setJobberSearching(false);
+    }
+  };
+
+  const sendToJobber = async () => {
+    if (!selectedJob || !report) return;
+    setJobberSending(true);
+    try {
+      const diagnosticData = (report.diagnosticData as any[]) || [];
+      const readingsSummary = (report.readingsSummary as any) || {};
+
+      let noteBody = `📋 AI IAQ Diagnostic Report\n`;
+      noteBody += `📅 ${new Date(report.createdAt).toLocaleString()}\n`;
+      noteBody += `🔧 Status: ${(report.overallStatus || "").toUpperCase()}\n\n`;
+
+      if (session) {
+        noteBody += `System: ${session.systemType || "N/A"}\n`;
+        noteBody += `Refrigerant: ${session.refrigerantType || "N/A"}\n`;
+        if (session.nominalTonnage) noteBody += `Tonnage: ${session.nominalTonnage} Ton\n`;
+        noteBody += `\n`;
+      }
+
+      if (readingsSummary.lowPressure != null || readingsSummary.highPressure != null) {
+        noteBody += `── Measurements ──\n`;
+        if (readingsSummary.lowPressure != null) noteBody += `Low PSI: ${readingsSummary.lowPressure}\n`;
+        if (readingsSummary.highPressure != null) noteBody += `High PSI: ${readingsSummary.highPressure}\n`;
+        if (readingsSummary.superheat != null) noteBody += `Superheat: ${readingsSummary.superheat}°F\n`;
+        if (readingsSummary.subcooling != null) noteBody += `Subcooling: ${readingsSummary.subcooling}°F\n`;
+        if (readingsSummary.returnAirTemp != null) noteBody += `Return Air: ${readingsSummary.returnAirTemp}°F\n`;
+        if (readingsSummary.supplyAirTemp != null) noteBody += `Supply Air: ${readingsSummary.supplyAirTemp}°F\n`;
+        noteBody += `\n`;
+      }
+
+      const issues = diagnosticData.filter((d: any) => d.status === "fail" || d.status === "warning");
+      if (issues.length > 0) {
+        noteBody += `── Issues Found ──\n`;
+        issues.forEach((d: any) => {
+          noteBody += `${d.status === "fail" ? "❌" : "⚠️"} ${d.parameter}: ${d.value}${d.unit || ""} (${d.status})\n`;
+        });
+        noteBody += `\n`;
+      }
+
+      const recs = (report.recommendations as string[]) || [];
+      if (recs.length > 0) {
+        noteBody += `── Recommendations ──\n`;
+        recs.forEach((r: string) => {
+          noteBody += `• ${r}\n`;
+        });
+        noteBody += `\n`;
+      }
+
+      noteBody += `Full PDF report available in the AI IAQ app.`;
+
+      await apiRequest("POST", `/api/jobber/jobs/${selectedJob.id}/note`, {
+        message: noteBody,
+      });
+
+      toast({
+        title: "Sent to Jobber!",
+        description: `Report attached to Job #${selectedJob.jobNumber}`,
+      });
+      setShowJobberDialog(false);
+      setSelectedJob(null);
+      setJobberJobs([]);
+      setJobberSearch("");
+    } catch (err: any) {
+      toast({ title: "Failed to send", description: err.message, variant: "destructive" });
+    } finally {
+      setJobberSending(false);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    setShowJobberDialog(true);
+  };
 
   const handleDownloadPdf = async () => {
     if (!report) return;
@@ -156,6 +269,12 @@ export default function ReportDetail() {
               {isCapacitorNative() ? <Share2 className="w-4 h-4 mr-2" /> : <Download className="w-4 h-4 mr-2" />}
               {downloading ? "Generating..." : isCapacitorNative() ? "Share PDF" : "Download PDF"}
             </Button>
+            {jobberConnected && (
+              <Button variant="outline" onClick={handleSharePdf} data-testid="button-send-jobber">
+                <Briefcase className="w-4 h-4 mr-2" />
+                Send to Jobber
+              </Button>
+            )}
           </div>
         </div>
 
@@ -563,6 +682,84 @@ export default function ReportDetail() {
           </div>
         </div>
       </div>
+
+      <Dialog open={showJobberDialog} onOpenChange={setShowJobberDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Briefcase className="w-5 h-5" />
+              Send Report to Jobber
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Input
+                placeholder="Search by job number or client name..."
+                value={jobberSearch}
+                onChange={(e) => setJobberSearch(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && searchJobber()}
+                data-testid="input-jobber-search"
+              />
+              <Button onClick={searchJobber} disabled={jobberSearching} size="icon" variant="outline" data-testid="button-jobber-search">
+                {jobberSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              </Button>
+            </div>
+
+            {jobberJobs.length > 0 && (
+              <div className="max-h-60 overflow-y-auto space-y-2">
+                {jobberJobs.map((job: any) => (
+                  <div
+                    key={job.id}
+                    onClick={() => setSelectedJob(job)}
+                    className={`p-3 rounded-lg border cursor-pointer transition-colors ${
+                      selectedJob?.id === job.id ? "border-primary bg-primary/5" : "hover:bg-muted"
+                    }`}
+                    data-testid={`jobber-job-${job.jobNumber}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium">Job #{job.jobNumber}</span>
+                      <Badge variant={job.jobStatus === "active" ? "default" : "secondary"}>
+                        {job.jobStatus}
+                      </Badge>
+                    </div>
+                    <div className="text-sm text-muted-foreground mt-1">
+                      {job.title || "Untitled"}
+                    </div>
+                    {job.client && (
+                      <div className="text-xs text-muted-foreground">
+                        {job.client.firstName} {job.client.lastName}
+                        {job.client.companyName ? ` — ${job.client.companyName}` : ""}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowJobberDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={sendToJobber}
+              disabled={!selectedJob || jobberSending}
+              data-testid="button-jobber-send"
+            >
+              {jobberSending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Sending...
+                </>
+              ) : (
+                <>
+                  <Briefcase className="w-4 h-4 mr-2" />
+                  Send to Job #{selectedJob?.jobNumber || "..."}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
