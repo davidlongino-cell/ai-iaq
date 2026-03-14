@@ -3149,12 +3149,12 @@ Example response:
 
   app.get("/api/jobber/introspect", async (req, res) => {
     try {
-      const { introspectMutations, introspectMutation, graphql } = await import("./jobber");
+      const { introspectMutations, introspectMutation, introspectType } = await import("./jobber");
       const mutationName = req.query.mutation as string;
       const typeName = req.query.type as string;
       if (typeName) {
-        const data = await graphql(`query { __type(name: "${typeName}") { name kind fields { name type { name kind ofType { name kind } } } inputFields { name type { name kind ofType { name kind ofType { name kind } } } } } }`, {}, 1);
-        return res.json({ type: typeName, detail: data.__type });
+        const detail = await introspectType(typeName);
+        return res.json({ type: typeName, detail });
       }
       if (mutationName) {
         const detail = await introspectMutation(mutationName);

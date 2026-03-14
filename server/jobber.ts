@@ -285,6 +285,26 @@ export async function introspectMutation(name: string): Promise<any> {
   return fields.find((f: any) => f.name === name);
 }
 
+export async function introspectType(typeName: string): Promise<any> {
+  const data = await graphql(`
+    query {
+      __type(name: "${typeName}") {
+        name
+        kind
+        fields {
+          name
+          type { name kind ofType { name kind } }
+        }
+        inputFields {
+          name
+          type { name kind ofType { name kind ofType { name kind } } }
+        }
+      }
+    }
+  `, {}, 1);
+  return data.__type;
+}
+
 export async function createJobNote(jobId: string, message: string): Promise<any> {
   console.log(`[jobber] Creating note on job ${jobId}`);
   const start = Date.now();
