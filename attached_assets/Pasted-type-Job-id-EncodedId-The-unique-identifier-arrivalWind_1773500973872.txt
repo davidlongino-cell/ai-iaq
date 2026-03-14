@@ -1,0 +1,38 @@
+type Job {
+  id: EncodedId! # The unique identifier
+  arrivalWindow: ArrivalWindow # The time window during which the SP can arrive at the job
+  billingType: BillingStrategy! # Invoicing strategy selected for the job
+  bookingConfirmationSentAt: ISO8601DateTime # The time when booking confirmation for the job was sent
+  client: Client! # The client on the job
+  customFields: [CustomFieldUnion!]! # The custom fields set for this object
+  defaultVisitTitle: String! # The default title for new visits
+  expenses: ExpenseConnection! # Expenses associated with the job
+  instructions: String # The instructions on a job
+  invoices: InvoiceConnection! # The invoices associated with the job
+  invoiceSchedule: InvoiceSchedule! # Schedule of invoices
+  jobberWebUri: String! # The URI for the given record in Jobber Online
+  jobCosting: JobCosting # The job costing fields representing the profitability of the job
+  jobNumber: Integer! # The number of the job
+  jobStatus: JobStatusTypeEnum! # The status of the job
+  jobType: JobTypeTypeEnum! # The type of job
+  lineItems: JobLineItemConnection! # The line items associated with the job
+  noteAttachments: JobNoteFileConnection! # The note files attached to the job
+  notes: JobNoteUnionConnection! # The notes attached to the job
+  paymentRecords: PaymentRecordConnection! # The payment records applied to this job's invoices
+  property: Property # The property associated with the job
+  quote: Quote # When applicable, the quote associated with the job
+  request: Request # When applicable, the request associated with the job
+  source: Source! # The originating source of the job
+  timesheetEntries: TimeSheetEntryConnection! # A list of all timesheet entries for this job
+  title: String # The scheduling information of the job
+  total: Float! # The total chargeable amount of the job
+  visits: VisitConnection! # The scheduled or unscheduled visits to the customer's property to complete the work associated with the job
+  visitsInfo: VisitsInfo! # Information about jobs visits
+  visitSchedule: VisitSchedule! # Schedule of visits
+  willClientBeAutomaticallyCharged: Boolean # The setting for automatic invoice charges
+  completedAt: ISO8601DateTime # The completion date of the job
+  createdAt: ISO8601DateTime! # The time the job was created
+  endAt: ISO8601DateTime # End date of the job
+  startAt: ISO8601DateTime # Start date of the job
+  updatedAt: ISO8601DateTime! # The last time the job was changed in a way that is meaningful to the Service Provider
+}
