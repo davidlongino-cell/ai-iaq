@@ -75,7 +75,7 @@ function AnalogGauge({
   const cx = size / 2;
   const cy = size / 2;
   const radius = size * 0.38;
-  const strokeWidth = size * 0.06;
+  const strokeWidth = size * 0.07;
   const startAngle = 135;
   const endAngle = 405;
   const totalAngle = endAngle - startAngle;
@@ -96,7 +96,7 @@ function AnalogGauge({
     return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`;
   };
 
-  const needleLength = radius * 0.85;
+  const needleLength = radius * 0.82;
   const needleAngle = (valueAngle * Math.PI) / 180;
   const nx = cx + needleLength * Math.cos(needleAngle);
   const ny = cy + needleLength * Math.sin(needleAngle);
@@ -105,28 +105,49 @@ function AnalogGauge({
   const gradientId = `gg-${uid}`;
   const glowId = `gw-${uid}`;
   const outerGlowId = `og-${uid}`;
-  const bgGradId = `bg-${uid}`;
 
   const colors = color === "blue"
-    ? { primary: "#3b82f6", light: "#93c5fd", glow: "rgba(59,130,246,0.3)", glowStrong: "rgba(59,130,246,0.5)" }
-    : { primary: "#ef4444", light: "#fca5a5", glow: "rgba(239,68,68,0.3)", glowStrong: "rgba(239,68,68,0.5)" };
+    ? {
+        primary: "#60a5fa", light: "#93c5fd", dark: "#1e3a5f",
+        gradStart: "#06b6d4", gradMid: "#3b82f6", gradEnd: "#1e40af",
+        glow: "rgba(59,130,246,0.35)", needle: "#60a5fa",
+      }
+    : {
+        primary: "#f97316", light: "#fdba74", dark: "#7c2d12",
+        gradStart: "#facc15", gradMid: "#f97316", gradEnd: "#dc2626",
+        glow: "rgba(249,115,22,0.35)", needle: "#f97316",
+      };
 
-  const tickCount = 5;
+  const tickCount = 6;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => {
     const frac = i / tickCount;
     const angle = startAngle + frac * totalAngle;
     const tickVal = min + frac * (max - min);
-    const outerR = radius - strokeWidth / 2 - 1;
-    const innerR = outerR - (size * 0.03);
-    const labelR = outerR - (size * 0.065);
+    const outerR = radius + strokeWidth / 2 + 1;
+    const innerR = outerR + (size * 0.02);
+    const labelR = outerR + (size * 0.06);
     const rad = (angle * Math.PI) / 180;
     return {
-      x1: cx + innerR * Math.cos(rad), y1: cy + innerR * Math.sin(rad),
-      x2: cx + outerR * Math.cos(rad), y2: cy + outerR * Math.sin(rad),
+      x1: cx + outerR * Math.cos(rad), y1: cy + outerR * Math.sin(rad),
+      x2: cx + innerR * Math.cos(rad), y2: cy + innerR * Math.sin(rad),
       lx: cx + labelR * Math.cos(rad), ly: cy + labelR * Math.sin(rad),
       val: Math.round(tickVal),
     };
   });
+
+  const minorTickCount = tickCount * 5;
+  const minorTicks = Array.from({ length: minorTickCount + 1 }, (_, i) => {
+    if (i % 5 === 0) return null;
+    const frac = i / minorTickCount;
+    const angle = startAngle + frac * totalAngle;
+    const outerR = radius + strokeWidth / 2 + 1;
+    const innerR = outerR + (size * 0.012);
+    const rad = (angle * Math.PI) / 180;
+    return {
+      x1: cx + outerR * Math.cos(rad), y1: cy + outerR * Math.sin(rad),
+      x2: cx + innerR * Math.cos(rad), y2: cy + innerR * Math.sin(rad),
+    };
+  }).filter(Boolean);
 
   return (
     <div
@@ -145,76 +166,83 @@ function AnalogGauge({
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <defs>
             <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={colors.light} />
-              <stop offset="100%" stopColor={colors.primary} />
+              <stop offset="0%" stopColor={colors.gradStart} />
+              <stop offset="50%" stopColor={colors.gradMid} />
+              <stop offset="100%" stopColor={colors.gradEnd} />
             </linearGradient>
+            <linearGradient id={`bezel-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#555" />
+              <stop offset="30%" stopColor="#333" />
+              <stop offset="70%" stopColor="#1a1a1a" />
+              <stop offset="100%" stopColor="#2a2a2a" />
+            </linearGradient>
+            <linearGradient id={`bezel-inner-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#444" />
+              <stop offset="50%" stopColor="#222" />
+              <stop offset="100%" stopColor="#333" />
+            </linearGradient>
+            <radialGradient id={`face-${uid}`} cx="50%" cy="40%" r="52%">
+              <stop offset="0%" stopColor="#1a1a2e" />
+              <stop offset="60%" stopColor="#0d0d1a" />
+              <stop offset="100%" stopColor="#050510" />
+            </radialGradient>
             <filter id={glowId}>
               <feGaussianBlur stdDeviation="3" result="blur" />
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
             <filter id={outerGlowId}>
-              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feGaussianBlur stdDeviation="4" result="blur" />
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
-            <radialGradient id={bgGradId} cx="50%" cy="45%" r="50%">
-              <stop offset="0%" stopColor={color === "blue" ? "rgba(59,130,246,0.04)" : "rgba(239,68,68,0.04)"} />
-              <stop offset="100%" stopColor="transparent" />
-            </radialGradient>
-            <radialGradient id={`face-${uid}`} cx="50%" cy="42%" r="50%">
-              <stop offset="0%" stopColor="hsl(220 15% 97%)" />
-              <stop offset="70%" stopColor="hsl(220 10% 93%)" />
-              <stop offset="100%" stopColor="hsl(220 8% 88%)" />
-            </radialGradient>
-            <radialGradient id={`face-dark-${uid}`} cx="50%" cy="42%" r="50%">
-              <stop offset="0%" stopColor="hsl(220 15% 16%)" />
-              <stop offset="70%" stopColor="hsl(220 12% 12%)" />
-              <stop offset="100%" stopColor="hsl(220 10% 9%)" />
-            </radialGradient>
-            <filter id={`inner-shadow-${uid}`}>
-              <feOffset dx="0" dy="3" />
-              <feGaussianBlur stdDeviation="4" result="shadow" />
-              <feComposite in="shadow" in2="SourceGraphic" operator="arithmetic" k1="0" k2="1" k3="0.3" k4="0" />
+            <filter id={`shadow-${uid}`}>
+              <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="rgba(0,0,0,0.8)" />
             </filter>
           </defs>
 
-          <circle cx={cx} cy={cy} r={size * 0.49} className="fill-[hsl(220,8%,90%)] dark:fill-[hsl(220,10%,10%)]" />
-          <circle cx={cx} cy={cy} r={size * 0.47} className="fill-[hsl(220,10%,95%)] dark:fill-[hsl(220,12%,13%)]" />
-          <circle cx={cx} cy={cy} r={size * 0.44} className="fill-[hsl(220,12%,97%)] dark:fill-[hsl(220,14%,15%)]" />
+          <circle cx={cx} cy={cy} r={size * 0.495} fill={`url(#bezel-${uid})`} />
+          <circle cx={cx} cy={cy} r={size * 0.495} fill="none" stroke="#666" strokeWidth="0.5" />
 
-          <circle cx={cx} cy={cy} r={size * 0.49} fill="none" className="stroke-[hsl(220,8%,82%)] dark:stroke-[hsl(220,10%,20%)]" strokeWidth="2" />
-          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" className="stroke-[hsl(220,8%,88%)] dark:stroke-[hsl(220,10%,18%)]" strokeWidth="0.5" />
+          <circle cx={cx} cy={cy} r={size * 0.47} fill={`url(#bezel-inner-${uid})`} />
+          <circle cx={cx} cy={cy} r={size * 0.47} fill="none" stroke="#555" strokeWidth="0.3" />
 
-          <circle cx={cx} cy={cy} r={size * 0.44} fill={`url(#${bgGradId})`} />
+          <circle cx={cx} cy={cy} r={size * 0.45} fill={`url(#face-${uid})`} />
 
-          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="currentColor" className="text-muted-foreground/15" strokeWidth={strokeWidth} strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r={size * 0.45} fill="none" stroke="#333" strokeWidth="1.5" />
+
+          <path d={arcPath(startAngle, endAngle, radius)} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={strokeWidth} strokeLinecap="round" />
           {clampedValue != null && (
             <>
-              <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${outerGlowId})`} />
+              <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" filter={`url(#${outerGlowId})`} opacity={0.5} />
               <path d={arcPath(startAngle, valueAngle, radius)} fill="none" stroke={`url(#${gradientId})`} strokeWidth={strokeWidth} strokeLinecap="round" />
             </>
           )}
+
+          {minorTicks.map((t, i) => t && (
+            <line key={`m${i}`} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="rgba(255,255,255,0.15)" strokeWidth={0.4} />
+          ))}
           {ticks.map((t, i) => (
             <g key={i}>
-              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="currentColor" className="text-muted-foreground/25" strokeWidth={0.7} />
-              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground/50" fontSize={size * 0.038}>{t.val}</text>
+              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="rgba(255,255,255,0.4)" strokeWidth={0.8} />
+              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.5)" fontSize={size * 0.035} fontFamily="system-ui">{t.val}</text>
             </g>
           ))}
+
           {clampedValue != null && (
             <>
-              <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.primary} strokeWidth={2.5} strokeLinecap="round" filter={`url(#${glowId})`} />
-              <circle cx={cx} cy={cy} r={size * 0.038} fill={colors.primary} filter={`url(#${glowId})`} />
+              <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={colors.needle} strokeWidth={2} strokeLinecap="round" filter={`url(#${glowId})`} />
+              <circle cx={cx} cy={cy} r={size * 0.035} fill={colors.needle} filter={`url(#${glowId})`} />
             </>
           )}
-          <circle cx={cx} cy={cy} r={size * 0.02} fill="currentColor" className="text-background" />
+          <circle cx={cx} cy={cy} r={size * 0.015} fill="#111" />
 
-          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.14}>
+          <text x={cx} y={cy - size * 0.06} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.14}>
             {satTemp != null ? satTemp.toFixed(1) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.05} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground" fontSize={size * 0.055}>°F</text>
-          <text x={cx} y={cy + size * 0.26} textAnchor="middle" dominantBaseline="middle" className="fill-foreground font-bold" fontSize={size * 0.11}>
+          <text x={cx} y={cy + size * 0.05} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.55)" fontSize={size * 0.055}>°F</text>
+          <text x={cx} y={cy + size * 0.26} textAnchor="middle" dominantBaseline="middle" fill="white" fontWeight="bold" fontSize={size * 0.11}>
             {value != null ? value.toFixed(0) : "--"}
           </text>
-          <text x={cx} y={cy + size * 0.35} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground font-semibold" fontSize={size * 0.07}>{unit}</text>
+          <text x={cx} y={cy + size * 0.35} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.6)" fontWeight="600" fontSize={size * 0.07}>{unit}</text>
         </svg>
 
         <div
@@ -224,19 +252,19 @@ function AnalogGauge({
             borderRadius: "50%",
             pointerEvents: "none",
             background: `
-              radial-gradient(ellipse 60% 40% at 40% 18%, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0.12) 25%, transparent 55%),
-              radial-gradient(ellipse 50% 25% at 60% 80%, rgba(255,255,255,0.06) 0%, transparent 50%),
-              linear-gradient(165deg, rgba(255,255,255,0.15) 0%, transparent 35%)
+              radial-gradient(ellipse 55% 35% at 38% 15%, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.05) 30%, transparent 55%),
+              radial-gradient(ellipse 40% 20% at 60% 82%, rgba(255,255,255,0.03) 0%, transparent 50%),
+              linear-gradient(170deg, rgba(255,255,255,0.08) 0%, transparent 30%)
             `,
             boxShadow: `
-              inset 0 3px 6px rgba(255,255,255,0.2),
-              inset 0 -3px 8px rgba(0,0,0,0.15),
-              inset 4px 0 8px rgba(0,0,0,0.03),
-              inset -4px 0 8px rgba(0,0,0,0.03),
+              inset 0 2px 4px rgba(255,255,255,0.08),
+              inset 0 -3px 8px rgba(0,0,0,0.4),
+              inset 4px 0 10px rgba(0,0,0,0.1),
+              inset -4px 0 10px rgba(0,0,0,0.1),
               0 16px 48px -8px ${colors.glow},
-              0 8px 24px -6px rgba(0,0,0,0.4)
+              0 8px 24px -6px rgba(0,0,0,0.6)
             `,
-            border: "1.5px solid rgba(255,255,255,0.12)",
+            border: "1px solid rgba(255,255,255,0.06)",
           }}
         />
       </div>
