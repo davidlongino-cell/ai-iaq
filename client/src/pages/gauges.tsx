@@ -113,9 +113,9 @@ function AnalogGauge({
         glow: "rgba(34,211,238,0.35)", needle: "#22d3ee",
       }
     : {
-        primary: "#2563eb", light: "#60a5fa", dark: "#1e3a5f",
-        gradStart: "#60a5fa", gradMid: "#2563eb", gradEnd: "#1e3a5f",
-        glow: "rgba(37,99,235,0.35)", needle: "#3b82f6",
+        primary: "#f43f5e", light: "#fb7185", dark: "#881337",
+        gradStart: "#fb923c", gradMid: "#f43f5e", gradEnd: "#881337",
+        glow: "rgba(244,63,94,0.35)", needle: "#f43f5e",
       };
 
   const tickCount = 6;
