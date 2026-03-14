@@ -309,10 +309,11 @@ export async function createJobNote(jobId: string, message: string): Promise<any
   console.log(`[jobber] Creating note on job ${jobId}`);
   const start = Date.now();
   const data = await graphql(`
-    mutation CreateJobNote($jobId: EncodedId!, $message: String!) {
-      jobCreateNote(jobId: $jobId, message: $message) {
+    mutation CreateJobNote($jobId: EncodedId!, $input: JobCreateNoteInput!) {
+      jobCreateNote(jobId: $jobId, input: $input) {
         jobNote {
-          body
+          id
+          message
           createdAt
         }
         userErrors {
@@ -321,7 +322,7 @@ export async function createJobNote(jobId: string, message: string): Promise<any
         }
       }
     }
-  `, { jobId, message }, 10);
+  `, { jobId, input: { message } }, 10);
 
   if (data.jobCreateNote?.userErrors?.length) {
     throw new Error(`Note creation failed: ${data.jobCreateNote.userErrors.map((e: any) => e.message).join(", ")}`);
