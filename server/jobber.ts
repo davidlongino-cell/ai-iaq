@@ -336,10 +336,10 @@ export async function createJobNote(jobId: string, message: string, pdfUrl?: str
     try {
       console.log(`[jobber] Adding PDF attachment via jobNoteAddAttachment: ${pdfUrl}`);
       const attachData = await graphql(`
-        mutation AddNoteAttachment($noteId: EncodedId!, $fileUrl: String!) {
-          jobNoteAddAttachment(noteId: $noteId, fileUrl: $fileUrl) {
-            jobNote {
-              id
+        mutation AddNoteAttachment($noteId: EncodedId!, $jobId: EncodedId!, $noteAddAttachmentAttributes: [NoteAttachmentAttributes!]!) {
+          jobNoteAddAttachment(noteId: $noteId, jobId: $jobId, noteAddAttachmentAttributes: $noteAddAttachmentAttributes) {
+            attachmentsToBeAdded {
+              url
             }
             userErrors {
               message
@@ -347,12 +347,16 @@ export async function createJobNote(jobId: string, message: string, pdfUrl?: str
             }
           }
         }
-      `, { noteId, fileUrl: pdfUrl }, 10);
+      `, {
+        noteId,
+        jobId,
+        noteAddAttachmentAttributes: [{ url: pdfUrl }]
+      }, 10);
 
       if (attachData.jobNoteAddAttachment?.userErrors?.length) {
         console.log(`[jobber] Attachment userErrors: ${JSON.stringify(attachData.jobNoteAddAttachment.userErrors)}`);
       } else {
-        console.log(`[jobber] PDF attached successfully`);
+        console.log(`[jobber] PDF attached successfully: ${JSON.stringify(attachData.jobNoteAddAttachment?.attachmentsToBeAdded)}`);
       }
     } catch (attachErr: any) {
       console.log(`[jobber] Attachment failed: ${attachErr.message}`);

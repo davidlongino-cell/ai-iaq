@@ -3172,21 +3172,6 @@ Example response:
       }
 
       const note = await createJobNote(jobId, message, pdfUrl);
-
-      if (pdfUrl) {
-        try {
-          const { introspectMutation, introspectType } = await import("./jobber");
-          const mutationDetail = await introspectMutation("jobNoteAddAttachment");
-          const attrType = await introspectType("NoteAddAttachmentAttributes");
-          const payloadType = await introspectType("JobNoteAddAttachmentPayload");
-          console.log(`[jobber-debug] jobNoteAddAttachment mutation:`, JSON.stringify(mutationDetail));
-          console.log(`[jobber-debug] NoteAddAttachmentAttributes:`, JSON.stringify(attrType));
-          console.log(`[jobber-debug] JobNoteAddAttachmentPayload:`, JSON.stringify(payloadType));
-        } catch (e: any) {
-          console.log(`[jobber-debug] introspection error: ${e.message}`);
-        }
-      }
-
       res.json({ ok: true, note });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
