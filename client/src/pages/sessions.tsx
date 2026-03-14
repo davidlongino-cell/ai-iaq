@@ -466,6 +466,19 @@ export default function Sessions() {
                   />
                   <FormField
                     control={form.control}
+                    name="jobberJobNumber"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Jobber Job # (optional)</FormLabel>
+                        <FormControl>
+                          <Input placeholder="e.g. 142096" {...field} value={field.value || ""} data-testid="input-jobber-job-number" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
                     name="technicianName"
                     render={({ field }) => (
                       <FormItem>

@@ -170,6 +170,23 @@ export default function ReportDetail() {
 
   const handleSharePdf = async () => {
     setShowJobberDialog(true);
+    if (session?.jobberJobNumber) {
+      setJobberSearch(session.jobberJobNumber);
+      setJobberSearching(true);
+      try {
+        const resp = await fetch(resolveUrl(`/api/jobber/jobs/search?q=${encodeURIComponent(session.jobberJobNumber)}`));
+        if (!resp.ok) throw new Error(await resp.text());
+        const data = await resp.json();
+        setJobberJobs(data);
+        if (data.length === 1) {
+          setSelectedJob(data[0]);
+        }
+      } catch (err: any) {
+        console.error("Auto-search failed:", err);
+      } finally {
+        setJobberSearching(false);
+      }
+    }
   };
 
   const handleDownloadPdf = async () => {

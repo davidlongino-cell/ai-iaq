@@ -83,6 +83,7 @@ export const testSessions = pgTable("test_sessions", {
   indoorUnitSerial: text("indoor_unit_serial"),
   indoorUnitSpecs: jsonb("indoor_unit_specs"),
   customerId: varchar("customer_id"),
+  jobberJobNumber: text("jobber_job_number"),
   notes: text("notes"),
   status: text("status").notNull().default("active"),
   shareToken: text("share_token"),
