@@ -349,6 +349,12 @@ export async function registerRoutes(
 
   setupWebSocket(httpServer);
 
+  const jobberPdfDir = path.join(process.cwd(), "public", "jobber-pdfs");
+  if (!fs.existsSync(jobberPdfDir)) {
+    fs.mkdirSync(jobberPdfDir, { recursive: true });
+  }
+  app.use("/jobber-pdfs", (await import("express")).default.static(jobberPdfDir));
+
   const allSessions = await storage.getSessions();
   for (const s of allSessions) {
     if (s.shareToken) {
@@ -3143,9 +3149,29 @@ Example response:
 
       let attachments: { url: string }[] | undefined;
       if (reportId) {
-        const pdfUrl = `https://hvacpro.replit.app/api/reports/${reportId}/pdf`;
-        attachments = [{ url: pdfUrl }];
-        console.log(`[jobber] Attaching PDF: ${pdfUrl}`);
+        try {
+          const fs = await import("fs");
+          const path = await import("path");
+          const pdfDir = path.default.join(process.cwd(), "public", "jobber-pdfs");
+          if (!fs.default.existsSync(pdfDir)) {
+            fs.default.mkdirSync(pdfDir, { recursive: true });
+          }
+
+          const pdfResp = await fetch(`http://localhost:${process.env.PORT || 5000}/api/reports/${reportId}/pdf`);
+          if (pdfResp.ok) {
+            const pdfBuffer = Buffer.from(await pdfResp.arrayBuffer());
+            const fileName = `report_${reportId}.pdf`;
+            const filePath = path.default.join(pdfDir, fileName);
+            fs.default.writeFileSync(filePath, pdfBuffer);
+            const pdfUrl = `https://hvacpro.replit.app/jobber-pdfs/${fileName}`;
+            attachments = [{ url: pdfUrl }];
+            console.log(`[jobber] PDF saved and attaching: ${pdfUrl} (${pdfBuffer.length} bytes)`);
+          } else {
+            console.log(`[jobber] PDF generation failed: ${pdfResp.status}`);
+          }
+        } catch (pdfErr: any) {
+          console.log(`[jobber] PDF attachment error: ${pdfErr.message}`);
+        }
       }
 
       const note = await createJobNote(jobId, message, attachments);
