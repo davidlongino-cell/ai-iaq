@@ -124,14 +124,16 @@ function AnalogGauge({
     const angle = startAngle + frac * totalAngle;
     const tickVal = min + frac * (max - min);
     const outerR = radius + strokeWidth / 2 + 1;
-    const innerR = outerR + (size * 0.02);
-    const labelR = outerR + (size * 0.06);
+    const innerR = outerR + (size * 0.025);
+    const labelR = outerR + (size * 0.07);
     const rad = (angle * Math.PI) / 180;
+    const rotDeg = angle - 270;
     return {
       x1: cx + outerR * Math.cos(rad), y1: cy + outerR * Math.sin(rad),
       x2: cx + innerR * Math.cos(rad), y2: cy + innerR * Math.sin(rad),
       lx: cx + labelR * Math.cos(rad), ly: cy + labelR * Math.sin(rad),
       val: Math.round(tickVal),
+      rotDeg,
     };
   });
 
@@ -222,8 +224,8 @@ function AnalogGauge({
           ))}
           {ticks.map((t, i) => (
             <g key={i}>
-              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="rgba(255,255,255,0.4)" strokeWidth={0.8} />
-              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.5)" fontSize={size * 0.035} fontFamily="system-ui">{t.val}</text>
+              <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="rgba(255,255,255,0.5)" strokeWidth={1} />
+              <text x={t.lx} y={t.ly} textAnchor="middle" dominantBaseline="middle" fill="rgba(255,255,255,0.8)" fontSize={size * 0.048} fontWeight="500" fontFamily="system-ui" transform={`rotate(${t.rotDeg}, ${t.lx}, ${t.ly})`}>{t.val}</text>
             </g>
           ))}
 
