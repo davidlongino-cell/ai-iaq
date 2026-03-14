@@ -500,17 +500,17 @@ export default function SessionDetail() {
         )}
 
         <Tabs defaultValue="readings">
-          <div className="overflow-x-auto -mx-1 px-1">
-            <TabsList data-testid="tabs-session" className="w-max">
-              <TabsTrigger value="readings" data-testid="tab-readings">Readings ({readings?.length || 0})</TabsTrigger>
-              <TabsTrigger value="diagnostics" data-testid="tab-diagnostics">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
-              <TabsTrigger value="performance" data-testid="tab-performance">Performance</TabsTrigger>
-              {hasAirflow && <TabsTrigger value="airflow" data-testid="tab-airflow">
+          <div className="overflow-x-auto -mx-1 px-1 scrollbar-hide">
+            <TabsList data-testid="tabs-session" className="w-max min-w-full">
+              <TabsTrigger value="readings" data-testid="tab-readings" className="text-xs px-2.5">Readings ({readings?.length || 0})</TabsTrigger>
+              <TabsTrigger value="diagnostics" data-testid="tab-diagnostics" className="text-xs px-2.5">Diagnostics ({diagnostics?.length || 0})</TabsTrigger>
+              <TabsTrigger value="performance" data-testid="tab-performance" className="text-xs px-2.5">Performance</TabsTrigger>
+              {hasAirflow && <TabsTrigger value="airflow" data-testid="tab-airflow" className="text-xs px-2.5">
                 <Wind className="w-3 h-3 mr-1" />
                 Airflow ({airflowData?.length || 0})
               </TabsTrigger>}
               {sessionImages && sessionImages.length > 0 && (
-                <TabsTrigger value="images" data-testid="tab-images">
+                <TabsTrigger value="images" data-testid="tab-images" className="text-xs px-2.5">
                   <Camera className="w-3 h-3 mr-1" />
                   Images ({sessionImages.length})
                 </TabsTrigger>
