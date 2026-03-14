@@ -87,7 +87,7 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="px-5 pt-6 pb-5">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl overflow-hidden icon-3d flex-shrink-0">
+          <div className="w-12 h-12 rounded-2xl overflow-hidden logo-3d flex-shrink-0">
             <img src="/logo-icon.png" alt="AI IAQ" className="w-full h-full object-cover" />
           </div>
           <div>
