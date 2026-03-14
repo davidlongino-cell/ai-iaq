@@ -78,19 +78,21 @@ export default function Reports() {
                   data-testid={`card-report-${report.id}`}
                 >
                   <CardContent className="p-3.5">
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 shrink-0 icon-3d">
+                    <div className="flex items-start gap-3">
+                      <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 shrink-0 mt-0.5 icon-3d">
                         <FileText className="w-5 h-5 text-primary" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate">{report.title}</p>
-                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-semibold leading-snug line-clamp-2">{report.title}</p>
+                          <div className="flex items-center gap-2 shrink-0 mt-0.5">
+                            <StatusBadge status={report.overallStatus as any} size="sm" />
+                            <ArrowRight className="w-3.5 h-3.5 text-muted-foreground/40" />
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
                           {report.summary || new Date(report.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <StatusBadge status={report.overallStatus as any} size="sm" />
-                        <ArrowRight className="w-4 h-4 text-muted-foreground/40" />
                       </div>
                     </div>
                   </CardContent>
