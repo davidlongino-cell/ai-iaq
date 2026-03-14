@@ -26,6 +26,7 @@ const CustomerDetail = lazy(() => import("@/pages/customer-detail"));
 const Monitoring = lazy(() => import("@/pages/monitoring"));
 const DeviceMonitor = lazy(() => import("@/pages/device-monitor"));
 const Alerts = lazy(() => import("@/pages/alerts"));
+const Readings = lazy(() => import("@/pages/readings"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 
 function PageLoader() {
@@ -88,6 +89,7 @@ function Router() {
         <Route path="/alerts" component={Alerts} />
         <Route path="/customers" component={Customers} />
         <Route path="/customers/:id" component={CustomerDetail} />
+        <Route path="/readings" component={Readings} />
         <Route path="/gauges" component={Gauges} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route path="/reports" component={Reports} />
