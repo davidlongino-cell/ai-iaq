@@ -131,14 +131,16 @@ export default function Diagnostics() {
           </div>
         ) : diagnostics && diagnostics.length > 0 ? (
           <Tabs defaultValue="all">
-            <TabsList data-testid="tabs-diagnostics">
-              <TabsTrigger value="all">All ({diagnostics.length})</TabsTrigger>
-              {categories.map((cat) => (
-                <TabsTrigger key={cat} value={cat}>
-                  {cat} ({diagnostics.filter((d) => d.category === cat).length})
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <div className="overflow-x-auto -mx-1 px-1 pb-1 scrollbar-hide">
+              <TabsList className="w-max" data-testid="tabs-diagnostics">
+                <TabsTrigger value="all">All ({diagnostics.length})</TabsTrigger>
+                {categories.map((cat) => (
+                  <TabsTrigger key={cat} value={cat}>
+                    {cat} ({diagnostics.filter((d) => d.category === cat).length})
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
 
             <TabsContent value="all" className="mt-4 space-y-3">
               <StaggeredList staggerMs={50}>
