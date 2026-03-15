@@ -4337,6 +4337,43 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
 
   // ── Monitoring AI Analysis ─────────────────────────────────────────
 
+  app.get("/api/monitoring/baselines/:deviceId", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+
+      if (!device.customerId) return res.json([]);
+
+      const baselines = await db.select().from(commissioningBaselines)
+        .where(and(
+          eq(commissioningBaselines.customerId, device.customerId),
+          eq(commissioningBaselines.isActive, "true")
+        ))
+        .orderBy(desc(commissioningBaselines.createdAt));
+
+      const enriched = await Promise.all(baselines.map(async (b) => {
+        let sessionName = "";
+        if (b.sessionId) {
+          const sess = await storage.getSession(b.sessionId);
+          if (sess) sessionName = sess.name || "";
+        }
+        let equipmentName = "";
+        if (b.equipmentId) {
+          const [equip] = await db.select().from(equipment).where(eq(equipment.id, b.equipmentId));
+          if (equip) equipmentName = `${equip.make || ""} ${equip.model || ""}`.trim();
+        }
+        const label = equipmentName
+          || sessionName
+          || `${b.systemType || "System"} — ${b.refrigerantType || ""}${b.tonnage ? ` ${b.tonnage}T` : ""}`;
+        return { ...b, label };
+      }));
+
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/monitoring/ai-analysis/:deviceId", async (req, res) => {
     try {
       const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
@@ -4346,15 +4383,27 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
       if (!lastStatus) return res.status(400).json({ message: "No device data available" });
 
       let baseline = null;
+      const selectedBaselineId = req.query.baselineId as string | undefined;
+
       if (device.customerId) {
-        const baselines = await db.select().from(commissioningBaselines)
-          .where(and(
-            eq(commissioningBaselines.customerId, device.customerId),
-            eq(commissioningBaselines.isActive, "true")
-          ))
-          .orderBy(desc(commissioningBaselines.createdAt))
-          .limit(1);
-        if (baselines.length > 0) baseline = baselines[0];
+        if (selectedBaselineId) {
+          const [selected] = await db.select().from(commissioningBaselines)
+            .where(and(
+              eq(commissioningBaselines.id, selectedBaselineId),
+              eq(commissioningBaselines.customerId, device.customerId),
+              eq(commissioningBaselines.isActive, "true")
+            ));
+          if (!selected) return res.status(400).json({ message: "Invalid or inactive baseline for this customer" });
+          baseline = selected;
+        } else {
+          const baselines = await db.select().from(commissioningBaselines)
+            .where(and(
+              eq(commissioningBaselines.customerId, device.customerId),
+              eq(commissioningBaselines.isActive, "true")
+            ))
+            .orderBy(desc(commissioningBaselines.createdAt));
+          if (baselines.length === 1) baseline = baselines[0];
+        }
       }
 
       const sensorRoles = (device.sensorRoles as Record<string, string>) || {};

@@ -37,6 +37,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { ShellyDevice, PredictiveAlert, PredictiveBaseline, PredictiveSnapshot } from "@shared/schema";
@@ -304,12 +305,27 @@ export default function DeviceMonitor() {
 
   const [monitorAiAnalysis, setMonitorAiAnalysis] = useState<any>(null);
   const [monitorAiLoading, setMonitorAiLoading] = useState(false);
+  const [selectedBaselineId, setSelectedBaselineId] = useState<string>("");
 
-  const handleMonitorAiAnalysis = async () => {
+  const { data: availableBaselines, isLoading: baselinesLoading } = useQuery<any[]>({
+    queryKey: ["/api/monitoring/baselines", params.id],
+    enabled: !!params.id,
+  });
+
+  useEffect(() => {
+    setSelectedBaselineId("");
+    setMonitorAiAnalysis(null);
+  }, [params.id]);
+
+  const handleMonitorAiAnalysis = async (baselineId?: string) => {
     if (!device) return;
     setMonitorAiLoading(true);
     try {
-      const res = await fetch(resolveUrl(`/api/monitoring/ai-analysis/${params.id}`));
+      const bid = baselineId || selectedBaselineId;
+      const url = bid
+        ? resolveUrl(`/api/monitoring/ai-analysis/${params.id}?baselineId=${bid}`)
+        : resolveUrl(`/api/monitoring/ai-analysis/${params.id}`);
+      const res = await fetch(url);
       if (!res.ok) throw new Error("Analysis failed");
       const data = await res.json();
       setMonitorAiAnalysis(data);
@@ -765,17 +781,44 @@ export default function DeviceMonitor() {
         </CardHeader>
         <CardContent>
           {!monitorAiAnalysis ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleMonitorAiAnalysis}
-              disabled={monitorAiLoading || !isOnline}
-              className="w-full"
-              data-testid="button-monitor-ai-analysis"
-            >
-              <Sparkles className="w-4 h-4 mr-2" />
-              {monitorAiLoading ? "Analyzing..." : "Run AI Analysis"}
-            </Button>
+            <div className="space-y-3">
+              {availableBaselines && availableBaselines.length > 1 && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Compare against baseline:</label>
+                  <Select value={selectedBaselineId} onValueChange={setSelectedBaselineId} data-testid="select-baseline">
+                    <SelectTrigger className="h-8 text-xs" data-testid="select-baseline-trigger">
+                      <SelectValue placeholder="Select system baseline..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableBaselines.map((b: any) => (
+                        <SelectItem key={b.id} value={b.id} data-testid={`option-baseline-${b.id}`}>
+                          {b.label} — {new Date(b.createdAt).toLocaleDateString()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {availableBaselines && availableBaselines.length === 1 && (
+                <p className="text-[10px] text-muted-foreground">
+                  Baseline: {availableBaselines[0].label} ({new Date(availableBaselines[0].createdAt).toLocaleDateString()})
+                </p>
+              )}
+              {availableBaselines && availableBaselines.length === 0 && (
+                <p className="text-[10px] text-muted-foreground italic">No commissioning baseline — analysis will use industry standards</p>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleMonitorAiAnalysis()}
+                disabled={monitorAiLoading || !isOnline || baselinesLoading || (!!availableBaselines && availableBaselines.length > 1 && !selectedBaselineId)}
+                className="w-full"
+                data-testid="button-monitor-ai-analysis"
+              >
+                <Sparkles className="w-4 h-4 mr-2" />
+                {monitorAiLoading ? "Analyzing..." : baselinesLoading ? "Loading baselines..." : availableBaselines && availableBaselines.length > 1 && !selectedBaselineId ? "Select a Baseline First" : "Run AI Analysis"}
+              </Button>
+            </div>
           ) : (
             <div className="space-y-3">
               {monitorAiAnalysis.analysis?.status && (
@@ -821,7 +864,7 @@ export default function DeviceMonitor() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleMonitorAiAnalysis}
+                onClick={() => handleMonitorAiAnalysis()}
                 disabled={monitorAiLoading}
                 className="w-full text-xs"
                 data-testid="button-refresh-ai-analysis"
