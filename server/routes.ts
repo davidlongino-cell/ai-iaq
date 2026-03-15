@@ -1097,6 +1097,7 @@ Example response:
             remoteEnabled: dev.webhookConfigured === "true" || dev.cloudEnabled === "true",
             aiState: ls?.aiState ?? null,
             ctClamp: ls?.ctClamp ?? null,
+            isActive: dev.isActive !== "false",
           };
         });
 

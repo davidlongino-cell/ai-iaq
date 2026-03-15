@@ -643,7 +643,7 @@ export function startAutoCloudPolling(intervalMs = 60000) {
   const pollAllCloudDevices = async () => {
     try {
       const allDevices = await db.select().from(shellyDevices);
-      const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true" && d.deviceType !== "arduino_r4" && d.deviceType !== "arduino_cloud");
+      const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true" && d.isActive !== "false" && d.deviceType !== "arduino_r4" && d.deviceType !== "arduino_cloud");
 
       if (hasShelly && allDevices.length > cloudDevices.length) {
         const skippedDevices = allDevices.filter(d => d.cloudEnabled !== "true");

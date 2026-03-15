@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import {
   Monitor,
   Wifi,
@@ -24,6 +26,8 @@ import {
   ShieldAlert,
   Gauge,
   Signal,
+  Power,
+  EyeOff,
 } from "lucide-react";
 
 interface GradeBreakdown {
@@ -84,6 +88,7 @@ interface MonitoringEntry {
     healthScore?: number | null;
     remoteEnabled?: boolean;
     ctClamp?: { amps: number; watts: number } | null;
+    isActive?: boolean;
     aiState?: {
       state: string;
       label: string;
@@ -153,9 +158,9 @@ interface DeviceGroup {
   ctClamp?: { amps: number; watts: number } | null;
 }
 
-function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { groups: DeviceGroup[]; anyOnline: boolean } {
+function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { groups: DeviceGroup[]; anyOnline: boolean; inactiveDevices: { deviceId: string; name: string }[] } {
   if (!devices || devices.length === 0) {
-    return { groups: [], anyOnline: false };
+    return { groups: [], anyOnline: false, inactiveDevices: [] };
   }
 
   const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity", total_static: "Total Static", supply_static: "Supply Static", return_static: "Return Static" };
@@ -171,6 +176,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
   const groups: DeviceGroup[] = [];
 
   for (const dev of devices) {
+    if (dev.isActive === false) continue;
     if (dev.online) anyOnline = true;
     const isArduino = dev.deviceType?.startsWith("arduino") === true;
 
@@ -252,7 +258,8 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     });
   }
 
-  return { groups, anyOnline };
+  const inactiveDevices = devices.filter(d => d.isActive === false).map(d => ({ deviceId: d.deviceId, name: d.name }));
+  return { groups, anyOnline, inactiveDevices };
 }
 
 function MiniSparkline({ color = "#60a5fa" }: { color?: string }) {
@@ -321,7 +328,7 @@ function calcLiveEer(tonnage: number | null, power: number | null): number | nul
   return (tonnage * 12000) / power;
 }
 
-function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: DeviceGroup; customerId: number; tonnage: number | null; ratedSeer: string | null }) {
+function DeviceSection({ group, customerId, tonnage, ratedSeer, onToggleActive }: { group: DeviceGroup; customerId: number; tonnage: number | null; ratedSeer: string | null; onToggleActive?: (deviceId: string, active: boolean) => void }) {
   const isCooling = group.state === "cooling";
   const isHeating = group.state === "heating";
 
@@ -383,6 +390,16 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
             group.aiState.confidence === "medium" ? "text-amber-400 bg-amber-400/10" :
             "text-muted-foreground bg-muted"
           }`}>AI</span>
+        )}
+        {onToggleActive && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onToggleActive(group.deviceId, false); }}
+            className="ml-1 p-0.5 rounded hover:bg-red-500/20 text-muted-foreground hover:text-red-400 transition-colors"
+            title="Disable device monitoring"
+            data-testid={`button-disable-device-${group.deviceId}`}
+          >
+            <EyeOff className="w-3 h-3" />
+          </button>
         )}
       </div>
 
@@ -462,8 +479,23 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
 function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNavigate: () => void }) {
   const [, nav] = useLocation();
   const [expanded, setExpanded] = useState(false);
+  const { toast } = useToast();
   const { customer, operatingGrade, equipment } = entry;
-  const { groups, anyOnline } = extractDeviceGroups(entry.shellyDevices);
+  const { groups, anyOnline, inactiveDevices } = extractDeviceGroups(entry.shellyDevices);
+
+  const toggleDeviceMutation = useMutation({
+    mutationFn: async ({ deviceId, active }: { deviceId: string; active: boolean }) => {
+      await apiRequest("PATCH", `/api/shelly/devices/${deviceId}`, { isActive: active ? "true" : "false" });
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers/monitoring"] });
+      toast({ title: variables.active ? "Device enabled" : "Device disabled", description: variables.active ? "Device is now visible in monitoring." : "Device hidden from monitoring." });
+    },
+  });
+
+  const handleToggleActive = (deviceId: string, active: boolean) => {
+    toggleDeviceMutation.mutate({ deviceId, active });
+  };
 
   const equipDesc = equipment.length > 0
     ? [equipment[0].make, equipment[0].model].filter(Boolean).join(" ") || equipment[0].unitType || "HVAC System"
@@ -597,9 +629,28 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
           {groups.map((group, idx) => (
             <div key={group.deviceId}>
               {idx > 0 && <div className="mx-4 border-t border-dashed border-border/30 my-1" />}
-              <DeviceSection group={group} customerId={customer.id} tonnage={tonnage} ratedSeer={ratedSeer} />
+              <DeviceSection group={group} customerId={customer.id} tonnage={tonnage} ratedSeer={ratedSeer} onToggleActive={handleToggleActive} />
             </div>
           ))}
+
+          {inactiveDevices.length > 0 && (
+            <div className="px-4 py-2 border-t border-border/30">
+              <p className="text-[10px] text-muted-foreground mb-1.5 uppercase tracking-wider font-medium">Disabled Devices</p>
+              {inactiveDevices.map(d => (
+                <div key={d.deviceId} className="flex items-center gap-2 py-1">
+                  <EyeOff className="w-3 h-3 text-muted-foreground" />
+                  <span className="text-[11px] text-muted-foreground">{d.name}</span>
+                  <button
+                    onClick={() => handleToggleActive(d.deviceId, true)}
+                    className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 transition-colors"
+                    data-testid={`button-enable-device-${d.deviceId}`}
+                  >
+                    Enable
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div
             className="px-4 py-2 flex items-center justify-center gap-1.5 border-t border-border/30 cursor-pointer hover:bg-muted/50 transition-colors"
