@@ -52,7 +52,7 @@ import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
-import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud } from "lucide-react";
+import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud, Bluetooth } from "lucide-react";
 
 function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
@@ -2146,6 +2146,19 @@ export default function CustomerDetail() {
                           <div>
                             <div className="font-medium text-xs">Direct WiFi</div>
                             <div className="text-[10px] text-muted-foreground">Arduino POSTs data to server</div>
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        className="text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+                        onClick={() => setSetupStep("arduino-ble")}
+                        data-testid="button-arduino-ble"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Bluetooth className="w-4 h-4 text-cyan-500" />
+                          <div>
+                            <div className="font-medium text-xs">BLE Setup</div>
+                            <div className="text-[10px] text-muted-foreground">Configure WiFi via Bluetooth on site</div>
                           </div>
                         </div>
                       </button>
