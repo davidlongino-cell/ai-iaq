@@ -337,8 +337,10 @@ function generateRecommendations(checks: any[]): string[] {
   }
 
   if (checks.every((c: any) => c.status === "pass" || c.status === "info")) {
-    recs.push("All measured parameters are within acceptable ranges. System is operating as designed. Document these baseline readings for future comparison. Schedule preventive maintenance per manufacturer recommendations.");
+    recs.push("All measured parameters are within acceptable ranges. System is operating as designed. Document these baseline readings for future comparison.");
   }
+
+  recs.push("Recommend enrolling this customer in a Preventive Maintenance Plan. Regular scheduled maintenance (bi-annual for most systems) catches developing issues early, extends equipment lifespan, maintains manufacturer warranty compliance, and ensures peak efficiency — saving the customer money on energy bills and costly emergency repairs.");
 
   return recs;
 }
@@ -4251,7 +4253,7 @@ Analyze these readings compared to the commissioning baseline. Provide:
 3. **Refrigerant Health** — Based on superheat, subcooling, and pressure changes from baseline, assess charge condition.
 4. **Airflow Health** — Based on temp split and static pressure changes from baseline.
 5. **Electrical Health** — Based on voltage, amperage, power draw changes.
-6. **Recommendations** — Specific actionable steps for the technician.
+6. **Recommendations** — Specific actionable steps for the technician. ALWAYS include a recommendation to enroll the customer in a Preventive Maintenance Plan if they are not already on one.
 7. **Next Service** — When should the next diagnostic be performed?
 
 Be specific with numbers. Compare current vs baseline values directly. Respond in JSON:
@@ -4274,7 +4276,7 @@ Using HVAC industry standards and manufacturer specifications for this system ty
 4. **Airflow Health** — Is the temp split within the expected 14-22°F cooling range? Static pressure concerns?
 5. **Electrical Health** — Voltage and amperage within acceptable ranges?
 6. **Baseline Recommendation** — Should this test be saved as the commissioning baseline? Why or why not?
-7. **Recommendations** — Specific actionable steps.
+7. **Recommendations** — Specific actionable steps. ALWAYS include a recommendation to enroll the customer in a Preventive Maintenance Plan if they are not already on one.
 8. **Next Service** — Recommended follow-up interval.
 
 Be specific with numbers. Note: Since there's no baseline, you are comparing against industry standard values. Respond in JSON:
@@ -4396,7 +4398,7 @@ ${JSON.stringify({
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Compare current monitoring data against the commissioning baseline. Use the equipment SEER rating and tonnage to evaluate whether power draw and capacity metrics are reasonable for this unit's rated efficiency. Account for differences in outdoor temperature.
+Compare current monitoring data against the commissioning baseline. Use the equipment SEER rating and tonnage to evaluate whether power draw and capacity metrics are reasonable for this unit's rated efficiency. Account for differences in outdoor temperature. ALWAYS include a recommendation to enroll the customer in a Preventive Maintenance Plan if not already on one.
 ${monBrainStr}
 Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."]}`;
@@ -4408,7 +4410,7 @@ ${Object.keys(equipmentInfo).length > 0 ? `EQUIPMENT: ${JSON.stringify(equipment
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Assess the current monitoring data using industry standards.${equipmentInfo.seerRating ? ` This unit is rated at ${equipmentInfo.seerRating} SEER — use that to evaluate power draw efficiency.` : ""}${equipmentInfo.tonnage ? ` Nominal capacity is ${equipmentInfo.tonnage} tons.` : ""}
+Assess the current monitoring data using industry standards.${equipmentInfo.seerRating ? ` This unit is rated at ${equipmentInfo.seerRating} SEER — use that to evaluate power draw efficiency.` : ""}${equipmentInfo.tonnage ? ` Nominal capacity is ${equipmentInfo.tonnage} tons.` : ""} ALWAYS include a recommendation to enroll the customer in a Preventive Maintenance Plan if not already on one.
 ${monBrainStr}
 Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."],"note":"No commissioning baseline — analysis based on industry standards"}`;
