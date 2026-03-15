@@ -18,7 +18,6 @@ export interface BleWifiConfig {
 
 let bleClient: any = null;
 let bleInitialized = false;
-let connectedDeviceId: string | null = null;
 
 async function getBleClient() {
   if (bleClient) return bleClient;
@@ -53,11 +52,6 @@ export async function scanAndConnect(): Promise<BleArduinoDevice | null> {
   const client = await getBleClient();
   if (!client) return null;
 
-  if (connectedDeviceId) {
-    try { await client.disconnect(connectedDeviceId); } catch {}
-    connectedDeviceId = null;
-  }
-
   try {
     const device = await client.requestDevice({
       services: [ARDUINO_SERVICE_UUID],
@@ -66,18 +60,10 @@ export async function scanAndConnect(): Promise<BleArduinoDevice | null> {
 
     if (!device) return null;
 
-    const devId = device.deviceId;
-
-    await client.connect(devId, () => {
-      connectedDeviceId = null;
-    });
-
-    connectedDeviceId = devId;
-
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    try { await client.disconnect(device.deviceId); } catch {}
 
     return {
-      deviceId: devId,
+      deviceId: device.deviceId,
       name: device.name || device.localName || "AI-IAQ-Sensor",
     };
   } catch (e: any) {
@@ -96,11 +82,11 @@ export async function sendWifiConfig(
   if (!client) return { success: false, error: "BLE not available" };
 
   try {
-    if (connectedDeviceId !== deviceId) {
-      try { await client.connect(deviceId, () => { connectedDeviceId = null; }); } catch {}
-      connectedDeviceId = deviceId;
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
+    try { await client.disconnect(deviceId); } catch {}
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    await client.connect(deviceId, () => {});
+    await new Promise(resolve => setTimeout(resolve, 1500));
 
     const payload = JSON.stringify({
       cmd: "wifi",
@@ -122,12 +108,10 @@ export async function sendWifiConfig(
 
     await new Promise(resolve => setTimeout(resolve, 500));
     try { await client.disconnect(deviceId); } catch {}
-    connectedDeviceId = null;
 
     return { success: true };
   } catch (e: any) {
     try { await client.disconnect(deviceId); } catch {}
-    connectedDeviceId = null;
     return { success: false, error: e.message || "Failed to send config" };
   }
 }
@@ -136,7 +120,6 @@ export async function disconnectArduino(deviceId: string): Promise<void> {
   const client = await getBleClient();
   if (!client) return;
   try { await client.disconnect(deviceId); } catch {}
-  if (connectedDeviceId === deviceId) connectedDeviceId = null;
 }
 
 export const ARDUINO_BLE_UUIDS = {
