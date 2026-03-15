@@ -171,19 +171,27 @@ function JobCard({ job }: { job: ActiveJob }) {
         )}
 
         <div className="flex items-center gap-2 p-2 border-t bg-muted/20">
-          <Link href={`/sessions/${job.id}`} className="flex-1">
-            <Button variant="ghost" size="sm" className="w-full text-xs" data-testid={`button-view-session-${job.id}`}>
-              <Eye className="w-3.5 h-3.5 mr-1.5" />
-              View Full Session
-            </Button>
-          </Link>
-          {job.shareToken && (
-            <Link href={`/live/${job.shareToken}`}>
-              <Button variant="outline" size="sm" className="text-xs" data-testid={`button-live-view-${job.id}`}>
-                <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-                Live View
-              </Button>
-            </Link>
+          {isLiveData ? (
+            <>
+              <Link href={`/sessions/${job.id}`} className="flex-1">
+                <Button variant="ghost" size="sm" className="w-full text-xs" data-testid={`button-view-session-${job.id}`}>
+                  <Eye className="w-3.5 h-3.5 mr-1.5" />
+                  View Full Session
+                </Button>
+              </Link>
+              {job.shareToken && (
+                <Link href={`/live/${job.shareToken}`}>
+                  <Button variant="outline" size="sm" className="text-xs" data-testid={`button-live-view-${job.id}`}>
+                    <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                    Live View
+                  </Button>
+                </Link>
+              )}
+            </>
+          ) : (
+            <div className="flex-1 text-center text-[10px] text-muted-foreground py-1">
+              Session open — waiting for technician to connect
+            </div>
           )}
         </div>
       </CardContent>
