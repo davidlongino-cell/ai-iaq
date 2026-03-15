@@ -8,12 +8,12 @@
 // ============================================================
 
 // --- WiFi (leave blank to configure via BLE from the app) ---
-#define WIFI_SSID       ""
-#define WIFI_PASSWORD   ""
+#define WIFI_SSID       "absolutebestair"
+#define WIFI_PASSWORD   "Dl$19801980"
 
 // --- Server ---
 #define SERVER_HOST     "hvacpro.replit.app"
-#define DEVICE_ID       ""
+#define DEVICE_ID       "arduino-aba-001"
 #define API_KEY         ""
 
 // --- Poll interval (ms) ---
