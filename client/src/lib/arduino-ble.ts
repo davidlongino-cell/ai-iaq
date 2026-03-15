@@ -66,10 +66,18 @@ export async function scanAndConnect(): Promise<BleArduinoDevice | null> {
 
     if (!device) return null;
 
-    connectedDeviceId = device.deviceId;
+    const devId = device.deviceId;
+
+    await client.connect(devId, () => {
+      connectedDeviceId = null;
+    });
+
+    connectedDeviceId = devId;
+
+    await new Promise(resolve => setTimeout(resolve, 1000));
 
     return {
-      deviceId: device.deviceId,
+      deviceId: devId,
       name: device.name || device.localName || "AI-IAQ-Sensor",
     };
   } catch (e: any) {
@@ -88,6 +96,12 @@ export async function sendWifiConfig(
   if (!client) return { success: false, error: "BLE not available" };
 
   try {
+    if (connectedDeviceId !== deviceId) {
+      try { await client.connect(deviceId, () => { connectedDeviceId = null; }); } catch {}
+      connectedDeviceId = deviceId;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+
     const payload = JSON.stringify({
       cmd: "wifi",
       ssid: config.ssid,
