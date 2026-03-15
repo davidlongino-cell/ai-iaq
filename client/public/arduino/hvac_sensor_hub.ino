@@ -150,7 +150,7 @@ float readCTClamp() {
   float rmsAdc = sqrt((float)sumSq / CT_SAMPLES);
   float rmsVolts = (rmsAdc / CT_ADC_RESOLUTION) * CT_VOLTAGE_REF;
   float rmsAmps = (rmsVolts / CT_BURDEN_OHMS) * CT_RATIO;
-  if (rmsAmps < 0.15) rmsAmps = 0.0;
+  if (rmsAmps < 0.5) rmsAmps = 0.0;
   return rmsAmps;
 }
 

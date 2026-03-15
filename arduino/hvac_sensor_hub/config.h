@@ -65,7 +65,7 @@
 // --- Enable/disable sensors ---
 #define ENABLE_DS18B20    true
 #define ENABLE_DHT22      true
-#define ENABLE_CT_CLAMP   true
+#define ENABLE_CT_CLAMP   false
 #define ENABLE_BMP280     true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
