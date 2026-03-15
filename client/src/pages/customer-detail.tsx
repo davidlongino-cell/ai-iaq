@@ -2935,6 +2935,7 @@ export default function CustomerDetail() {
                             </div>
                           );
                         })()}
+                        {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && (
                         <div className="border-t pt-2">
                           <div className="flex items-center justify-between mb-2">
                             <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium flex items-center gap-1">
@@ -3174,9 +3175,10 @@ export default function CustomerDetail() {
                             );
                           })()}
                         </div>
+                        )}
                       </div>
                     )}
-                    {(() => {
+                    {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && (() => {
                       const deviceHistory = (shellyHistory || []).filter((r: any) => r.deviceId === device.id);
                       if (deviceHistory.length < 2) return null;
                       const chartData = deviceHistory.map((r: any) => ({
@@ -3244,7 +3246,7 @@ export default function CustomerDetail() {
                         </Button>
                       </div>
                     )}
-                    {device.webhookConfigured !== "true" && isOnline && (
+                    {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && device.webhookConfigured !== "true" && isOnline && (
                       <div className="px-3 py-2 bg-amber-500/10 border-t border-amber-500/20">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
@@ -3281,7 +3283,7 @@ export default function CustomerDetail() {
                         </div>
                       </div>
                     )}
-                    {!device.cloudEnabled || device.cloudEnabled !== "true" ? (
+                    {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && (!device.cloudEnabled || device.cloudEnabled !== "true") ? (
                       <div className="px-3 py-2 bg-blue-500/10 border-t border-blue-500/20">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
