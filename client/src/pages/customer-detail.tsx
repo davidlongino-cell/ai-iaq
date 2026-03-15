@@ -827,8 +827,10 @@ export default function CustomerDetail() {
   const isNativeApp = Capacitor.isNativePlatform();
 
   const pollDeviceLocally = useCallback(async (device: ShellyDevice) => {
+    const isArduino = device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud";
+
     const tryNativeDirect = async (): Promise<any> => {
-      if (!isNativeApp) return null;
+      if (!isNativeApp || isArduino) return null;
       try {
         const { CapacitorHttp } = await import("@capacitor/core");
         const headers: Record<string, string> = {};
@@ -2515,13 +2517,13 @@ export default function CustomerDetail() {
                         <div className="flex items-center gap-2 shrink-0 ml-2">
                           {data && !isExpanded && (
                             <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                              {livePower != null && (
+                              {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && livePower != null && (
                                 <span className="flex items-center gap-0.5">
                                   <Zap className="w-3 h-3 text-amber-500" />
                                   {livePower.toFixed(0)}W
                                 </span>
                               )}
-                              {data.voltage != null && (
+                              {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && data.voltage != null && (
                                 <span>{data.voltage.toFixed(0)}V</span>
                               )}
                               {liveSeer != null && (
@@ -2633,6 +2635,8 @@ export default function CustomerDetail() {
                             <span>Showing last known readings — device currently offline</span>
                           </div>
                         )}
+                        {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && (
+                        <>
                         <div className="flex items-center justify-between bg-muted/30 rounded-lg p-3 border" data-testid={`relay-toggle-${device.id}`}>
                           <div className="flex items-center gap-2">
                             <div className={`w-2.5 h-2.5 rounded-full ${data.relayOn ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'}`} />
@@ -2676,6 +2680,20 @@ export default function CustomerDetail() {
                         {data.totalEnergy != null && (
                           <div className="text-xs text-muted-foreground text-center">
                             Total Energy: {(data.totalEnergy / 1000).toFixed(2)} kWh
+                          </div>
+                        )}
+                        </>
+                        )}
+                        {(device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") && data.ctClamp && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-ct-amps-${device.id}`}>
+                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">CT Amps</div>
+                              <div className="text-lg font-bold text-foreground">{(data.ctClamp.amps ?? 0).toFixed(2)}<span className="text-xs font-normal text-muted-foreground ml-0.5">A</span></div>
+                            </div>
+                            <div className="bg-muted/50 rounded-lg p-2.5 text-center" data-testid={`stat-ct-watts-${device.id}`}>
+                              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">CT Watts</div>
+                              <div className="text-lg font-bold text-foreground">{(data.ctClamp.watts ?? 0).toFixed(0)}<span className="text-xs font-normal text-muted-foreground ml-0.5">W</span></div>
+                            </div>
                           </div>
                         )}
                         {data.sensors && data.sensors.length > 0 && (() => {

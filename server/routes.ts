@@ -2798,7 +2798,10 @@ Example response:
 
   app.patch("/api/shelly/devices/:id", async (req, res) => {
     try {
-      const { name, deviceIp, authUser, authPass, sensorMapping, sensorRoles, customerId, sessionId, isActive } = req.body;
+      const { name, deviceIp, authUser, authPass, sensorMapping, sensorRoles, customerId, sessionId, isActive, clearLastStatus } = req.body;
+      if (clearLastStatus) {
+        await db.execute(sql`UPDATE shelly_devices SET last_status = NULL WHERE id = ${req.params.id}`);
+      }
       const updates: Record<string, any> = {};
       if (name !== undefined) updates.name = name;
       if (deviceIp !== undefined) updates.deviceIp = deviceIp;
@@ -2810,10 +2813,15 @@ Example response:
       if (sessionId !== undefined) updates.sessionId = sessionId;
       if (isActive !== undefined) updates.isActive = isActive;
 
-      const [device] = await db.update(shellyDevices)
-        .set(updates)
-        .where(eq(shellyDevices.id, req.params.id))
-        .returning();
+      if (Object.keys(updates).length > 0) {
+        const [device] = await db.update(shellyDevices)
+          .set(updates)
+          .where(eq(shellyDevices.id, req.params.id))
+          .returning();
+        if (!device) return res.status(404).json({ message: "Device not found" });
+        return res.json(device);
+      }
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.id));
       if (!device) return res.status(404).json({ message: "Device not found" });
       res.json(device);
     } catch (err: any) {
@@ -2849,20 +2857,6 @@ Example response:
         customerId: shellyDevices.customerId,
       }).from(shellyDevices).orderBy(shellyDevices.name);
       res.json(devices);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.patch("/api/shelly/devices/:id", async (req, res) => {
-    try {
-      const updates: any = {};
-      if (req.body.name) updates.name = req.body.name;
-      if (req.body.customerId !== undefined) updates.customerId = req.body.customerId;
-      if (req.body.deviceIp) updates.deviceIp = req.body.deviceIp;
-      const [device] = await db.update(shellyDevices).set(updates).where(eq(shellyDevices.id, req.params.id)).returning();
-      if (!device) return res.status(404).json({ message: "Device not found" });
-      res.json(device);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3119,10 +3113,9 @@ Example response:
 
       const existingLastStatus = (device.lastStatus as any) || {};
       const lastStatus: any = {
-        ...existingLastStatus,
         online: true,
-        apower: ctWatts ?? existingLastStatus.apower ?? 0,
-        current: ctAmps ?? existingLastStatus.current ?? 0,
+        apower: ctWatts ?? 0,
+        current: ctAmps ?? 0,
         sensors: sensorData,
         lastPollAt: new Date().toISOString(),
         deviceType: deviceType || "arduino_r4",
@@ -3131,6 +3124,9 @@ Example response:
 
       if (existingLastStatus.aiState) {
         lastStatus.aiState = existingLastStatus.aiState;
+      }
+      if (existingLastStatus.weather) {
+        lastStatus.weather = existingLastStatus.weather;
       }
 
       await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, device.id));

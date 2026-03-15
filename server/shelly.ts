@@ -773,8 +773,17 @@ export async function getServerDeviceStatus(deviceDbId: string): Promise<ShellyP
   if (!device) return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
 
   const saved = device.lastStatus as any;
-  if (saved) return saved;
-  return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+  if (!saved) return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+
+  if (device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
+    const lastPoll = saved.lastPollAt ? new Date(saved.lastPollAt).getTime() : 0;
+    const staleMs = Date.now() - lastPoll;
+    if (staleMs > 120000) {
+      return { ...saved, online: false, lastPollAt: new Date().toISOString() };
+    }
+  }
+
+  return saved;
 }
 
 export async function cleanupOldReadings(): Promise<{ readingsDeleted: number; commandsDeleted: number; snapshotsDeleted: number; alertsDeleted: number }> {
