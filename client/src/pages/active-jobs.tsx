@@ -97,16 +97,25 @@ function JobCard({ job }: { job: ActiveJob }) {
   const mins = Math.floor((elapsed % 3600000) / 60000);
   const timeStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
 
+  const lastReadingTime = r?.timestamp ? new Date(r.timestamp).getTime() : null;
+  const isLiveData = lastReadingTime != null && (Date.now() - lastReadingTime) < 5 * 60 * 1000;
+
   return (
     <Card className="overflow-hidden" data-testid={`job-card-${job.id}`}>
       <CardContent className="p-0">
         <div className="flex items-center justify-between p-3 border-b bg-muted/30">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="relative flex items-center justify-center w-8 h-8">
-              <span className="absolute w-6 h-6 bg-green-500/20 rounded-full animate-ping" />
-              <span className="absolute w-4 h-4 bg-green-500/40 rounded-full animate-pulse" />
-              <span className="relative w-3 h-3 bg-green-500 rounded-full shadow-[0_0_8px_2px_rgba(34,197,94,0.6)]" />
-            </div>
+            {isLiveData ? (
+              <div className="relative flex items-center justify-center w-8 h-8">
+                <span className="absolute w-6 h-6 bg-green-500/20 rounded-full animate-ping" />
+                <span className="absolute w-4 h-4 bg-green-500/40 rounded-full animate-pulse" />
+                <span className="relative w-3 h-3 bg-green-500 rounded-full shadow-[0_0_8px_2px_rgba(34,197,94,0.6)]" />
+              </div>
+            ) : (
+              <div className="relative flex items-center justify-center w-8 h-8">
+                <span className="relative w-3 h-3 bg-slate-400 rounded-full" />
+              </div>
+            )}
             <div className="min-w-0">
               <div className="font-medium text-sm truncate" data-testid="text-job-name">
                 {job.name || job.systemType || "Unnamed Session"}
@@ -149,14 +158,15 @@ function JobCard({ job }: { job: ActiveJob }) {
               )}
             </div>
             {r.timestamp && (
-              <div className="text-[10px] text-muted-foreground text-right">
-                Last updated: {new Date(r.timestamp).toLocaleTimeString()}
+              <div className={`text-[10px] text-right ${isLiveData ? "text-muted-foreground" : "text-amber-500"}`}>
+                {isLiveData ? "Last updated: " : "Last reading: "}{new Date(r.timestamp).toLocaleTimeString()}
+                {!isLiveData && " — not currently streaming"}
               </div>
             )}
           </div>
         ) : (
           <div className="p-4 text-center text-xs text-muted-foreground">
-            No readings yet — waiting for technician to start measuring
+            No readings yet — session is open but no live data is streaming
           </div>
         )}
 
