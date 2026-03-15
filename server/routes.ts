@@ -3150,9 +3150,33 @@ Example response:
         })
         .catch(() => {});
 
-      res.json({ ok: true, sensorsReceived: sensorData.length, ctAmps, ctWatts });
+      const responseData: any = { ok: true, sensorsReceived: sensorData.length, ctAmps, ctWatts };
+      if (existingLastStatus.recalibrateStatic) {
+        responseData.recalibrate = true;
+        const clearedStatus = { ...lastStatus };
+        delete (clearedStatus as any).recalibrateStatic;
+        await db.update(shellyDevices).set({ lastStatus: clearedStatus }).where(eq(shellyDevices.id, device.id));
+        console.log(`[arduino] Sent recalibrate command to ${device.name}`);
+      }
+      res.json(responseData);
     } catch (err: any) {
       console.error("[arduino] Readings error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/arduino/recalibrate/:deviceId", async (req, res) => {
+    try {
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      if (device.deviceType !== "arduino_r4") {
+        return res.status(400).json({ message: "Recalibration only supported for direct-connect Arduino devices" });
+      }
+      const existing = (device.lastStatus as any) || {};
+      existing.recalibrateStatic = true;
+      await db.update(shellyDevices).set({ lastStatus: existing }).where(eq(shellyDevices.id, device.id));
+      res.json({ ok: true, message: "Recalibration will happen on next sensor reading cycle" });
+    } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });

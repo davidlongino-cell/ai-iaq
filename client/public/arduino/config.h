@@ -52,6 +52,8 @@
 #define MPXV7002DP_V_ZERO   2.5
 #define MPXV7002DP_KPA_PER_V  1.0
 #define KPA_TO_INWC         4.01865
+#define MPXV7002DP_AUTO_ZERO  true
+#define MPXV7002DP_ZERO_SAMPLES  128
 
 // --- BLE ---
 #define BLE_DEVICE_NAME   "AI-IAQ-Sensor"

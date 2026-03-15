@@ -610,6 +610,38 @@ export default function DeviceMonitor() {
         </div>
       )}
 
+      {isOnline && device?.deviceType === "arduino_r4" && lastStatus?.sensors?.some((s: any) => s.type === "static_pressure") && (
+        <Card>
+          <CardContent className="p-3 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium">Static Pressure Calibration</div>
+              <div className="text-[10px] text-muted-foreground">Zero sensors with no pressure applied</div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs h-7"
+              data-testid="button-recalibrate-static"
+              onClick={async () => {
+                try {
+                  const res = await fetch(resolveUrl(`/api/arduino/recalibrate/${params.id}`), { method: "POST" });
+                  const data = await res.json();
+                  if (data.ok) {
+                    toast({ title: "Recalibrate Queued", description: "Will zero on the next reading cycle (~15s)" });
+                  } else {
+                    toast({ title: "Error", description: data.message, variant: "destructive" });
+                  }
+                } catch (err: any) {
+                  toast({ title: "Error", description: err.message, variant: "destructive" });
+                }
+              }}
+            >
+              Recalibrate
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {isOnline && lastStatus?.sensors && lastStatus.sensors.length > 0 && (() => {
         const roles = (device?.sensorRoles as Record<string, string>) || {};
         const roleLabels: Record<string, string> = {

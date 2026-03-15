@@ -36,7 +36,7 @@ The application follows a client-server architecture.
 - **Open-Meteo API**: Fetches atmospheric data based on geolocation.
 - **Testo Smart App**: Integrates via App-to-App protocol or data file parsing.
 - **Shelly Plus 1PM / Plus Add-On**: Hardware integration for power metering and sensor readings, supporting local RPC polling, remote monitoring, and Shelly Cloud API.
-- **Arduino UNO R4 WiFi / Arduino IoT Cloud**: Dual-mode integration for CT clamp current sensing and full sensor suite (DS18B20, DHT22, BMP280, MPXV7002DP static pressure), supporting direct WiFi POSTs or Arduino Cloud API. MPXV7002DP differential pressure sensor reads static pressure in inWC (inches of water column) and kPa.
+- **Arduino UNO R4 WiFi / Arduino IoT Cloud**: Dual-mode integration for CT clamp current sensing and full sensor suite (DS18B20, DHT22, BMP280, MPXV7002DP static pressure), supporting direct WiFi POSTs or Arduino Cloud API. MPXV7002DP differential pressure sensor reads static pressure in inWC (inches of water column) and kPa. Auto-zero calibration at startup (128 samples, stores voltage offset per channel). Remote recalibration via server command (POST `/api/arduino/recalibrate/:deviceId`, delivered on next readings POST, arduino_r4 only).
 - **Gemini 2.5 Flash Vision AI**: Accessed via Replit AI Integrations for equipment nameplate scanning.
 - **jsPDF**: Server-side library for generating PDF reports.
 - **Google Maps (Static API)**: Displays customer locations.

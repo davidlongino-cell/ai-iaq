@@ -170,20 +170,70 @@ float readPressure(int pin) {
 // ============================================================
 //  MPXV7002DP Differential Pressure (static pressure in inWC)
 //  Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
+//  Auto-zero: samples at startup with no pressure applied
 // ============================================================
 #if ENABLE_MPXV7002DP_SUPPLY || ENABLE_MPXV7002DP_RETURN
-float readStaticPressure(int pin) {
+
+float supplyZeroOffset = 0.0;
+float returnZeroOffset = 0.0;
+bool staticCalibrated = false;
+
+float readRawStaticVoltage(int pin) {
   long sum = 0;
   for (int i = 0; i < 64; i++) {
     sum += analogRead(pin);
     delayMicroseconds(100);
   }
   float avgRaw = (float)sum / 64.0;
-  float voltage = (avgRaw / CT_ADC_RESOLUTION) * CT_VOLTAGE_REF;
-  float kPa = (voltage - MPXV7002DP_V_ZERO) * MPXV7002DP_KPA_PER_V;
+  return (avgRaw / CT_ADC_RESOLUTION) * CT_VOLTAGE_REF;
+}
+
+float readStaticPressure(int pin, float zeroOffset) {
+  float voltage = readRawStaticVoltage(pin);
+  float kPa = (voltage - MPXV7002DP_V_ZERO - zeroOffset) * MPXV7002DP_KPA_PER_V;
   float inWC = kPa * KPA_TO_INWC;
   return inWC;
 }
+
+void calibrateStaticPressure() {
+#if MPXV7002DP_AUTO_ZERO
+  Serial.println("[CAL] Calibrating static pressure sensors (no pressure applied)...");
+  float supplySum = 0;
+  float returnSum = 0;
+  for (int i = 0; i < MPXV7002DP_ZERO_SAMPLES; i++) {
+#if ENABLE_MPXV7002DP_SUPPLY
+    supplySum += readRawStaticVoltage(PIN_MPXV7002DP_SUPPLY);
+#endif
+#if ENABLE_MPXV7002DP_RETURN
+    returnSum += readRawStaticVoltage(PIN_MPXV7002DP_RETURN);
+#endif
+    delay(10);
+  }
+#if ENABLE_MPXV7002DP_SUPPLY
+  float supplyAvgV = supplySum / MPXV7002DP_ZERO_SAMPLES;
+  supplyZeroOffset = supplyAvgV - MPXV7002DP_V_ZERO;
+  Serial.print("[CAL] Supply zero voltage: ");
+  Serial.print(supplyAvgV, 4);
+  Serial.print("V  offset: ");
+  Serial.print(supplyZeroOffset, 4);
+  Serial.println("V");
+#endif
+#if ENABLE_MPXV7002DP_RETURN
+  float returnAvgV = returnSum / MPXV7002DP_ZERO_SAMPLES;
+  returnZeroOffset = returnAvgV - MPXV7002DP_V_ZERO;
+  Serial.print("[CAL] Return zero voltage: ");
+  Serial.print(returnAvgV, 4);
+  Serial.print("V  offset: ");
+  Serial.print(returnZeroOffset, 4);
+  Serial.println("V");
+#endif
+  staticCalibrated = true;
+  Serial.println("[CAL] Static pressure calibration complete.");
+#else
+  staticCalibrated = true;
+#endif
+}
+
 #endif
 
 // ============================================================
@@ -238,16 +288,16 @@ void readAllSensors() {
 #endif
 
 #if ENABLE_MPXV7002DP_SUPPLY
-  latestData.supplyStaticInWC = readStaticPressure(PIN_MPXV7002DP_SUPPLY);
-  latestData.supplyStaticValid = true;
+  latestData.supplyStaticInWC = readStaticPressure(PIN_MPXV7002DP_SUPPLY, supplyZeroOffset);
+  latestData.supplyStaticValid = staticCalibrated;
 #else
   latestData.supplyStaticInWC = 0;
   latestData.supplyStaticValid = false;
 #endif
 
 #if ENABLE_MPXV7002DP_RETURN
-  latestData.returnStaticInWC = readStaticPressure(PIN_MPXV7002DP_RETURN);
-  latestData.returnStaticValid = true;
+  latestData.returnStaticInWC = readStaticPressure(PIN_MPXV7002DP_RETURN, returnZeroOffset);
+  latestData.returnStaticValid = staticCalibrated;
 #else
   latestData.returnStaticInWC = 0;
   latestData.returnStaticValid = false;
@@ -442,6 +492,13 @@ void sendViaWifi() {
   Serial.print(statusCode);
   Serial.print(" ");
   Serial.println(response.substring(0, 100));
+
+#if ENABLE_MPXV7002DP_SUPPLY || ENABLE_MPXV7002DP_RETURN
+  if (statusCode == 200 && response.indexOf("\"recalibrate\":true") >= 0) {
+    Serial.println("[WiFi] Server requested recalibration");
+    calibrateStaticPressure();
+  }
+#endif
 #endif
 }
 
@@ -741,6 +798,10 @@ void setup() {
 #endif
 
   analogReadResolution(12);
+
+#if ENABLE_MPXV7002DP_SUPPLY || ENABLE_MPXV7002DP_RETURN
+  calibrateStaticPressure();
+#endif
 
   connectWifi();
 
