@@ -364,6 +364,22 @@ export async function registerRoutes(
         .where(eq(shellyDevices.id, dev.id));
       console.log(`[startup] Removed cloud-link from Arduino device: ${dev.name} (${dev.id})`);
     }
+
+    const allArduino = await db.select().from(shellyDevices)
+      .where(sql`${shellyDevices.deviceType} IN ('arduino_r4', 'arduino_cloud')`);
+    for (const dev of allArduino) {
+      const ls = dev.lastStatus as any;
+      if (ls?.sensors && Array.isArray(ls.sensors)) {
+        const hasShellySensors = ls.sensors.some((s: any) => s.id >= 100 && s.id <= 104 && s.type === "temperature");
+        if (hasShellySensors) {
+          const cleanedStatus = { ...ls, sensors: [], online: false, lastPollAt: new Date().toISOString() };
+          await db.update(shellyDevices)
+            .set({ lastStatus: cleanedStatus })
+            .where(eq(shellyDevices.id, dev.id));
+          console.log(`[startup] Cleared corrupted Shelly sensor data from Arduino device: ${dev.name} (${dev.id})`);
+        }
+      }
+    }
   } catch (e: any) {
     console.error("[startup] Arduino cloud cleanup error:", e.message);
   }
