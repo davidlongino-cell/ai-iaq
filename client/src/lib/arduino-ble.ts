@@ -19,7 +19,6 @@ export interface BleWifiConfig {
 
 let bleClient: any = null;
 let bleInitialized = false;
-let scanActive = false;
 
 async function getBleClient() {
   if (bleClient) return bleClient;
@@ -50,59 +49,31 @@ export async function initBle(): Promise<boolean> {
   }
 }
 
-export async function stopScan(): Promise<void> {
-  if (!scanActive) return;
+export async function scanAndConnect(): Promise<{ deviceId: string; name: string } | null> {
   const client = await getBleClient();
-  if (!client) return;
-  try {
-    await client.stopLEScan();
-  } catch {}
-  scanActive = false;
-}
-
-export async function scanForArduinoDevices(
-  timeoutMs: number = 8000
-): Promise<BleArduinoDevice[]> {
-  const client = await getBleClient();
-  if (!client) throw new Error("BLE not available — use the native app");
-
-  try { await client.stopLEScan(); } catch {}
-  scanActive = false;
-
-  const devices: BleArduinoDevice[] = [];
+  if (!client) return null;
 
   try {
-    await client.requestLEScan(
-      {
-        services: [ARDUINO_SERVICE_UUID],
-        allowDuplicates: false,
-      },
-      (result: any) => {
-        const name = result.localName || result.device?.name || "";
-        const id = result.device?.deviceId || "";
-        if (name.startsWith("AI-IAQ") && id && !devices.find(d => d.deviceId === id)) {
-          devices.push({
-            deviceId: id,
-            name: name,
-            rssi: result.rssi || -50,
-          });
-        }
-      }
-    );
-    scanActive = true;
+    const device = await client.requestDevice({
+      services: [ARDUINO_SERVICE_UUID],
+      optionalServices: [],
+    });
+
+    if (!device) return null;
+
+    return {
+      deviceId: device.deviceId,
+      name: device.name || device.localName || "AI-IAQ-Sensor",
+    };
   } catch (e: any) {
-    if (!e.message?.includes("already scanning")) throw e;
+    if (e.message?.includes("cancel") || e.message?.includes("dismiss")) {
+      return null;
+    }
+    throw e;
   }
-
-  await new Promise(resolve => setTimeout(resolve, timeoutMs));
-
-  try { await client.stopLEScan(); } catch {}
-  scanActive = false;
-
-  return devices;
 }
 
-export async function connectAndConfigure(
+export async function sendWifiConfig(
   deviceId: string,
   config: BleWifiConfig
 ): Promise<{ success: boolean; error?: string }> {
@@ -110,35 +81,11 @@ export async function connectAndConfigure(
   if (!client) return { success: false, error: "BLE not available" };
 
   try {
-    try { await client.stopLEScan(); } catch {}
-    scanActive = false;
+    try { await client.disconnect(deviceId); } catch {}
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    try { await client.disconnect(deviceId); } catch {}
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    const connectWithTimeout = (): Promise<void> => {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Connection timed out after 20s")), 20000);
-        client.connect(deviceId, () => {}).then(() => {
-          clearTimeout(timer);
-          resolve();
-        }).catch((err: any) => {
-          clearTimeout(timer);
-          reject(err);
-        });
-      });
-    };
-
-    await connectWithTimeout();
-    await new Promise(resolve => setTimeout(resolve, 1500));
-
-    const services = await client.getServices(deviceId);
-    const hasService = services.some((s: any) => s.uuid === ARDUINO_SERVICE_UUID);
-    if (!hasService) {
-      try { await client.disconnect(deviceId); } catch {}
-      return { success: false, error: "Arduino BLE service not found. Re-flash firmware with ENABLE_BLE=true." };
-    }
+    await client.connect(deviceId, () => {});
+    await new Promise(resolve => setTimeout(resolve, 2000));
 
     const payload = JSON.stringify({
       cmd: "wifi",
@@ -159,7 +106,6 @@ export async function connectAndConfigure(
     );
 
     await new Promise(resolve => setTimeout(resolve, 1000));
-
     try { await client.disconnect(deviceId); } catch {}
 
     return { success: true };
