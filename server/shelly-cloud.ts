@@ -327,11 +327,16 @@ export async function classifySystemStateWithAI(
     const sensorReadings: Record<string, number | null> = {};
     if (lastStatus.sensors) {
       for (const s of lastStatus.sensors) {
-        const key = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+        const key = s.type === "static_pressure"
+          ? `static_pressure:${s.id}`
+          : `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
         const role = sensorRoles[key] || sensorRoles[String(s.id)] || sensorRoles[s.label];
         if (role) {
           if (s.type === "temperature") sensorReadings[`${role}_temp_F`] = s.tF;
           if (s.rh != null) sensorReadings[`${role}_humidity`] = s.rh;
+          if (s.type === "static_pressure" && s.inWC != null) sensorReadings[`${role}_inWC`] = s.inWC;
+        } else if (s.type === "static_pressure" && s.inWC != null) {
+          sensorReadings[`static_pressure_inWC`] = s.inWC;
         }
       }
     }
@@ -387,18 +392,22 @@ export async function classifySystemStateWithAI(
       }
     }
 
-    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live sensor data. Use CT clamp current draw (if available) along with temperature sensors and weather data. Respond ONLY with valid JSON, no markdown.
+    const prompt = `You are an HVAC system state classifier. Classify the operating state of this HVAC system from live sensor data. Use CT clamp current draw (if available) along with temperature sensors, static pressure, humidity, and weather data. Respond ONLY with valid JSON, no markdown.
 ${equipInfo}
 
 LIVE DATA:
 ${dataLines.join("\n")}
 
 Classify into exactly ONE state and provide a short technician insight (1 sentence).
-Use supply/return temperature split and suction/liquid line temps to determine state:
-- Cooling: supply significantly cooler than return (typically 15-22°F split), suction line cold
-- Heating: supply warmer than return
-- Fan only: supply ≈ return (minimal split)
-- Idle/standby: no meaningful temperature differential or no sensor data available
+
+IMPORTANT classification rules:
+- Static pressure (inWC) above 0.05 inWC indicates the blower is running and there IS airflow. The system is NOT off/idle if static pressure is significant.
+- Use supply/return temperature split along with static pressure to determine state:
+  - Cooling: supply significantly cooler than return (typically 15-22°F split), suction line cold
+  - Heating: supply warmer than return (significant split)
+  - Fan only: blower running (static pressure > 0.05 or small temp split) but no active heating or cooling. Supply ≈ return with minimal split (< 8°F).
+  - Idle/standby: no meaningful temperature differential AND no static pressure (< 0.05 inWC) AND no CT clamp draw
+- CT clamp reading 0A does NOT necessarily mean the system is off — it may only monitor the condenser. Check static pressure and temperature split before concluding the system is off.
 
 States: "cooling" (active cooling cycle), "heating" (active heating cycle), "fan_only" (blower running, no compressor), "defrost" (defrost cycle), "standby" (system idle, no activity), "idle" (system off), "running_unknown" (unclear mode from available data)${includeDeviceTemp ? ', "overheat_alert" (device temp dangerously high)' : ""}
 
