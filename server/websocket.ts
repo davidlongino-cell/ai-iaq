@@ -66,11 +66,11 @@ export function setupWebSocket(httpServer: Server) {
             broadcastToSession(msg.sessionId, { type: "camera_available", available: true }, ws);
             const viewers = sessionViewers.get(msg.sessionId);
             if (viewers) {
-              for (const v of viewers) {
+              Array.from(viewers).forEach(v => {
                 if (v !== clientInfo && v.role === "viewer") {
                   ws.send(JSON.stringify({ type: "viewer_joined", viewerId: v.clientId }));
                 }
-              }
+              });
             }
           }
 
@@ -123,11 +123,11 @@ export function setupWebSocket(httpServer: Server) {
           broadcastToSession(clientInfo.sessionId, { type: "camera_available", available: true }, ws);
           const viewers = sessionViewers.get(clientInfo.sessionId);
           if (viewers) {
-            for (const v of viewers) {
+            Array.from(viewers).forEach(v => {
               if (v !== clientInfo && v.role === "viewer") {
                 ws.send(JSON.stringify({ type: "viewer_joined", viewerId: v.clientId }));
               }
-            }
+            });
           }
         }
 
@@ -178,8 +178,9 @@ function removeClient(info: ClientInfo) {
 function findBroadcaster(sessionId: string): ClientInfo | undefined {
   const viewers = sessionViewers.get(sessionId);
   if (!viewers) return undefined;
-  for (const v of viewers) {
-    if (v.role === "broadcaster") return v;
+  const arr = Array.from(viewers);
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i].role === "broadcaster") return arr[i];
   }
   return undefined;
 }
