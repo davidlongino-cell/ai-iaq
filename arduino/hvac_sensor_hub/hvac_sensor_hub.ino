@@ -771,15 +771,26 @@ void setup() {
     Serial.println("[DS18B20] not detected");
   }
 
+  Serial.print("[DHT22] Probing pin D"); Serial.print(PIN_DHT22); Serial.println("...");
   dht.begin();
-  delay(500);
+  delay(2000);
   float testH = dht.readHumidity();
   float testT = dht.readTemperature(true);
+  Serial.print("[DHT22] Raw humidity="); Serial.print(testH); Serial.print(" tempF="); Serial.println(testT);
   if (!isnan(testH) && !isnan(testT)) {
     dhtFound = true;
     Serial.println("[DHT22] DETECTED");
   } else {
-    Serial.println("[DHT22] not detected");
+    delay(2000);
+    testH = dht.readHumidity();
+    testT = dht.readTemperature(true);
+    Serial.print("[DHT22] Retry: humidity="); Serial.print(testH); Serial.print(" tempF="); Serial.println(testT);
+    if (!isnan(testH) && !isnan(testT)) {
+      dhtFound = true;
+      Serial.println("[DHT22] DETECTED on retry");
+    } else {
+      Serial.println("[DHT22] not detected — check wiring: OUT->D4, (+)->5V, (-)->GND");
+    }
   }
 
   if (bmp280.begin(BMP280_I2C_ADDR)) {
