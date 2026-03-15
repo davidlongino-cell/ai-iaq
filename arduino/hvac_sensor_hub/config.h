@@ -46,9 +46,9 @@
 //     Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
 //     1 kPa = 4.01865 inWC (inches water column)
 #define ENABLE_MPXV7002DP_SUPPLY   true
-#define PIN_MPXV7002DP_SUPPLY      A1
-#define ENABLE_MPXV7002DP_RETURN   true
-#define PIN_MPXV7002DP_RETURN      A2
+#define PIN_MPXV7002DP_SUPPLY      A0
+#define ENABLE_MPXV7002DP_RETURN   false
+#define PIN_MPXV7002DP_RETURN      A1
 #define MPXV7002DP_V_ZERO   2.5
 #define MPXV7002DP_KPA_PER_V  1.0
 #define KPA_TO_INWC         4.01865
