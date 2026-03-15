@@ -6,7 +6,8 @@ const config: CapacitorConfig = {
   webDir: 'dist/public',
   server: {
     url: 'https://hvacpro.replit.app',
-    cleartext: false
+    cleartext: false,
+    androidScheme: 'https',
   },
   ios: {
     scheme: 'AI IAQ',

@@ -29,6 +29,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillEnterForeground(_ application: UIApplication) {
+        let dataStore = WKWebsiteDataStore.default()
+        let dataTypes: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeFetchCache
+        ]
+        dataStore.removeData(ofTypes: dataTypes, modifiedSince: Date.distantPast) {
+            NSLog("[HVAC Pro] WKWebView cache cleared on foreground")
+        }
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
