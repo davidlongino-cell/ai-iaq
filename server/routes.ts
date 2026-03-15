@@ -3031,7 +3031,10 @@ Example response:
       const { deviceId, deviceType, ctClamp, sensors } = req.body;
       if (!deviceId) return res.status(400).json({ message: "deviceId required" });
 
-      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
+      let [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
+      if (!device) {
+        [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.deviceIp, deviceId));
+      }
       if (!device) return res.status(404).json({ message: "Device not registered. Add it via the app first." });
 
       const sensorData = (sensors || []).map((s: any) => ({
