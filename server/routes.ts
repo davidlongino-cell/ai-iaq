@@ -3052,7 +3052,7 @@ Example response:
       const ctWatts = ctClamp?.watts ?? null;
 
       await db.insert(shellyReadings).values({
-        deviceId,
+        deviceId: device.id,
         customerId: device.customerId || null,
         apower: ctWatts,
         current: ctAmps,
@@ -3079,17 +3079,17 @@ Example response:
         lastStatus.aiState = existingLastStatus.aiState;
       }
 
-      await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, deviceId));
+      await db.update(shellyDevices).set({ lastStatus }).where(eq(shellyDevices.id, device.id));
 
       const sensorRoles = (device.sensorRoles as Record<string, string>) || {};
       const { classifySystemStateWithAI } = await import("./shelly-cloud");
-      classifySystemStateWithAI(deviceId, lastStatus, sensorRoles, device.customerId)
+      classifySystemStateWithAI(device.id, lastStatus, sensorRoles, device.customerId)
         .then(aiResult => {
           if (aiResult) {
             lastStatus.aiState = aiResult;
             db.update(shellyDevices)
               .set({ lastStatus })
-              .where(eq(shellyDevices.id, deviceId))
+              .where(eq(shellyDevices.id, device.id))
               .then(() => console.log(`[arduino-ai] ${device.name}: ${aiResult.state} (${aiResult.confidence})`))
               .catch(() => {});
           }
