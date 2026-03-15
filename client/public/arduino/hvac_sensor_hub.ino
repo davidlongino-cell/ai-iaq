@@ -459,8 +459,7 @@ void sendViaWifi() {
 
   WiFiSSLClient sslClient;
   HttpClient http(sslClient, rtConfig.serverHost, 443);
-  http.setHttpResponseTimeout(15000);
-  http.connectionKeepAlive();
+  http.setHttpResponseTimeout(10000);
 
   int statusCode = -1;
   for (int attempt = 0; attempt < 2 && statusCode < 0; attempt++) {
