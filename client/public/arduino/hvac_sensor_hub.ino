@@ -54,8 +54,10 @@ struct SensorData {
   float ctWatts;
   float pressure1Psi;
   float pressure2Psi;
-  float staticPressureInWC;
-  bool staticPressureValid;
+  float supplyStaticInWC;
+  bool supplyStaticValid;
+  float returnStaticInWC;
+  bool returnStaticValid;
   float bmpTempF;
   float bmpPressureHpa;
   float bmpAltitudeM;
@@ -169,11 +171,11 @@ float readPressure(int pin) {
 //  MPXV7002DP Differential Pressure (static pressure in inWC)
 //  Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
 // ============================================================
-#if ENABLE_MPXV7002DP
-float readStaticPressure() {
+#if ENABLE_MPXV7002DP_SUPPLY || ENABLE_MPXV7002DP_RETURN
+float readStaticPressure(int pin) {
   long sum = 0;
   for (int i = 0; i < 64; i++) {
-    sum += analogRead(PIN_MPXV7002DP);
+    sum += analogRead(pin);
     delayMicroseconds(100);
   }
   float avgRaw = (float)sum / 64.0;
@@ -235,12 +237,20 @@ void readAllSensors() {
   latestData.pressure2Psi = 0;
 #endif
 
-#if ENABLE_MPXV7002DP
-  latestData.staticPressureInWC = readStaticPressure();
-  latestData.staticPressureValid = true;
+#if ENABLE_MPXV7002DP_SUPPLY
+  latestData.supplyStaticInWC = readStaticPressure(PIN_MPXV7002DP_SUPPLY);
+  latestData.supplyStaticValid = true;
 #else
-  latestData.staticPressureInWC = 0;
-  latestData.staticPressureValid = false;
+  latestData.supplyStaticInWC = 0;
+  latestData.supplyStaticValid = false;
+#endif
+
+#if ENABLE_MPXV7002DP_RETURN
+  latestData.returnStaticInWC = readStaticPressure(PIN_MPXV7002DP_RETURN);
+  latestData.returnStaticValid = true;
+#else
+  latestData.returnStaticInWC = 0;
+  latestData.returnStaticValid = false;
 #endif
 
 #if ENABLE_BMP280
@@ -330,15 +340,27 @@ String buildJsonPayload() {
   }
 #endif
 
-#if ENABLE_MPXV7002DP
-  if (latestData.staticPressureValid) {
+#if ENABLE_MPXV7002DP_SUPPLY
+  if (latestData.supplyStaticValid) {
     JsonObject sp = sensors.add<JsonObject>();
     sp["id"] = 600;
     sp["type"] = "static_pressure";
     sp["source"] = "mpxv7002dp";
-    sp["label"] = "Static Pressure";
-    sp["inWC"] = round(latestData.staticPressureInWC * 1000.0) / 1000.0;
-    sp["kPa"] = round((latestData.staticPressureInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
+    sp["label"] = "Supply Static";
+    sp["inWC"] = round(latestData.supplyStaticInWC * 1000.0) / 1000.0;
+    sp["kPa"] = round((latestData.supplyStaticInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
+  }
+#endif
+
+#if ENABLE_MPXV7002DP_RETURN
+  if (latestData.returnStaticValid) {
+    JsonObject sp = sensors.add<JsonObject>();
+    sp["id"] = 601;
+    sp["type"] = "static_pressure";
+    sp["source"] = "mpxv7002dp";
+    sp["label"] = "Return Static";
+    sp["inWC"] = round(latestData.returnStaticInWC * 1000.0) / 1000.0;
+    sp["kPa"] = round((latestData.returnStaticInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
   }
 #endif
 
@@ -634,10 +656,18 @@ void printReadings() {
   Serial.println(" PSI");
 #endif
 
-#if ENABLE_MPXV7002DP
-  if (latestData.staticPressureValid) {
-    Serial.print("Static Pressure: ");
-    Serial.print(latestData.staticPressureInWC, 3);
+#if ENABLE_MPXV7002DP_SUPPLY
+  if (latestData.supplyStaticValid) {
+    Serial.print("Supply Static: ");
+    Serial.print(latestData.supplyStaticInWC, 3);
+    Serial.println(" inWC");
+  }
+#endif
+
+#if ENABLE_MPXV7002DP_RETURN
+  if (latestData.returnStaticValid) {
+    Serial.print("Return Static: ");
+    Serial.print(latestData.returnStaticInWC, 3);
     Serial.println(" inWC");
   }
 #endif

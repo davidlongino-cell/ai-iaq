@@ -2705,6 +2705,8 @@ export default function CustomerDetail() {
                             suction: "bg-purple-500/10 border-purple-500/30 text-purple-700",
                             liquid: "bg-cyan-500/10 border-cyan-500/30 text-cyan-700",
                             humidity: "bg-teal-500/10 border-teal-500/30 text-teal-700",
+                            supply_static: "bg-amber-500/10 border-amber-500/30 text-amber-700",
+                            return_static: "bg-indigo-500/10 border-indigo-500/30 text-indigo-700",
                           };
                           const roleLabels: Record<string, string> = {
                             supply: "Supply Air",
@@ -2712,6 +2714,8 @@ export default function CustomerDetail() {
                             suction: "Suction Line",
                             liquid: "Liquid Line",
                             humidity: "Humidity",
+                            supply_static: "Supply Static",
+                            return_static: "Return Static",
                           };
 
                           const sensorByRole: Record<string, any> = {};
@@ -2856,7 +2860,7 @@ export default function CustomerDetail() {
                               </div>
                               <div className="grid grid-cols-2 gap-2">
                                 {data.sensors.map((s: any, i: number) => {
-                                  const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+                                  const sensorKey = s.type === "static_pressure" ? `static_pressure:${s.id}` : `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
                                   const role = roles[sensorKey];
                                   const mergedRoles = { ...roles, ...(localSensorRoles[device.id] || {}) };
                                   const currentRole = mergedRoles[sensorKey] || "";
@@ -2864,12 +2868,21 @@ export default function CustomerDetail() {
                                   const label = role ? roleLabels[role] || s.label : s.label;
                                   const roleOpts = s.type === "temperature"
                                     ? [{ value: "", label: "Tap to assign role..." }, { value: "supply", label: "Supply Air" }, { value: "return", label: "Return Air" }, { value: "suction", label: "Suction Line" }, { value: "liquid", label: "Liquid Line" }]
-                                    : [{ value: "", label: "Tap to assign role..." }, { value: "humidity", label: "Humidity (Return)" }];
+                                    : s.type === "static_pressure"
+                                      ? [{ value: "", label: "Tap to assign role..." }, { value: "supply_static", label: "Supply Static" }, { value: "return_static", label: "Return Static" }]
+                                      : [{ value: "", label: "Tap to assign role..." }, { value: "humidity", label: "Humidity (Return)" }];
+                                  const displayValue = s.type === "temperature"
+                                    ? `${s.tF?.toFixed(1) ?? "—"}°F`
+                                    : s.type === "static_pressure"
+                                      ? `${s.inWC != null ? s.inWC.toFixed(3) : "—"} inWC`
+                                      : s.type === "pressure"
+                                        ? `${s.psi != null ? s.psi.toFixed(1) : "—"} PSI`
+                                        : `${s.rh ?? "—"}% RH`;
                                   return (
                                     <div key={i} className={`border rounded-lg p-2 text-center ${colorClass}`}>
                                       <div className="text-[10px] text-muted-foreground">{label}</div>
                                       <div className="text-sm font-bold">
-                                        {s.type === "temperature" ? `${s.tF?.toFixed(1) ?? "—"}°F` : `${s.rh ?? "—"}% RH`}
+                                        {displayValue}
                                       </div>
                                       <select
                                         className="text-[9px] bg-background/80 border rounded px-1 py-0.5 mt-1 w-full"
