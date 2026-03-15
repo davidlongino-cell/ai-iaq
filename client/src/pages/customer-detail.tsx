@@ -97,7 +97,11 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
     setScanning(false);
   };
 
-  const handleSelectBle = (d: any) => {
+  const handleSelectBle = async (d: any) => {
+    try {
+      const { stopScan } = await import("@/lib/arduino-ble");
+      await stopScan();
+    } catch {}
     setSelectedBle(d);
     if (arduinoDevices.length > 0) {
       setExistingDevices(arduinoDevices);

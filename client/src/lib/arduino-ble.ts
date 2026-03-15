@@ -19,6 +19,7 @@ export interface BleWifiConfig {
 
 let bleClient: any = null;
 let bleInitialized = false;
+let scanActive = false;
 
 async function getBleClient() {
   if (bleClient) return bleClient;
@@ -49,11 +50,24 @@ export async function initBle(): Promise<boolean> {
   }
 }
 
+export async function stopScan(): Promise<void> {
+  if (!scanActive) return;
+  const client = await getBleClient();
+  if (!client) return;
+  try {
+    await client.stopLEScan();
+  } catch {}
+  scanActive = false;
+}
+
 export async function scanForArduinoDevices(
   timeoutMs: number = 8000
 ): Promise<BleArduinoDevice[]> {
   const client = await getBleClient();
   if (!client) throw new Error("BLE not available — use the native app");
+
+  try { await client.stopLEScan(); } catch {}
+  scanActive = false;
 
   const devices: BleArduinoDevice[] = [];
 
@@ -75,6 +89,7 @@ export async function scanForArduinoDevices(
         }
       }
     );
+    scanActive = true;
   } catch (e: any) {
     if (!e.message?.includes("already scanning")) throw e;
   }
@@ -82,6 +97,7 @@ export async function scanForArduinoDevices(
   await new Promise(resolve => setTimeout(resolve, timeoutMs));
 
   try { await client.stopLEScan(); } catch {}
+  scanActive = false;
 
   return devices;
 }
@@ -94,11 +110,35 @@ export async function connectAndConfigure(
   if (!client) return { success: false, error: "BLE not available" };
 
   try {
+    try { await client.stopLEScan(); } catch {}
+    scanActive = false;
+    await new Promise(resolve => setTimeout(resolve, 300));
+
     try { await client.disconnect(deviceId); } catch {}
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    await client.connect(deviceId, () => {}, { timeout: 15000 });
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    const connectWithTimeout = (): Promise<void> => {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Connection timed out after 20s")), 20000);
+        client.connect(deviceId, () => {}).then(() => {
+          clearTimeout(timer);
+          resolve();
+        }).catch((err: any) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+    };
+
+    await connectWithTimeout();
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    const services = await client.getServices(deviceId);
+    const hasService = services.some((s: any) => s.uuid === ARDUINO_SERVICE_UUID);
+    if (!hasService) {
+      try { await client.disconnect(deviceId); } catch {}
+      return { success: false, error: "Arduino BLE service not found. Re-flash firmware with ENABLE_BLE=true." };
+    }
 
     const payload = JSON.stringify({
       cmd: "wifi",
@@ -110,17 +150,15 @@ export async function connectAndConfigure(
 
     const encoder = new TextEncoder();
     const encoded = encoder.encode(payload);
-    const buffer = encoded.buffer;
 
     await client.write(
       deviceId,
       ARDUINO_SERVICE_UUID,
       CONFIG_CHAR_UUID,
-      new DataView(buffer),
-      { timeout: 10000 }
+      new DataView(encoded.buffer)
     );
 
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await new Promise(resolve => setTimeout(resolve, 1000));
 
     try { await client.disconnect(deviceId); } catch {}
 
