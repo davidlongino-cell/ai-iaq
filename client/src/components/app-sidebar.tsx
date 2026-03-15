@@ -1,4 +1,5 @@
 import { useLocation, Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import {
   Sidebar,
   SidebarContent,
@@ -47,9 +48,23 @@ const systemNavItems = [
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
+interface DeviceStatusSummary {
+  total: number;
+  online: number;
+  offline: number;
+  offlineDevices: { id: string; name: string; customerId: string | null }[];
+}
+
 export function AppSidebar() {
   const [location] = useLocation();
   const { setOpenMobile, isMobile, setOpen } = useSidebar();
+
+  const { data: statusSummary } = useQuery<DeviceStatusSummary>({
+    queryKey: ["/api/shelly/devices/status-summary"],
+    refetchInterval: 30000,
+  });
+
+  const offlineCount = statusSummary?.offline ?? 0;
 
   const handleNavClick = () => {
     if (isMobile) {
@@ -64,6 +79,7 @@ export function AppSidebar() {
       item.url === "/"
         ? location === "/"
         : location.startsWith(item.url);
+    const showOfflineBadge = item.title === "Monitoring" && offlineCount > 0;
     return (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
@@ -77,8 +93,21 @@ export function AppSidebar() {
           onClick={handleNavClick}
         >
           <Link href={item.url} data-testid={`link-nav-${item.title.toLowerCase().replace(/\s+/g, '-')}`}>
-            <item.icon className="w-[18px] h-[18px]" />
+            <div className="relative">
+              <item.icon className="w-[18px] h-[18px]" />
+              {showOfflineBadge && (
+                <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[14px] h-[14px] rounded-full bg-red-500 text-[8px] font-bold text-white animate-pulse shadow-[0_0_6px_2px_rgba(239,68,68,0.5)]">
+                  {offlineCount}
+                </span>
+              )}
+            </div>
             <span className="text-[13px]">{item.title}</span>
+            {showOfflineBadge && (
+              <span className="ml-auto flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                <span className="text-[9px] text-red-400 font-semibold">{offlineCount} offline</span>
+              </span>
+            )}
           </Link>
         </SidebarMenuButton>
       </SidebarMenuItem>

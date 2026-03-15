@@ -2804,6 +2804,27 @@ Example response:
     }
   });
 
+  app.get("/api/shelly/devices/status-summary", async (_req, res) => {
+    try {
+      const devices = await db.select().from(shellyDevices).where(eq(shellyDevices.isActive, "true"));
+      let offlineCount = 0;
+      let onlineCount = 0;
+      const offlineDevices: { id: string; name: string; customerId: string | null }[] = [];
+      for (const d of devices) {
+        const ls = d.lastStatus as any;
+        if (ls?.online === true) {
+          onlineCount++;
+        } else {
+          offlineCount++;
+          offlineDevices.push({ id: d.id, name: d.name, customerId: d.customerId });
+        }
+      }
+      res.json({ total: devices.length, online: onlineCount, offline: offlineCount, offlineDevices });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/shelly/devices", async (_req, res) => {
     try {
       const devices = await db.select().from(shellyDevices);

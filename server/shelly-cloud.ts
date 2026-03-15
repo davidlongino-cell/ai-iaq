@@ -455,7 +455,7 @@ Respond: {"state":"...","label":"...","insight":"...","confidence":"high|medium|
 
 export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyCloudStatusResult | null> {
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
-  if (!device || device.cloudEnabled !== "true" || !device.cloudDeviceId || !device.cloudServer || device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
+  if (!device || device.cloudEnabled !== "true" || device.isActive === "false" || !device.cloudDeviceId || !device.cloudServer || device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
     return null;
   }
 
@@ -651,8 +651,9 @@ export function startAutoCloudPolling(intervalMs = 60000) {
       }
 
       if (hasShelly && cloudDevices.length > 0) {
-        const byCloudId = new Map<string, typeof cloudDevices>();
-        for (const device of cloudDevices) {
+        const activeCloudDevices = cloudDevices.filter(d => d.isActive !== "false");
+        const byCloudId = new Map<string, typeof activeCloudDevices>();
+        for (const device of activeCloudDevices) {
           if (!device.cloudDeviceId) continue;
           const key = `${device.cloudServer}|${device.cloudDeviceId}`;
           if (!byCloudId.has(key)) byCloudId.set(key, []);
