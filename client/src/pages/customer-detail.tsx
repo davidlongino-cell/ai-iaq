@@ -58,9 +58,12 @@ import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, 
 
 function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
-  const [step, setStep] = useState<"start" | "configure" | "saving" | "done">("start");
+  const [step, setStep] = useState<"start" | "configure" | "sending" | "saving" | "done">("start");
   const [selectedBle, setSelectedBle] = useState<any>(null);
   const [deviceName, setDeviceName] = useState("");
+  const [wifiSsid, setWifiSsid] = useState("");
+  const [wifiPass, setWifiPass] = useState("");
+  const [sendWifi, setSendWifi] = useState(false);
   const [scanning, setScanning] = useState(false);
 
   const handleFind = async () => {
@@ -88,6 +91,27 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
 
   const handleAdd = async () => {
     if (!selectedBle || !deviceName) return;
+
+    if (sendWifi && wifiSsid && wifiPass) {
+      setStep("sending");
+      try {
+        const { sendWifiConfig } = await import("@/lib/arduino-ble");
+        const result = await sendWifiConfig(selectedBle.deviceId, {
+          ssid: wifiSsid,
+          password: wifiPass,
+          serverHost: "hvacpro.replit.app",
+          deviceId: "pending",
+        });
+        if (!result.success) {
+          toast({ title: "WiFi send failed", description: result.error || "Could not send WiFi config. Device will be added anyway — configure WiFi in firmware.", variant: "destructive" });
+        } else {
+          toast({ title: "WiFi sent!", description: "Credentials sent to Arduino via Bluetooth." });
+        }
+      } catch (e: any) {
+        toast({ title: "WiFi send failed", description: "Could not send WiFi. Device will be added anyway.", variant: "destructive" });
+      }
+    }
+
     setStep("saving");
     try {
       await apiRequest("POST", "/api/shelly/devices", {
@@ -98,7 +122,7 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
       });
 
       setStep("done");
-      toast({ title: "Arduino added!", description: "Device registered. It will appear online once it connects to WiFi and starts sending data." });
+      toast({ title: "Arduino added!", description: "Device registered. It will auto-link when it starts sending data." });
       setTimeout(() => onDone(), 2000);
     } catch (e: any) {
       toast({ title: "Failed to add", description: e.message, variant: "destructive" });
@@ -112,7 +136,7 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
         <>
           <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-lg p-3">
             <div className="text-xs font-medium text-cyan-600 mb-1">Add Arduino via Bluetooth</div>
-            <div className="text-xs text-muted-foreground">Find a nearby Arduino to add it to this customer. WiFi credentials are set in the firmware (config.h) when you flash the Arduino.</div>
+            <div className="text-xs text-muted-foreground">Find a nearby Arduino to add it to this customer. You can also send WiFi credentials if this is a new install.</div>
           </div>
           <Button
             className="w-full"
@@ -144,11 +168,45 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
               data-testid="input-ble-device-name"
             />
           </div>
+
+          <div className="border rounded-lg p-3 space-y-2">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sendWifi}
+                onChange={(e) => setSendWifi(e.target.checked)}
+                className="rounded"
+                data-testid="checkbox-send-wifi"
+              />
+              <span className="text-xs font-medium">Send WiFi credentials via Bluetooth</span>
+            </label>
+            {sendWifi && (
+              <div className="space-y-2 pt-1">
+                <div className="text-[10px] text-muted-foreground">For new installs — sends the customer's WiFi to the Arduino so it can connect.</div>
+                <Input
+                  placeholder="WiFi network name"
+                  value={wifiSsid}
+                  onChange={(e) => setWifiSsid(e.target.value)}
+                  className="h-8 text-xs"
+                  data-testid="input-ble-wifi-ssid"
+                />
+                <Input
+                  type="password"
+                  placeholder="WiFi password"
+                  value={wifiPass}
+                  onChange={(e) => setWifiPass(e.target.value)}
+                  className="h-8 text-xs"
+                  data-testid="input-ble-wifi-pass"
+                />
+              </div>
+            )}
+          </div>
+
           <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={() => setStep("start")} data-testid="button-ble-back-configure">Back</Button>
             <Button
               className="flex-1"
-              disabled={!deviceName}
+              disabled={!deviceName || (sendWifi && (!wifiSsid || !wifiPass))}
               onClick={handleAdd}
               data-testid="button-ble-add"
             >
@@ -158,10 +216,18 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
         </>
       )}
 
+      {step === "sending" && (
+        <div className="flex flex-col items-center gap-3 py-6">
+          <Loader2 className="w-8 h-8 animate-spin text-cyan-500" />
+          <div className="text-sm font-medium">Sending WiFi config...</div>
+          <div className="text-xs text-muted-foreground">Transmitting credentials via Bluetooth</div>
+        </div>
+      )}
+
       {step === "saving" && (
         <div className="flex flex-col items-center gap-3 py-6">
           <Loader2 className="w-8 h-8 animate-spin text-cyan-500" />
-          <div className="text-sm font-medium">Adding Arduino...</div>
+          <div className="text-sm font-medium">Registering device...</div>
         </div>
       )}
 
@@ -171,7 +237,7 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
             <Check className="w-6 h-6 text-green-600" />
           </div>
           <div className="text-sm font-medium">Arduino Added!</div>
-          <div className="text-xs text-muted-foreground text-center">The device will show as online once it connects to WiFi and starts sending data.</div>
+          <div className="text-xs text-muted-foreground text-center">The device will auto-link and show data once it connects to WiFi.</div>
         </div>
       )}
     </div>

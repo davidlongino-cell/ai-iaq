@@ -13,7 +13,7 @@ import {
   calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume,
   isPrivateIp, isPrivateSubnet, SUPPORTED_REFRIGERANTS,
 } from "@shared/hvac-calculations";
-import { eq, and, desc, gte, sql } from "drizzle-orm";
+import { eq, and, desc, gte, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
 import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured, autoLinkAllDevices } from "./shelly-cloud";
@@ -2839,6 +2839,20 @@ Example response:
     }
   });
 
+  app.patch("/api/shelly/devices/:id", async (req, res) => {
+    try {
+      const updates: any = {};
+      if (req.body.name) updates.name = req.body.name;
+      if (req.body.customerId !== undefined) updates.customerId = req.body.customerId;
+      if (req.body.deviceIp) updates.deviceIp = req.body.deviceIp;
+      const [device] = await db.update(shellyDevices).set(updates).where(eq(shellyDevices.id, req.params.id)).returning();
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      res.json(device);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.delete("/api/shelly/devices/:id", async (req, res) => {
     try {
       const [device] = await db.delete(shellyDevices)
@@ -3036,16 +3050,30 @@ Example response:
         [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.deviceIp, deviceId));
       }
       if (!device) {
-        const newName = req.body.name || `Arduino ${deviceId.slice(0, 8)}`;
-        const customerId = req.body.customerId || null;
-        const [created] = await db.insert(shellyDevices).values({
-          name: newName,
-          deviceIp: deviceId,
-          deviceType: "arduino_r4",
-          customerId,
-        }).returning();
-        device = created;
-        console.log(`[arduino] Auto-registered new device: ${newName} (${device.id}) from deviceId=${deviceId}`);
+        const unlinked = await db.select().from(shellyDevices)
+          .where(and(
+            eq(shellyDevices.deviceType, "arduino_r4"),
+            isNull(shellyDevices.lastStatus),
+          ));
+        const bleDevice = unlinked.find((d: any) => d.deviceIp && d.deviceIp.length > 20 && d.deviceIp.includes("-"));
+        if (bleDevice) {
+          await db.update(shellyDevices)
+            .set({ deviceIp: deviceId })
+            .where(eq(shellyDevices.id, bleDevice.id));
+          [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, bleDevice.id));
+          console.log(`[arduino] Linked firmware deviceId=${deviceId} to BLE-registered device: ${device.name} (${device.id})`);
+        } else {
+          const newName = req.body.name || `Arduino ${deviceId.slice(0, 8)}`;
+          const customerId = req.body.customerId || null;
+          const [created] = await db.insert(shellyDevices).values({
+            name: newName,
+            deviceIp: deviceId,
+            deviceType: "arduino_r4",
+            customerId,
+          }).returning();
+          device = created;
+          console.log(`[arduino] Auto-registered new device: ${newName} (${device.id}) from deviceId=${deviceId}`);
+        }
       }
 
       const sensorData = (sensors || []).map((s: any) => ({

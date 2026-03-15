@@ -351,19 +351,29 @@ void sendViaWifi() {
 
   WiFiSSLClient sslClient;
   HttpClient http(sslClient, rtConfig.serverHost, 443);
+  http.setHttpResponseTimeout(15000);
+  http.connectionKeepAlive();
 
-  http.beginRequest();
-  http.post("/api/arduino/readings");
-  http.sendHeader("Content-Type", "application/json");
-  http.sendHeader("Content-Length", payload.length());
-  if (strlen(API_KEY) > 0) {
-    http.sendHeader("X-API-Key", API_KEY);
+  int statusCode = -1;
+  for (int attempt = 0; attempt < 2 && statusCode < 0; attempt++) {
+    if (attempt > 0) {
+      Serial.println("[WiFi] Retrying...");
+      delay(2000);
+    }
+    http.beginRequest();
+    http.post("/api/arduino/readings");
+    http.sendHeader("Content-Type", "application/json");
+    http.sendHeader("Content-Length", payload.length());
+    if (strlen(API_KEY) > 0) {
+      http.sendHeader("X-API-Key", API_KEY);
+    }
+    http.beginBody();
+    http.print(payload);
+    http.endRequest();
+
+    statusCode = http.responseStatusCode();
   }
-  http.beginBody();
-  http.print(payload);
-  http.endRequest();
 
-  int statusCode = http.responseStatusCode();
   String response = http.responseBody();
   Serial.print("[WiFi] Response: ");
   Serial.print(statusCode);
