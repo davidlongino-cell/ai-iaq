@@ -82,27 +82,34 @@ BLECharacteristic statusChar("19b10003-e8f2-537e-4f6c-d104768a1214",
 // ============================================================
 
 void loadConfigFromEEPROM() {
+  strncpy(rtConfig.ssid, WIFI_SSID, 63);
+  strncpy(rtConfig.password, WIFI_PASSWORD, 63);
+  strncpy(rtConfig.deviceId, DEVICE_ID, 63);
+  strncpy(rtConfig.serverHost, SERVER_HOST, 63);
+
   uint32_t magic;
   EEPROM.get(EEPROM_MAGIC_ADDR, magic);
 
   if (magic == EEPROM_MAGIC_VALUE) {
-    for (int i = 0; i < 64; i++) rtConfig.ssid[i] = EEPROM.read(EEPROM_SSID_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.password[i] = EEPROM.read(EEPROM_PASS_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.deviceId[i] = EEPROM.read(EEPROM_DEVICEID_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.serverHost[i] = EEPROM.read(EEPROM_SERVER_ADDR + i);
-    rtConfig.configured = strlen(rtConfig.ssid) > 0;
-    Serial.println("[EEPROM] Config loaded from EEPROM");
-    Serial.print("[EEPROM] SSID: "); Serial.println(rtConfig.ssid);
-    Serial.print("[EEPROM] DeviceID: "); Serial.println(rtConfig.deviceId);
-    Serial.print("[EEPROM] Server: "); Serial.println(rtConfig.serverHost);
+    Serial.println("[config] EEPROM has saved config");
+    char eeSsid[64] = {0}, eePass[64] = {0}, eeDevId[64] = {0}, eeServer[64] = {0};
+    for (int i = 0; i < 64; i++) eeSsid[i] = EEPROM.read(EEPROM_SSID_ADDR + i);
+    for (int i = 0; i < 64; i++) eePass[i] = EEPROM.read(EEPROM_PASS_ADDR + i);
+    for (int i = 0; i < 64; i++) eeDevId[i] = EEPROM.read(EEPROM_DEVICEID_ADDR + i);
+    for (int i = 0; i < 64; i++) eeServer[i] = EEPROM.read(EEPROM_SERVER_ADDR + i);
+    if (strlen(WIFI_SSID) == 0 && strlen(eeSsid) > 0) strncpy(rtConfig.ssid, eeSsid, 63);
+    if (strlen(WIFI_PASSWORD) == 0 && strlen(eePass) > 0) strncpy(rtConfig.password, eePass, 63);
+    if (strlen(DEVICE_ID) == 0 && strlen(eeDevId) > 0) strncpy(rtConfig.deviceId, eeDevId, 63);
+    if (strlen(SERVER_HOST) == 0 && strlen(eeServer) > 0) strncpy(rtConfig.serverHost, eeServer, 63);
   } else {
-    Serial.println("[EEPROM] No saved config, checking config.h defaults");
-    strncpy(rtConfig.ssid, WIFI_SSID, 63);
-    strncpy(rtConfig.password, WIFI_PASSWORD, 63);
-    strncpy(rtConfig.deviceId, DEVICE_ID, 63);
-    strncpy(rtConfig.serverHost, SERVER_HOST, 63);
-    rtConfig.configured = strlen(rtConfig.ssid) > 0;
+    Serial.println("[config] No EEPROM config found");
   }
+
+  rtConfig.configured = strlen(rtConfig.ssid) > 0;
+  Serial.println("[config] Active config:");
+  Serial.print("  SSID: "); Serial.println(rtConfig.ssid);
+  Serial.print("  DeviceID: "); Serial.println(rtConfig.deviceId);
+  Serial.print("  Server: "); Serial.println(rtConfig.serverHost);
 }
 
 void saveConfigToEEPROM() {
