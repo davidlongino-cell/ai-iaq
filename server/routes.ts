@@ -3016,6 +3016,16 @@ Example response:
     }
   });
 
+  app.get("/api/arduino/firmware/:filename", (req, res) => {
+    const { filename } = req.params;
+    const allowed = ["hvac_sensor_hub.ino", "config.h"];
+    if (!allowed.includes(filename)) return res.status(404).send("Not found");
+    const filePath = path.join(process.cwd(), "arduino", "hvac_sensor_hub", filename);
+    res.setHeader("Content-Type", "text/plain");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.sendFile(filePath);
+  });
+
   app.post("/api/arduino/readings", async (req, res) => {
     try {
       const { deviceId, deviceType, ctClamp, sensors } = req.body;
