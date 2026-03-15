@@ -46,6 +46,8 @@ import {
   ChevronUp,
   Gauge,
   Cpu,
+  Check,
+  ChevronRight,
 } from "lucide-react";
 import type { Customer, Equipment, TestSession, Report, ShellyDevice, PredictiveAlert } from "@shared/schema";
 import { apiRequest, queryClient, resolveUrl } from "@/lib/queryClient";
@@ -53,6 +55,194 @@ import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "recharts";
 import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, Download, Cloud, Bluetooth } from "lucide-react";
+
+function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
+  const { toast } = useToast();
+  const [step, setStep] = useState<"scan" | "configure" | "sending" | "done">("scan");
+  const [scanning, setScanning] = useState(false);
+  const [devices, setDevices] = useState<Array<{ deviceId: string; name: string; rssi: number }>>([]);
+  const [selectedDevice, setSelectedDevice] = useState<any>(null);
+  const [wifiSsid, setWifiSsid] = useState("");
+  const [wifiPass, setWifiPass] = useState("");
+  const [deviceName, setDeviceName] = useState("");
+
+  const handleScan = async () => {
+    setScanning(true);
+    setDevices([]);
+    try {
+      const { initBle, scanForArduinoDevices } = await import("@/lib/arduino-ble");
+      const ok = await initBle();
+      if (!ok) {
+        toast({ title: "Bluetooth not available", description: "Make sure Bluetooth is enabled", variant: "destructive" });
+        setScanning(false);
+        return;
+      }
+      const found = await scanForArduinoDevices(8000);
+      setDevices(found);
+      if (found.length === 0) {
+        toast({ title: "No devices found", description: "Make sure the Arduino is powered on and nearby", variant: "destructive" });
+      }
+    } catch (e: any) {
+      toast({ title: "Scan failed", description: e.message, variant: "destructive" });
+    }
+    setScanning(false);
+  };
+
+  const handleSend = async () => {
+    if (!selectedDevice || !wifiSsid || !wifiPass || !deviceName) return;
+    setStep("sending");
+    try {
+      const { connectToArduino, sendWifiConfig, disconnectArduino } = await import("@/lib/arduino-ble");
+      const connected = await connectToArduino(selectedDevice.deviceId);
+      if (!connected) {
+        toast({ title: "Connection failed", description: "Could not connect to Arduino. Try again.", variant: "destructive" });
+        setStep("configure");
+        return;
+      }
+
+      const resp = await apiRequest("POST", "/api/shelly/devices", {
+        name: deviceName,
+        deviceIp: selectedDevice.deviceId,
+        deviceType: "arduino_r4",
+        customerId,
+      });
+      const device = await resp.json();
+
+      const sent = await sendWifiConfig(selectedDevice.deviceId, {
+        ssid: wifiSsid,
+        password: wifiPass,
+        serverHost: "hvacpro.replit.app",
+        deviceId: device.id,
+      });
+
+      await disconnectArduino(selectedDevice.deviceId);
+
+      if (sent) {
+        setStep("done");
+        toast({ title: "Arduino configured!", description: "WiFi credentials sent. Device will connect shortly." });
+        setTimeout(() => onDone(), 2000);
+      } else {
+        toast({ title: "Failed to send config", description: "Try again", variant: "destructive" });
+        setStep("configure");
+      }
+    } catch (e: any) {
+      toast({ title: "Setup failed", description: e.message, variant: "destructive" });
+      setStep("configure");
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {step === "scan" && (
+        <>
+          <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-lg p-3">
+            <div className="text-xs font-medium text-cyan-600 mb-1">Bluetooth Setup</div>
+            <div className="text-xs text-muted-foreground">Make sure the Arduino is powered on and nearby. Tap Scan to find it.</div>
+          </div>
+          <Button
+            className="w-full"
+            onClick={handleScan}
+            disabled={scanning}
+            data-testid="button-ble-scan"
+          >
+            {scanning ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Scanning...</> : <><Bluetooth className="w-4 h-4 mr-2" /> Scan for Arduino</>}
+          </Button>
+          {devices.map((d) => (
+            <button
+              key={d.deviceId}
+              className="w-full text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
+              onClick={() => { setSelectedDevice(d); setStep("configure"); }}
+              data-testid={`button-ble-device-${d.deviceId}`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Bluetooth className="w-4 h-4 text-cyan-500" />
+                  <div>
+                    <div className="font-medium text-sm">{d.name}</div>
+                    <div className="text-[10px] text-muted-foreground">Signal: {d.rssi} dBm</div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-muted-foreground" />
+              </div>
+            </button>
+          ))}
+          <Button variant="outline" className="w-full" onClick={onBack} data-testid="button-back-ble">Back</Button>
+        </>
+      )}
+
+      {step === "configure" && selectedDevice && (
+        <>
+          <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-lg p-3">
+            <div className="flex items-center gap-2">
+              <Bluetooth className="w-4 h-4 text-cyan-500" />
+              <div className="text-xs font-medium text-cyan-600">{selectedDevice.name}</div>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-medium">Device Name</label>
+            <Input
+              placeholder="Attic, Garage, Air Handler..."
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
+              className="mt-1"
+              data-testid="input-ble-device-name"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium">WiFi Network Name</label>
+            <Input
+              placeholder="Customer's WiFi name"
+              value={wifiSsid}
+              onChange={(e) => setWifiSsid(e.target.value)}
+              className="mt-1"
+              data-testid="input-ble-wifi-ssid"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium">WiFi Password</label>
+            <Input
+              type="password"
+              placeholder="WiFi password"
+              value={wifiPass}
+              onChange={(e) => setWifiPass(e.target.value)}
+              className="mt-1"
+              data-testid="input-ble-wifi-pass"
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setStep("scan")} data-testid="button-ble-back-configure">Back</Button>
+            <Button
+              className="flex-1"
+              disabled={!wifiSsid || !wifiPass || !deviceName}
+              onClick={handleSend}
+              data-testid="button-ble-send"
+            >
+              <Wifi className="w-4 h-4 mr-2" /> Send WiFi Config
+            </Button>
+          </div>
+        </>
+      )}
+
+      {step === "sending" && (
+        <div className="flex flex-col items-center gap-3 py-6">
+          <Loader2 className="w-8 h-8 animate-spin text-cyan-500" />
+          <div className="text-sm font-medium">Configuring Arduino...</div>
+          <div className="text-xs text-muted-foreground">Sending WiFi credentials via Bluetooth</div>
+        </div>
+      )}
+
+      {step === "done" && (
+        <div className="flex flex-col items-center gap-3 py-6">
+          <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
+            <Check className="w-6 h-6 text-green-600" />
+          </div>
+          <div className="text-sm font-medium">Arduino Configured!</div>
+          <div className="text-xs text-muted-foreground text-center">WiFi credentials sent. The Arduino will connect to the network and start sending data automatically.</div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ArduinoCloudSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
@@ -2242,6 +2432,18 @@ export default function CustomerDetail() {
                       </Button>
                     </div>
                   </div>
+                )}
+
+                {setupStep === "arduino-ble" && (
+                  <ArduinoBleSetup
+                    customerId={params.id!}
+                    onDone={() => {
+                      queryClient.invalidateQueries({ queryKey: ["/api/shelly/devices/customer", params.id] });
+                      setAddGatewayOpen(false);
+                      resetSetup();
+                    }}
+                    onBack={() => setSetupStep("arduino-setup")}
+                  />
                 )}
 
                 {setupStep === "arduino-cloud" && (
