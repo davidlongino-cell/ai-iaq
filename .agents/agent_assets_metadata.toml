@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "stQGIbpblt00wCtZ1b-YJ"
+uri = "file://client/public/app-icon-1024.png"
+type = "image"
+title = "AI IAQ App Icon (1024x1024)"
