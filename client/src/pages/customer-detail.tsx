@@ -58,97 +58,50 @@ import { BarChart3, TrendingUp, ExternalLink, Settings, RotateCw, Power, Globe, 
 
 function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; onDone: () => void; onBack: () => void }) {
   const { toast } = useToast();
-  const [step, setStep] = useState<"start" | "choose" | "configure" | "sending" | "done">("start");
+  const [step, setStep] = useState<"start" | "configure" | "saving" | "done">("start");
   const [selectedBle, setSelectedBle] = useState<any>(null);
-  const [selectedExisting, setSelectedExisting] = useState<any>(null);
-  const [isNewDevice, setIsNewDevice] = useState(false);
-  const [wifiSsid, setWifiSsid] = useState("");
-  const [wifiPass, setWifiPass] = useState("");
   const [deviceName, setDeviceName] = useState("");
-  const [connecting, setConnecting] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
-  const { data: customerDevices } = useQuery<any[]>({
-    queryKey: ["/api/shelly/devices/customer", customerId],
-  });
-
-  const arduinoDevices = (customerDevices || []).filter((d: any) => d.deviceType === "arduino_r4");
-
-  const handleConnect = async () => {
-    setConnecting(true);
+  const handleFind = async () => {
+    setScanning(true);
     try {
       const { initBle, scanAndConnect } = await import("@/lib/arduino-ble");
       const ok = await initBle();
       if (!ok) {
         toast({ title: "Bluetooth not available", description: "Make sure Bluetooth is enabled", variant: "destructive" });
-        setConnecting(false);
+        setScanning(false);
         return;
       }
       const device = await scanAndConnect();
       if (!device) {
-        setConnecting(false);
+        setScanning(false);
         return;
       }
       setSelectedBle(device);
-      if (arduinoDevices.length > 0) {
-        setStep("choose");
-      } else {
-        setIsNewDevice(true);
-        setStep("configure");
-      }
+      setStep("configure");
     } catch (e: any) {
       toast({ title: "Bluetooth error", description: e.message, variant: "destructive" });
     }
-    setConnecting(false);
+    setScanning(false);
   };
 
-  const handlePickExisting = (dev: any) => {
-    setSelectedExisting(dev);
-    setIsNewDevice(false);
-    setDeviceName(dev.name);
-    setStep("configure");
-  };
-
-  const handleNewDevice = () => {
-    setSelectedExisting(null);
-    setIsNewDevice(true);
-    setDeviceName("");
-    setStep("configure");
-  };
-
-  const handleSend = async () => {
-    if (!selectedBle || !wifiSsid || !wifiPass) return;
-    if (isNewDevice && !deviceName) return;
-    setStep("sending");
+  const handleAdd = async () => {
+    if (!selectedBle || !deviceName) return;
+    setStep("saving");
     try {
-      const { sendWifiConfig } = await import("@/lib/arduino-ble");
-      const result = await sendWifiConfig(selectedBle.deviceId, {
-        ssid: wifiSsid,
-        password: wifiPass,
-        serverHost: "hvacpro.replit.app",
-        deviceId: "pending",
+      await apiRequest("POST", "/api/shelly/devices", {
+        name: deviceName,
+        deviceIp: selectedBle.deviceId,
+        deviceType: "arduino_r4",
+        customerId,
       });
 
-      if (!result.success) {
-        toast({ title: "Send failed", description: result.error || "Could not send config. Try again.", variant: "destructive" });
-        setStep("configure");
-        return;
-      }
-
-      if (isNewDevice) {
-        const resp = await apiRequest("POST", "/api/shelly/devices", {
-          name: deviceName,
-          deviceIp: selectedBle.deviceId,
-          deviceType: "arduino_r4",
-          customerId,
-        });
-        await resp.json();
-      }
-
       setStep("done");
-      toast({ title: "Arduino configured!", description: "WiFi credentials sent. Device will connect shortly." });
+      toast({ title: "Arduino added!", description: "Device registered. It will appear online once it connects to WiFi and starts sending data." });
       setTimeout(() => onDone(), 2000);
     } catch (e: any) {
-      toast({ title: "Setup failed", description: e.message, variant: "destructive" });
+      toast({ title: "Failed to add", description: e.message, variant: "destructive" });
       setStep("configure");
     }
   };
@@ -158,118 +111,57 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
       {step === "start" && (
         <>
           <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-lg p-3">
-            <div className="text-xs font-medium text-cyan-600 mb-1">Bluetooth Setup</div>
-            <div className="text-xs text-muted-foreground">Make sure the Arduino is powered on and nearby. Tap Connect to pick it from the Bluetooth list.</div>
+            <div className="text-xs font-medium text-cyan-600 mb-1">Add Arduino via Bluetooth</div>
+            <div className="text-xs text-muted-foreground">Find a nearby Arduino to add it to this customer. WiFi credentials are set in the firmware (config.h) when you flash the Arduino.</div>
           </div>
           <Button
             className="w-full"
-            onClick={handleConnect}
-            disabled={connecting}
-            data-testid="button-ble-connect"
+            onClick={handleFind}
+            disabled={scanning}
+            data-testid="button-ble-scan"
           >
-            {connecting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Connecting...</> : <><Bluetooth className="w-4 h-4 mr-2" /> Connect to Arduino</>}
+            {scanning ? <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Searching...</> : <><Bluetooth className="w-4 h-4 mr-2" /> Find Arduino</>}
           </Button>
           <Button variant="outline" className="w-full" onClick={onBack} data-testid="button-back-ble">Back</Button>
-        </>
-      )}
-
-      {step === "choose" && (
-        <>
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-3">
-            <div className="text-xs font-medium text-amber-600 mb-1">Existing Arduinos Found</div>
-            <div className="text-xs text-muted-foreground">Pick an existing device to update its WiFi, or add a new one.</div>
-          </div>
-          {arduinoDevices.map((dev: any) => (
-            <button
-              key={dev.id}
-              className="w-full text-left border rounded-lg p-3 hover:bg-accent transition-colors cursor-pointer"
-              onClick={() => handlePickExisting(dev)}
-              data-testid={`button-pick-existing-${dev.id}`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-cyan-500" />
-                  <div>
-                    <div className="font-medium text-sm">{dev.name}</div>
-                    <div className="text-[10px] text-muted-foreground">Update WiFi on this device</div>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground" />
-              </div>
-            </button>
-          ))}
-          <Button variant="outline" className="w-full" onClick={handleNewDevice} data-testid="button-add-new-arduino">
-            <Plus className="w-4 h-4 mr-2" /> Add New Device Instead
-          </Button>
-          <Button variant="outline" className="w-full" onClick={() => setStep("start")} data-testid="button-back-choose">Back</Button>
         </>
       )}
 
       {step === "configure" && selectedBle && (
         <>
           <div className="bg-green-500/5 border border-green-500/20 rounded-lg p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-green-500" />
-                <div className="text-xs font-medium text-green-600">Connected to {selectedBle.name}</div>
-              </div>
-              {!isNewDevice && selectedExisting && (
-                <div className="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">Updating {selectedExisting.name}</div>
-              )}
+            <div className="flex items-center gap-2">
+              <Check className="w-4 h-4 text-green-500" />
+              <div className="text-xs font-medium text-green-600">Found {selectedBle.name}</div>
             </div>
           </div>
-          {isNewDevice && (
-            <div>
-              <label className="text-xs font-medium">Device Name</label>
-              <Input
-                placeholder="Attic, Garage, Air Handler..."
-                value={deviceName}
-                onChange={(e) => setDeviceName(e.target.value)}
-                className="mt-1"
-                data-testid="input-ble-device-name"
-              />
-            </div>
-          )}
           <div>
-            <label className="text-xs font-medium">WiFi Network Name</label>
+            <label className="text-xs font-medium">Device Name</label>
             <Input
-              placeholder="Customer's WiFi name"
-              value={wifiSsid}
-              onChange={(e) => setWifiSsid(e.target.value)}
+              placeholder="Attic, Garage, Air Handler..."
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
               className="mt-1"
-              data-testid="input-ble-wifi-ssid"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-medium">WiFi Password</label>
-            <Input
-              type="password"
-              placeholder="WiFi password"
-              value={wifiPass}
-              onChange={(e) => setWifiPass(e.target.value)}
-              className="mt-1"
-              data-testid="input-ble-wifi-pass"
+              data-testid="input-ble-device-name"
             />
           </div>
           <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={() => setStep("start")} data-testid="button-ble-back-configure">Back</Button>
             <Button
               className="flex-1"
-              disabled={!wifiSsid || !wifiPass || (isNewDevice && !deviceName)}
-              onClick={handleSend}
-              data-testid="button-ble-send"
+              disabled={!deviceName}
+              onClick={handleAdd}
+              data-testid="button-ble-add"
             >
-              <Wifi className="w-4 h-4 mr-2" /> Send WiFi Config
+              <Plus className="w-4 h-4 mr-2" /> Add Arduino
             </Button>
           </div>
         </>
       )}
 
-      {step === "sending" && (
+      {step === "saving" && (
         <div className="flex flex-col items-center gap-3 py-6">
           <Loader2 className="w-8 h-8 animate-spin text-cyan-500" />
-          <div className="text-sm font-medium">Configuring Arduino...</div>
-          <div className="text-xs text-muted-foreground">Sending WiFi credentials via Bluetooth</div>
+          <div className="text-sm font-medium">Adding Arduino...</div>
         </div>
       )}
 
@@ -278,8 +170,8 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
           <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
             <Check className="w-6 h-6 text-green-600" />
           </div>
-          <div className="text-sm font-medium">Arduino Configured!</div>
-          <div className="text-xs text-muted-foreground text-center">WiFi credentials sent. The Arduino will connect to the network and start sending data automatically.</div>
+          <div className="text-sm font-medium">Arduino Added!</div>
+          <div className="text-xs text-muted-foreground text-center">The device will show as online once it connects to WiFi and starts sending data.</div>
         </div>
       )}
     </div>
