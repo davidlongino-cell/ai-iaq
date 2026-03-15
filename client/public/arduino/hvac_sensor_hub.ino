@@ -15,11 +15,8 @@
 #include <DallasTemperature.h>
 #include <DHT.h>
 #include <EEPROM.h>
-
-#if ENABLE_BMP280
 #include <Wire.h>
 #include <Adafruit_BMP280.h>
-#endif
 
 #if ENABLE_BLE
 #include <ArduinoBLE.h>
@@ -28,11 +25,11 @@
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
 DHT dht(PIN_DHT22, DHT22);
-
-#if ENABLE_BMP280
 Adafruit_BMP280 bmp280;
+
+bool ds18b20Found = false;
+bool dhtFound = false;
 bool bmp280Found = false;
-#endif
 
 // Runtime config — loaded from EEPROM or config.h
 struct RuntimeConfig {
@@ -242,30 +239,30 @@ void calibrateStaticPressure() {
 void readAllSensors() {
   latestData.timestamp = millis();
 
-#if ENABLE_DS18B20
-  ds18b20.requestTemperatures();
-  latestData.ds18b20Count = min((int)ds18b20.getDeviceCount(), MAX_DS18B20);
-  for (int i = 0; i < latestData.ds18b20Count; i++) {
-    float tC = ds18b20.getTempCByIndex(i);
-    latestData.ds18b20Temps[i] = (tC != DEVICE_DISCONNECTED_C) ? (tC * 9.0 / 5.0) + 32.0 : -999.0;
+  if (ds18b20Found) {
+    ds18b20.requestTemperatures();
+    latestData.ds18b20Count = min((int)ds18b20.getDeviceCount(), MAX_DS18B20);
+    for (int i = 0; i < latestData.ds18b20Count; i++) {
+      float tC = ds18b20.getTempCByIndex(i);
+      latestData.ds18b20Temps[i] = (tC != DEVICE_DISCONNECTED_C) ? (tC * 9.0 / 5.0) + 32.0 : -999.0;
+    }
+  } else {
+    latestData.ds18b20Count = 0;
   }
-#else
-  latestData.ds18b20Count = 0;
-#endif
 
-#if ENABLE_DHT22
-  float h = dht.readHumidity();
-  float tF = dht.readTemperature(true);
-  if (!isnan(h) && !isnan(tF)) {
-    latestData.dhtTempF = tF;
-    latestData.dhtHumidity = h;
-    latestData.dhtValid = true;
+  if (dhtFound) {
+    float h = dht.readHumidity();
+    float tF = dht.readTemperature(true);
+    if (!isnan(h) && !isnan(tF)) {
+      latestData.dhtTempF = tF;
+      latestData.dhtHumidity = h;
+      latestData.dhtValid = true;
+    } else {
+      latestData.dhtValid = false;
+    }
   } else {
     latestData.dhtValid = false;
   }
-#else
-  latestData.dhtValid = false;
-#endif
 
 #if ENABLE_CT_CLAMP
   latestData.ctAmps = readCTClamp();
@@ -303,7 +300,6 @@ void readAllSensors() {
   latestData.returnStaticValid = false;
 #endif
 
-#if ENABLE_BMP280
   if (bmp280Found) {
     float tC = bmp280.readTemperature();
     float pHpa = bmp280.readPressure() / 100.0;
@@ -319,9 +315,6 @@ void readAllSensors() {
   } else {
     latestData.bmpValid = false;
   }
-#else
-  latestData.bmpValid = false;
-#endif
 }
 
 // ============================================================
@@ -418,7 +411,6 @@ String buildJsonPayload() {
   }
 #endif
 
-#if ENABLE_BMP280
   if (latestData.bmpValid) {
     JsonObject bt = sensors.add<JsonObject>();
     bt["id"] = 500;
@@ -444,7 +436,6 @@ String buildJsonPayload() {
     ba["meters"] = round(latestData.bmpAltitudeM * 10.0) / 10.0;
     ba["feet"] = round((latestData.bmpAltitudeM * 3.28084) * 10.0) / 10.0;
   }
-#endif
 
   String output;
   serializeJson(doc, output);
@@ -519,8 +510,11 @@ String buildStatusJson() {
   doc["device_id"] = rtConfig.deviceId;
   doc["server"] = rtConfig.serverHost;
   doc["uptime_s"] = millis() / 1000;
+  doc["ds18b20_found"] = ds18b20Found;
   doc["ds18b20_count"] = latestData.ds18b20Count;
+  doc["dht_found"] = dhtFound;
   doc["dht_valid"] = latestData.dhtValid;
+  doc["bmp280_found"] = bmp280Found;
   doc["ct_amps"] = round(latestData.ctAmps * 100.0) / 100.0;
 
   if (WiFi.status() == WL_CONNECTED) {
@@ -737,7 +731,6 @@ void printReadings() {
   }
 #endif
 
-#if ENABLE_BMP280
   if (latestData.bmpValid) {
     Serial.print("BMP280 Temp: ");
     Serial.print(latestData.bmpTempF, 1);
@@ -750,10 +743,7 @@ void printReadings() {
     Serial.print("Altitude: ");
     Serial.print(latestData.bmpAltitudeM * 3.28084, 1);
     Serial.println(" ft");
-  } else {
-    Serial.println("BMP280: NOT DETECTED");
   }
-#endif
 
   Serial.println("===========================");
 }
@@ -771,19 +761,27 @@ void setup() {
 
   loadConfigFromEEPROM();
 
-#if ENABLE_DS18B20
   ds18b20.begin();
-  Serial.print("[DS18B20] Found ");
-  Serial.print(ds18b20.getDeviceCount());
-  Serial.println(" sensor(s)");
-#endif
+  if (ds18b20.getDeviceCount() > 0) {
+    ds18b20Found = true;
+    Serial.print("[DS18B20] DETECTED - ");
+    Serial.print(ds18b20.getDeviceCount());
+    Serial.println(" sensor(s)");
+  } else {
+    Serial.println("[DS18B20] not detected");
+  }
 
-#if ENABLE_DHT22
   dht.begin();
-  Serial.println("[DHT22] Initialized");
-#endif
+  delay(500);
+  float testH = dht.readHumidity();
+  float testT = dht.readTemperature(true);
+  if (!isnan(testH) && !isnan(testT)) {
+    dhtFound = true;
+    Serial.println("[DHT22] DETECTED");
+  } else {
+    Serial.println("[DHT22] not detected");
+  }
 
-#if ENABLE_BMP280
   if (bmp280.begin(BMP280_I2C_ADDR)) {
     bmp280Found = true;
     bmp280.setSampling(Adafruit_BMP280::MODE_NORMAL,
@@ -791,7 +789,7 @@ void setup() {
                        Adafruit_BMP280::SAMPLING_X16,
                        Adafruit_BMP280::FILTER_X16,
                        Adafruit_BMP280::STANDBY_MS_500);
-    Serial.println("[BMP280] Found at 0x76");
+    Serial.println("[BMP280] DETECTED at 0x76");
   } else if (bmp280.begin(0x77)) {
     bmp280Found = true;
     bmp280.setSampling(Adafruit_BMP280::MODE_NORMAL,
@@ -799,11 +797,25 @@ void setup() {
                        Adafruit_BMP280::SAMPLING_X16,
                        Adafruit_BMP280::FILTER_X16,
                        Adafruit_BMP280::STANDBY_MS_500);
-    Serial.println("[BMP280] Found at 0x77");
+    Serial.println("[BMP280] DETECTED at 0x77");
   } else {
-    Serial.println("[BMP280] NOT FOUND - check wiring");
+    Serial.println("[BMP280] not detected");
   }
+
+  Serial.println("\n--- Sensor Detection Summary ---");
+  Serial.print("  DS18B20: "); Serial.println(ds18b20Found ? "YES" : "no");
+  Serial.print("  DHT22:   "); Serial.println(dhtFound ? "YES" : "no");
+  Serial.print("  BMP280:  "); Serial.println(bmp280Found ? "YES" : "no");
+#if ENABLE_MPXV7002DP_SUPPLY
+  Serial.println("  MPXV7002DP Supply: ENABLED (A0)");
 #endif
+#if ENABLE_MPXV7002DP_RETURN
+  Serial.println("  MPXV7002DP Return: ENABLED (A1)");
+#endif
+#if ENABLE_CT_CLAMP
+  Serial.println("  CT Clamp: ENABLED (A0)");
+#endif
+  Serial.println("--------------------------------\n");
 
   analogReadResolution(12);
 

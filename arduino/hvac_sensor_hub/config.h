@@ -63,10 +63,8 @@
 #define MAX_DS18B20       4
 
 // --- Enable/disable sensors ---
-#define ENABLE_DS18B20    true
-#define ENABLE_DHT22      true
+// DS18B20, DHT22, BMP280 are auto-detected at startup (no enable flag needed)
 #define ENABLE_CT_CLAMP   false
-#define ENABLE_BMP280     true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
 #define ENABLE_BLE        true
