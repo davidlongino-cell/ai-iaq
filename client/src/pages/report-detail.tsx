@@ -65,6 +65,11 @@ export default function ReportDetail() {
     enabled: !!report?.sessionId,
   });
 
+  const { data: sessionBaseline } = useQuery<any>({
+    queryKey: ["/api/commissioning/session", report?.sessionId],
+    enabled: !!report?.sessionId,
+  });
+
   const { toast } = useToast();
   const [downloading, setDownloading] = useState(false);
   const [showJobberDialog, setShowJobberDialog] = useState(false);
@@ -278,6 +283,12 @@ export default function ReportDetail() {
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={report.overallStatus as any} />
+            {sessionBaseline && (
+              <Badge className="bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30" data-testid="badge-report-baseline">
+                <CheckCircle className="w-3 h-3 mr-1" />
+                Baseline Report
+              </Badge>
+            )}
             <Link href={`/reports/${report.id}/edit`}>
               <Button variant="outline" data-testid="button-edit-report">
                 <Pencil className="w-4 h-4 mr-2" />

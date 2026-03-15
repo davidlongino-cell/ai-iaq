@@ -4059,6 +4059,20 @@ Example response:
     }
   });
 
+  app.get("/api/commissioning/session/:sessionId", async (req, res) => {
+    try {
+      const baselines = await db.select().from(commissioningBaselines)
+        .where(and(
+          eq(commissioningBaselines.sessionId, req.params.sessionId),
+          eq(commissioningBaselines.isActive, "true")
+        ))
+        .orderBy(desc(commissioningBaselines.createdAt));
+      res.json(baselines.length > 0 ? baselines[0] : null);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/commissioning/equipment/:equipmentId", async (req, res) => {
     try {
       const baselines = await db.select().from(commissioningBaselines)
@@ -4107,37 +4121,47 @@ Example response:
 
       const baselineType = req.body.baselineType || "commissioning";
 
-      const [baseline] = await db.insert(commissioningBaselines).values({
-        customerId: custId,
-        equipmentId: equipId,
-        sessionId: session.id,
-        baselineType,
-        systemType: session.systemType,
-        refrigerantType: session.refrigerantType,
-        tonnage: session.nominalTonnage,
-        seerRating: session.seerRating,
-        superheat: reading.superheat,
-        subcooling: reading.subcooling,
-        tempSplit,
-        returnTemp: reading.returnTemp,
-        supplyTemp: reading.supplyTemp,
-        outdoorTemp: reading.outdoorAirTemp,
-        suctionLineTemp: reading.suctionLineTemp,
-        liquidLineTemp: reading.liquidLineTemp,
-        dischargeLineTemp: reading.dischargeLineTemp,
-        lowPressure: reading.lowPressure,
-        highPressure: reading.highPressure,
-        compressionRatio: reading.compressionRatio,
-        condenserVoltage: reading.condenserVoltage,
-        condenserAmperage: reading.condenserAmperage,
-        condenserPower: reading.condenserPower,
-        totalStaticPressure: reading.totalExternalStaticPressure,
-        airflowCfm: reading.airflowEstimated,
-        returnRh: reading.returnRh,
-        outdoorHumidity: reading.outdoorHumidity,
-        notes: req.body.notes || null,
-        isActive: "true",
-      }).returning();
+      const [baseline] = await db.transaction(async (tx) => {
+        await tx.update(commissioningBaselines)
+          .set({ isActive: "false" })
+          .where(
+            equipId
+              ? and(eq(commissioningBaselines.customerId, custId), eq(commissioningBaselines.equipmentId, equipId))
+              : eq(commissioningBaselines.customerId, custId)
+          );
+
+        return tx.insert(commissioningBaselines).values({
+          customerId: custId,
+          equipmentId: equipId,
+          sessionId: session.id,
+          baselineType,
+          systemType: session.systemType,
+          refrigerantType: session.refrigerantType,
+          tonnage: session.nominalTonnage,
+          seerRating: session.seerRating,
+          superheat: reading.superheat,
+          subcooling: reading.subcooling,
+          tempSplit,
+          returnTemp: reading.returnTemp,
+          supplyTemp: reading.supplyTemp,
+          outdoorTemp: reading.outdoorAirTemp,
+          suctionLineTemp: reading.suctionLineTemp,
+          liquidLineTemp: reading.liquidLineTemp,
+          dischargeLineTemp: reading.dischargeLineTemp,
+          lowPressure: reading.lowPressure,
+          highPressure: reading.highPressure,
+          compressionRatio: reading.compressionRatio,
+          condenserVoltage: reading.condenserVoltage,
+          condenserAmperage: reading.condenserAmperage,
+          condenserPower: reading.condenserPower,
+          totalStaticPressure: reading.totalExternalStaticPressure,
+          airflowCfm: reading.airflowEstimated,
+          returnRh: reading.returnRh,
+          outdoorHumidity: reading.outdoorHumidity,
+          notes: req.body.notes || null,
+          isActive: "true",
+        }).returning();
+      });
 
       res.status(201).json(baseline);
     } catch (err: any) {

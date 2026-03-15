@@ -85,6 +85,13 @@ export default function SessionDetail() {
   const [aiAnalysis, setAiAnalysis] = useState<any>(null);
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [baselineSaving, setBaselineSaving] = useState(false);
+  const [showBaselinePrompt, setShowBaselinePrompt] = useState(false);
+  const [pendingReportId, setPendingReportId] = useState<string | null>(null);
+
+  const { data: sessionBaseline } = useQuery<any>({
+    queryKey: ["/api/commissioning/session", id],
+    enabled: !!id,
+  });
 
   const { data: customers } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
@@ -201,14 +208,17 @@ export default function SessionDetail() {
     }
   }, [session, readings, id, toast]);
 
-  const handleSaveBaseline = useCallback(async (baselineType: string) => {
-    if (!session) return;
+  const handleSaveBaseline = useCallback(async (baselineType: string): Promise<boolean> => {
+    if (!session) return false;
     setBaselineSaving(true);
     try {
       await apiRequest("POST", `/api/commissioning/from-session/${id}`, { baselineType });
-      toast({ title: "Baseline Saved", description: `${baselineType === "commissioning" ? "Commissioning" : "Service"} baseline has been saved for trend tracking.` });
+      queryClient.invalidateQueries({ queryKey: ["/api/commissioning/session", id] });
+      toast({ title: "Baseline Updated", description: `This session is now the active ${baselineType === "commissioning" ? "commissioning" : "service"} baseline for future comparisons.` });
+      return true;
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
+      return false;
     } finally {
       setBaselineSaving(false);
     }
@@ -222,7 +232,8 @@ export default function SessionDetail() {
     onSuccess: (report) => {
       queryClient.invalidateQueries({ queryKey: ["/api/reports"] });
       toast({ title: "Report Generated", description: "Diagnostic report has been created." });
-      navigate(`/reports/${report.id}`);
+      setPendingReportId(report.id);
+      setShowBaselinePrompt(true);
     },
     onError: (error) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -346,15 +357,23 @@ export default function SessionDetail() {
               {aiAnalyzing ? "Analyzing..." : "AI Analysis"}
             </Button>
             {session.status === "completed" && readings && readings.length > 0 && (
-              <Button
-                variant="outline"
-                onClick={() => handleSaveBaseline("commissioning")}
-                disabled={baselineSaving}
-                data-testid="button-save-baseline"
-              >
-                <Bookmark className="w-4 h-4 mr-2" />
-                {baselineSaving ? "Saving..." : "Save as Baseline"}
-              </Button>
+              <div className="flex items-center gap-2">
+                {sessionBaseline && (
+                  <Badge className="bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30" data-testid="badge-baseline-active">
+                    <CheckCircle className="w-3 h-3 mr-1" />
+                    Active Baseline
+                  </Badge>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={() => handleSaveBaseline("commissioning")}
+                  disabled={baselineSaving}
+                  data-testid="button-save-baseline"
+                >
+                  <Bookmark className="w-4 h-4 mr-2" />
+                  {baselineSaving ? "Saving..." : sessionBaseline ? "Update Baseline" : "Save as Baseline"}
+                </Button>
+              </div>
             )}
           </div>
         </div>
@@ -1341,6 +1360,58 @@ export default function SessionDetail() {
               data-testid="button-confirm-complete"
             >
               {completeDialogCustomerId ? "Link & Complete" : "Complete Without Customer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showBaselinePrompt} onOpenChange={(open) => {
+        if (!open) {
+          setShowBaselinePrompt(false);
+          if (pendingReportId) navigate(`/reports/${pendingReportId}`);
+        }
+      }}>
+        <DialogContent className="sm:max-w-md" data-testid="dialog-baseline-prompt">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Bookmark className="w-5 h-5 text-primary" />
+              Update Baseline?
+            </DialogTitle>
+            <DialogDescription>
+              Your report has been generated. Would you like to save this session's readings as the new baseline? Future diagnostics will compare against this data.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            {sessionBaseline && (
+              <p className="text-xs text-muted-foreground bg-muted p-2 rounded">
+                This session is already the active baseline. You can skip this step.
+              </p>
+            )}
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowBaselinePrompt(false);
+                if (pendingReportId) navigate(`/reports/${pendingReportId}`);
+              }}
+              data-testid="button-skip-baseline"
+            >
+              Skip
+            </Button>
+            <Button
+              onClick={async () => {
+                const ok = await handleSaveBaseline("commissioning");
+                if (ok) {
+                  setShowBaselinePrompt(false);
+                  if (pendingReportId) navigate(`/reports/${pendingReportId}`);
+                }
+              }}
+              disabled={baselineSaving}
+              data-testid="button-confirm-baseline"
+            >
+              <Bookmark className="w-4 h-4 mr-2" />
+              {baselineSaving ? "Saving..." : sessionBaseline ? "Update Baseline" : "Save as Baseline"}
             </Button>
           </DialogFooter>
         </DialogContent>
