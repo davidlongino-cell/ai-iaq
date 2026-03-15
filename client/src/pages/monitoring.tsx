@@ -158,9 +158,9 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     return { groups: [], anyOnline: false };
   }
 
-  const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity" };
+  const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity", total_static: "Total Static", supply_static: "Supply Static", return_static: "Return Static" };
   const roleColors: Record<string, string> = {
-    supply: "text-cyan-600 dark:text-cyan-300", return: "text-blue-600 dark:text-blue-300", suction: "text-violet-600 dark:text-violet-300", liquid: "text-teal-600 dark:text-teal-300", humidity: "text-emerald-600 dark:text-emerald-300",
+    supply: "text-cyan-600 dark:text-cyan-300", return: "text-blue-600 dark:text-blue-300", suction: "text-violet-600 dark:text-violet-300", liquid: "text-teal-600 dark:text-teal-300", humidity: "text-emerald-600 dark:text-emerald-300", total_static: "text-amber-600 dark:text-amber-300", supply_static: "text-amber-600 dark:text-amber-300", return_static: "text-indigo-600 dark:text-indigo-300",
   };
   const arduinoSourceLabels: Record<string, string> = {
     ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
@@ -178,11 +178,12 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     const sensors: SensorReading[] = [];
 
     for (const s of dev.sensors) {
-      const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+      const sensorKey = s.type === "static_pressure" ? `static_pressure:${s.id}` : `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
       const role = roles[sensorKey];
 
       if (isArduino) {
-        const label = s.label || arduinoSourceLabels[s.source || ""] || s.source || `Sensor ${s.id}`;
+        const rawLabel = s.label || arduinoSourceLabels[s.source || ""] || s.source || `Sensor ${s.id}`;
+        const label = role ? (roleLabels[role] || rawLabel) : rawLabel;
         const isTemp = s.type === "temperature";
         const isStaticP = s.type === "static_pressure";
         const isPressure = s.type === "pressure";
@@ -202,7 +203,8 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
           unit = "%";
         }
         const value = numValue != null ? (isStaticP ? numValue.toFixed(3) : numValue.toFixed(1)) : "—";
-        sensors.push({ role: role || s.source || "sensor", label, value, numValue, unit, colorClass: "text-slate-600 dark:text-slate-300", deviceName: dev.name });
+        const color = role ? (roleColors[role] || "text-slate-600 dark:text-slate-300") : "text-slate-600 dark:text-slate-300";
+        sensors.push({ role: role || s.source || "sensor", label, value, numValue, unit, colorClass: color, deviceName: dev.name });
       } else {
         if (!role) continue;
         const label = roleLabels[role] || s.label;
