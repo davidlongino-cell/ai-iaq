@@ -52,10 +52,13 @@
 #define ENABLE_DS18B20    true
 #define ENABLE_DHT22      true
 #define ENABLE_CT_CLAMP   true
+#define ENABLE_BMP280     true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
 #define ENABLE_BLE        true
 #define ENABLE_WIFI       true
+
+#define BMP280_I2C_ADDR   0x76
 
 // --- EEPROM addresses for BLE provisioning ---
 #define EEPROM_MAGIC_ADDR     0
