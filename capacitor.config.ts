@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.absolutebestair.hvacpro',
-  appName: 'HVAC Pro',
+  appName: 'AI IAQ',
   webDir: 'dist/public',
   server: {
     url: 'https://hvacpro.replit.app',
