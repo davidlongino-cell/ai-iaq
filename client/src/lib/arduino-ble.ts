@@ -17,15 +17,16 @@ export interface BleWifiConfig {
   deviceId?: string;
 }
 
-let BleClient: any = null;
+let bleClient: any = null;
+let bleInitialized = false;
 
 async function getBleClient() {
-  if (BleClient) return BleClient;
+  if (bleClient) return bleClient;
   if (!Capacitor.isNativePlatform()) return null;
   try {
     const mod = await import("@capacitor-community/bluetooth-le");
-    BleClient = mod.BleClient;
-    return BleClient;
+    bleClient = mod.BleClient;
+    return bleClient;
   } catch {
     return null;
   }
@@ -34,10 +35,16 @@ async function getBleClient() {
 export async function initBle(): Promise<boolean> {
   const client = await getBleClient();
   if (!client) return false;
+  if (bleInitialized) return true;
   try {
     await client.initialize({ androidNeverForLocation: true });
+    bleInitialized = true;
     return true;
-  } catch {
+  } catch (e: any) {
+    if (e.message?.includes("already initialized")) {
+      bleInitialized = true;
+      return true;
+    }
     return false;
   }
 }
@@ -50,52 +57,49 @@ export async function scanForArduinoDevices(
 
   const devices: BleArduinoDevice[] = [];
 
-  await client.requestLEScan(
-    { services: [ARDUINO_SERVICE_UUID] },
-    (result: any) => {
-      const name = result.localName || result.device?.name || "";
-      if (name.startsWith("AI-IAQ") && !devices.find(d => d.deviceId === result.device.deviceId)) {
-        devices.push({
-          deviceId: result.device.deviceId,
-          name: name,
-          rssi: result.rssi || -50,
-        });
+  try {
+    await client.requestLEScan(
+      {
+        services: [ARDUINO_SERVICE_UUID],
+        allowDuplicates: false,
+      },
+      (result: any) => {
+        const name = result.localName || result.device?.name || "";
+        const id = result.device?.deviceId || "";
+        if (name.startsWith("AI-IAQ") && id && !devices.find(d => d.deviceId === id)) {
+          devices.push({
+            deviceId: id,
+            name: name,
+            rssi: result.rssi || -50,
+          });
+        }
       }
-    }
-  );
+    );
+  } catch (e: any) {
+    if (!e.message?.includes("already scanning")) throw e;
+  }
 
   await new Promise(resolve => setTimeout(resolve, timeoutMs));
 
-  try {
-    await client.stopLEScan();
-  } catch {}
+  try { await client.stopLEScan(); } catch {}
 
   return devices;
 }
 
-export async function connectToArduino(deviceId: string): Promise<boolean> {
-  const client = await getBleClient();
-  if (!client) return false;
-  try {
-    await client.connect(deviceId, () => {
-      console.log("[BLE] Arduino disconnected");
-    });
-    await client.discoverServices(deviceId);
-    return true;
-  } catch (e: any) {
-    console.error("[BLE] Connect failed:", e.message);
-    return false;
-  }
-}
-
-export async function sendWifiConfig(
+export async function connectAndConfigure(
   deviceId: string,
   config: BleWifiConfig
-): Promise<boolean> {
+): Promise<{ success: boolean; error?: string }> {
   const client = await getBleClient();
-  if (!client) return false;
+  if (!client) return { success: false, error: "BLE not available" };
 
   try {
+    try { await client.disconnect(deviceId); } catch {}
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    await client.connect(deviceId, () => {}, { timeout: 15000 });
+    await new Promise(resolve => setTimeout(resolve, 1000));
+
     const payload = JSON.stringify({
       cmd: "wifi",
       ssid: config.ssid,
@@ -105,50 +109,32 @@ export async function sendWifiConfig(
     });
 
     const encoder = new TextEncoder();
-    const data = encoder.encode(payload);
+    const encoded = encoder.encode(payload);
+    const buffer = encoded.buffer;
 
     await client.write(
       deviceId,
       ARDUINO_SERVICE_UUID,
       CONFIG_CHAR_UUID,
-      data.buffer
+      new DataView(buffer),
+      { timeout: 10000 }
     );
 
-    return true;
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    try { await client.disconnect(deviceId); } catch {}
+
+    return { success: true };
   } catch (e: any) {
-    console.error("[BLE] Write failed:", e.message);
-    return false;
-  }
-}
-
-export async function readArduinoStatus(
-  deviceId: string
-): Promise<any | null> {
-  const client = await getBleClient();
-  if (!client) return null;
-
-  try {
-    const result = await client.read(
-      deviceId,
-      ARDUINO_SERVICE_UUID,
-      STATUS_CHAR_UUID
-    );
-
-    const decoder = new TextDecoder();
-    const text = decoder.decode(result);
-    return JSON.parse(text);
-  } catch (e: any) {
-    console.error("[BLE] Read status failed:", e.message);
-    return null;
+    try { await client.disconnect(deviceId); } catch {}
+    return { success: false, error: e.message || "Connection failed" };
   }
 }
 
 export async function disconnectArduino(deviceId: string): Promise<void> {
   const client = await getBleClient();
   if (!client) return;
-  try {
-    await client.disconnect(deviceId);
-  } catch {}
+  try { await client.disconnect(deviceId); } catch {}
 }
 
 export const ARDUINO_BLE_UUIDS = {

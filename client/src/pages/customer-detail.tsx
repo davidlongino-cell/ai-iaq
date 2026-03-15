@@ -92,14 +92,6 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
     if (!selectedDevice || !wifiSsid || !wifiPass || !deviceName) return;
     setStep("sending");
     try {
-      const { connectToArduino, sendWifiConfig, disconnectArduino } = await import("@/lib/arduino-ble");
-      const connected = await connectToArduino(selectedDevice.deviceId);
-      if (!connected) {
-        toast({ title: "Connection failed", description: "Could not connect to Arduino. Try again.", variant: "destructive" });
-        setStep("configure");
-        return;
-      }
-
       const resp = await apiRequest("POST", "/api/shelly/devices", {
         name: deviceName,
         deviceIp: selectedDevice.deviceId,
@@ -108,21 +100,20 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
       });
       const device = await resp.json();
 
-      const sent = await sendWifiConfig(selectedDevice.deviceId, {
+      const { connectAndConfigure } = await import("@/lib/arduino-ble");
+      const result = await connectAndConfigure(selectedDevice.deviceId, {
         ssid: wifiSsid,
         password: wifiPass,
         serverHost: "hvacpro.replit.app",
         deviceId: device.id,
       });
 
-      await disconnectArduino(selectedDevice.deviceId);
-
-      if (sent) {
+      if (result.success) {
         setStep("done");
         toast({ title: "Arduino configured!", description: "WiFi credentials sent. Device will connect shortly." });
         setTimeout(() => onDone(), 2000);
       } else {
-        toast({ title: "Failed to send config", description: "Try again", variant: "destructive" });
+        toast({ title: "Connection failed", description: result.error || "Could not connect to Arduino. Try again.", variant: "destructive" });
         setStep("configure");
       }
     } catch (e: any) {
