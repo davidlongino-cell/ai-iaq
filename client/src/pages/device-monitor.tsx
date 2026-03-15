@@ -245,6 +245,7 @@ export default function DeviceMonitor() {
 
   const doLocalPoll = useCallback(async () => {
     if (!device || !device.deviceIp) return;
+    if (device.deviceType?.startsWith("arduino")) return;
     if (device.cloudEnabled === "true" && device.cloudDeviceId) return;
     try {
       const rpcUrl = `http://${device.deviceIp}/rpc/Shelly.GetStatus`;
@@ -319,6 +320,7 @@ export default function DeviceMonitor() {
     }
   };
 
+  const isArduino = device?.deviceType?.startsWith("arduino") === true;
   const lastStatus = device?.lastStatus as any;
   const isOnline = lastStatus?.online === true;
 
@@ -541,7 +543,7 @@ export default function DeviceMonitor() {
         );
       })()}
 
-      {isOnline && lastStatus && (
+      {isOnline && lastStatus && !isArduino && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Card>
             <CardContent className="p-3 text-center">
@@ -575,6 +577,35 @@ export default function DeviceMonitor() {
         </div>
       )}
 
+      {isOnline && lastStatus && isArduino && (
+        <div className="grid grid-cols-2 gap-2">
+          {lastStatus.ctClamp && (
+            <>
+              <Card>
+                <CardContent className="p-3 text-center">
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">CT Clamp Amps</div>
+                  <div className="text-2xl font-bold">{(lastStatus.ctClamp.amps ?? lastStatus.current ?? 0).toFixed(2)}<span className="text-sm font-normal text-muted-foreground">A</span></div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="p-3 text-center">
+                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">CT Clamp Watts</div>
+                  <div className="text-2xl font-bold">{(lastStatus.ctClamp.watts ?? lastStatus.apower ?? 0).toFixed(0)}<span className="text-sm font-normal text-muted-foreground">W</span></div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+          {!lastStatus.ctClamp && lastStatus.current != null && lastStatus.current > 0 && (
+            <Card>
+              <CardContent className="p-3 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Current</div>
+                <div className="text-2xl font-bold">{(lastStatus.current ?? 0).toFixed(2)}<span className="text-sm font-normal text-muted-foreground">A</span></div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
       {isOnline && lastStatus?.sensors && lastStatus.sensors.length > 0 && (() => {
         const roles = (device?.sensorRoles as Record<string, string>) || {};
         const roleLabels: Record<string, string> = {
@@ -590,19 +621,27 @@ export default function DeviceMonitor() {
         const roleIcons: Record<string, string> = {
           supply: "🔴", return: "🔵", suction: "🟣", liquid: "🟢", humidity: "💧",
         };
+        const arduinoSourceLabels: Record<string, string> = {
+          ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
+        };
         return (
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm flex items-center gap-2">
-                <Thermometer className="w-4 h-4" /> Sensor Temperatures
+                <Thermometer className="w-4 h-4" /> {isArduino ? "Arduino Sensors" : "Sensor Temperatures"}
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {lastStatus.sensors.map((s: any, i: number) => {
                   const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
-                  const role = roles[sensorKey];
-                  const label = role ? roleLabels[role] || s.label : s.label || `Sensor ${s.id}`;
+                  const role = !isArduino ? roles[sensorKey] : null;
+                  const arduinoLabel = isArduino
+                    ? (s.label || arduinoSourceLabels[s.source] || s.source || `Sensor ${s.id}`)
+                    : null;
+                  const label = isArduino
+                    ? arduinoLabel
+                    : (role ? roleLabels[role] || s.label : s.label || `Sensor ${s.id}`);
                   const colorClass = role ? roleColors[role] || "" : "";
                   const icon = role ? roleIcons[role] || "" : "";
                   return (
@@ -618,7 +657,8 @@ export default function DeviceMonitor() {
                           {s.type === "temperature" ? "°F" : "% RH"}
                         </span>
                       </div>
-                      {!role && <div className="text-[8px] text-muted-foreground mt-0.5">{sensorKey}</div>}
+                      {!role && !isArduino && <div className="text-[8px] text-muted-foreground mt-0.5">{sensorKey}</div>}
+                      {isArduino && s.source && <div className="text-[8px] text-muted-foreground mt-0.5">{s.source}</div>}
                     </div>
                   );
                 })}
@@ -995,90 +1035,131 @@ export default function DeviceMonitor() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-4 py-2" data-testid="stats-gauges">
-              <SpeedGauge value={stats.avgPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Avg Power" unit="W" color="#60a5fa" />
-              <SpeedGauge value={stats.maxPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Max Power" unit="W" color="#f97316" />
-              <SpeedGauge value={stats.maxCurrent} max={Math.max(stats.maxCurrent * 1.5, 10)} label="Max Current" unit="A" color="#a78bfa" />
-              <SpeedGauge value={stats.minVoltage} max={260} label="Min Voltage" unit="V" color="#34d399" />
-              <SpeedGauge value={stats.maxVoltage} max={260} label="Max Voltage" unit="V" color="#fbbf24" />
-            </div>
+            {isArduino ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-2" data-testid="stats-gauges">
+                <SpeedGauge value={stats.maxCurrent} max={Math.max(stats.maxCurrent * 1.5, 10)} label="Max Current" unit="A" color="#a78bfa" />
+                <SpeedGauge value={stats.avgPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Avg Power" unit="W" color="#60a5fa" />
+                <SpeedGauge value={stats.maxPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Max Power" unit="W" color="#f97316" />
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-4 py-2" data-testid="stats-gauges">
+                <SpeedGauge value={stats.avgPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Avg Power" unit="W" color="#60a5fa" />
+                <SpeedGauge value={stats.maxPower} max={Math.max(stats.maxPower * 1.2, 100)} label="Max Power" unit="W" color="#f97316" />
+                <SpeedGauge value={stats.maxCurrent} max={Math.max(stats.maxCurrent * 1.5, 10)} label="Max Current" unit="A" color="#a78bfa" />
+                <SpeedGauge value={stats.minVoltage} max={260} label="Min Voltage" unit="V" color="#34d399" />
+                <SpeedGauge value={stats.maxVoltage} max={260} label="Max Voltage" unit="V" color="#fbbf24" />
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Zap className="w-4 h-4" /> Power Draw (W)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {readingsLoading ? (
-            <Skeleton className="h-48 w-full" />
-          ) : chartData.length < 2 ? (
-            <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">
-              <Clock className="w-4 h-4 mr-2" /> Collecting data — check back soon
-            </div>
-          ) : (
-            <div className="h-48" data-testid="chart-power">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
-                  <defs>
-                    <linearGradient id="powerGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted/30" />
-                  <XAxis dataKey="time" tickFormatter={formatTime} tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} width={40} />
-                  <Tooltip
-                    contentStyle={{ fontSize: 11, borderRadius: 8 }}
-                    labelFormatter={(v: number) => new Date(v).toLocaleString()}
-                    formatter={(v: number) => [`${v.toFixed(1)}W`, "Power"]}
-                  />
-                  <Area type="monotone" dataKey="power" stroke="#10b981" fill="url(#powerGrad)" strokeWidth={2} dot={false} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {!isArduino && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Zap className="w-4 h-4" /> Power Draw (W)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {readingsLoading ? (
+              <Skeleton className="h-48 w-full" />
+            ) : chartData.length < 2 ? (
+              <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">
+                <Clock className="w-4 h-4 mr-2" /> Collecting data — check back soon
+              </div>
+            ) : (
+              <div className="h-48" data-testid="chart-power">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData}>
+                    <defs>
+                      <linearGradient id="powerGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted/30" />
+                    <XAxis dataKey="time" tickFormatter={formatTime} tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} width={40} />
+                    <Tooltip
+                      contentStyle={{ fontSize: 11, borderRadius: 8 }}
+                      labelFormatter={(v: number) => new Date(v).toLocaleString()}
+                      formatter={(v: number) => [`${v.toFixed(1)}W`, "Power"]}
+                    />
+                    <Area type="monotone" dataKey="power" stroke="#10b981" fill="url(#powerGrad)" strokeWidth={2} dot={false} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <BarChart3 className="w-4 h-4" /> Voltage & Current
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {readingsLoading ? (
-            <Skeleton className="h-48 w-full" />
-          ) : chartData.length < 2 ? (
-            <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">
-              <Clock className="w-4 h-4 mr-2" /> Collecting data — check back soon
-            </div>
-          ) : (
-            <div className="h-48" data-testid="chart-voltage-current">
+      {!isArduino && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <BarChart3 className="w-4 h-4" /> Voltage & Current
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {readingsLoading ? (
+              <Skeleton className="h-48 w-full" />
+            ) : chartData.length < 2 ? (
+              <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">
+                <Clock className="w-4 h-4 mr-2" /> Collecting data — check back soon
+              </div>
+            ) : (
+              <div className="h-48" data-testid="chart-voltage-current">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted/30" />
+                    <XAxis dataKey="time" tickFormatter={formatTime} tick={{ fontSize: 10 }} />
+                    <YAxis yAxisId="voltage" tick={{ fontSize: 10 }} width={40} domain={["auto", "auto"]} />
+                    <YAxis yAxisId="current" orientation="right" tick={{ fontSize: 10 }} width={40} />
+                    <Tooltip
+                      contentStyle={{ fontSize: 11, borderRadius: 8 }}
+                      labelFormatter={(v: number) => new Date(v).toLocaleString()}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 10 }} />
+                    <Line yAxisId="voltage" type="monotone" dataKey="voltage" stroke="#3b82f6" strokeWidth={1.5} dot={false} name="Voltage (V)" />
+                    <Line yAxisId="current" type="monotone" dataKey="current" stroke="#f59e0b" strokeWidth={1.5} dot={false} name="Current (A)" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {isArduino && chartData.length >= 2 && chartData.some((d: any) => d.current > 0 || d.power > 0) && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Zap className="w-4 h-4" /> CT Clamp History
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="h-48" data-testid="chart-ct-clamp">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" className="stroke-muted/30" />
                   <XAxis dataKey="time" tickFormatter={formatTime} tick={{ fontSize: 10 }} />
-                  <YAxis yAxisId="voltage" tick={{ fontSize: 10 }} width={40} domain={["auto", "auto"]} />
-                  <YAxis yAxisId="current" orientation="right" tick={{ fontSize: 10 }} width={40} />
+                  <YAxis yAxisId="amps" tick={{ fontSize: 10 }} width={40} />
+                  <YAxis yAxisId="watts" orientation="right" tick={{ fontSize: 10 }} width={40} />
                   <Tooltip
                     contentStyle={{ fontSize: 11, borderRadius: 8 }}
                     labelFormatter={(v: number) => new Date(v).toLocaleString()}
                   />
                   <Legend wrapperStyle={{ fontSize: 10 }} />
-                  <Line yAxisId="voltage" type="monotone" dataKey="voltage" stroke="#3b82f6" strokeWidth={1.5} dot={false} name="Voltage (V)" />
-                  <Line yAxisId="current" type="monotone" dataKey="current" stroke="#f59e0b" strokeWidth={1.5} dot={false} name="Current (A)" />
+                  <Line yAxisId="amps" type="monotone" dataKey="current" stroke="#a78bfa" strokeWidth={1.5} dot={false} name="Amps (A)" />
+                  <Line yAxisId="watts" type="monotone" dataKey="power" stroke="#f97316" strokeWidth={1.5} dot={false} name="Watts (W)" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       {sensorKeys.size > 0 && (
         <Card>
@@ -1115,7 +1196,7 @@ export default function DeviceMonitor() {
         </Card>
       )}
 
-      {chartData.length > 0 && chartData.some((d: any) => d.deviceTemp !== null && d.deviceTemp > 180) && (
+      {!isArduino && chartData.length > 0 && chartData.some((d: any) => d.deviceTemp !== null && d.deviceTemp > 180) && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">

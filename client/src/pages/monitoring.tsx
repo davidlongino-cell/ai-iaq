@@ -75,13 +75,15 @@ interface MonitoringEntry {
   shellyDevices?: Array<{
     deviceId: string;
     name: string;
+    deviceType?: string;
     sensorRoles: Record<string, string>;
-    sensors: Array<{ id: number; type: string; label: string; tF?: number; tC?: number; rh?: number }>;
+    sensors: Array<{ id: number; type: string; label: string; tF?: number; tC?: number; rh?: number; source?: string }>;
     online: boolean;
     apower: number | null;
     voltage: number | null;
     healthScore?: number | null;
     remoteEnabled?: boolean;
+    ctClamp?: { amps: number; watts: number } | null;
     aiState?: {
       state: string;
       label: string;
@@ -139,6 +141,7 @@ interface AiState {
 interface DeviceGroup {
   deviceId: string;
   name: string;
+  deviceType?: string;
   online: boolean;
   voltage: number | null;
   power: number | null;
@@ -147,6 +150,7 @@ interface DeviceGroup {
   state: string | null;
   coolingSplit: number | null;
   aiState: AiState | null;
+  ctClamp?: { amps: number; watts: number } | null;
 }
 
 function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { groups: DeviceGroup[]; anyOnline: boolean } {
@@ -158,12 +162,16 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
   const roleColors: Record<string, string> = {
     supply: "text-cyan-600 dark:text-cyan-300", return: "text-blue-600 dark:text-blue-300", suction: "text-violet-600 dark:text-violet-300", liquid: "text-teal-600 dark:text-teal-300", humidity: "text-emerald-600 dark:text-emerald-300",
   };
+  const arduinoSourceLabels: Record<string, string> = {
+    ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
+  };
 
   let anyOnline = false;
   const groups: DeviceGroup[] = [];
 
   for (const dev of devices) {
     if (dev.online) anyOnline = true;
+    const isArduino = dev.deviceType?.startsWith("arduino") === true;
 
     const roles = dev.sensorRoles || {};
     const sensors: SensorReading[] = [];
@@ -171,13 +179,23 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     for (const s of dev.sensors) {
       const sensorKey = `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
       const role = roles[sensorKey];
-      if (!role) continue;
-      const label = roleLabels[role] || s.label;
-      const isTemp = s.type === "temperature";
-      const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
-      const value = numValue != null ? numValue.toFixed(1) : "—";
-      const unit = isTemp ? "°F" : "%";
-      sensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-600 dark:text-slate-300", deviceName: dev.name });
+
+      if (isArduino) {
+        const label = s.label || arduinoSourceLabels[s.source || ""] || s.source || `Sensor ${s.id}`;
+        const isTemp = s.type === "temperature";
+        const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
+        const value = numValue != null ? numValue.toFixed(1) : "—";
+        const unit = isTemp ? "°F" : "%";
+        sensors.push({ role: role || s.source || "sensor", label, value, numValue, unit, colorClass: "text-slate-600 dark:text-slate-300", deviceName: dev.name });
+      } else {
+        if (!role) continue;
+        const label = roleLabels[role] || s.label;
+        const isTemp = s.type === "temperature";
+        const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
+        const value = numValue != null ? numValue.toFixed(1) : "—";
+        const unit = isTemp ? "°F" : "%";
+        sensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-600 dark:text-slate-300", deviceName: dev.name });
+      }
     }
 
     let state: string | null = null;
@@ -203,14 +221,16 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     groups.push({
       deviceId: dev.deviceId,
       name: dev.name,
+      deviceType: dev.deviceType,
       online: dev.online,
-      voltage: dev.voltage,
-      power: dev.apower,
+      voltage: isArduino ? null : dev.voltage,
+      power: isArduino ? (dev.ctClamp?.watts ?? dev.apower) : dev.apower,
       healthScore: dev.healthScore ?? null,
       sensors,
       state,
       coolingSplit,
       aiState: devAiState,
+      ctClamp: dev.ctClamp ?? null,
     });
   }
 
@@ -399,7 +419,13 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
         {group.power != null && group.power > 0 && (
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <Activity className="w-3 h-3 text-blue-500 dark:text-blue-400" />
-            {group.power.toFixed(0)}W
+            {group.power.toFixed(0)}W{group.deviceType?.startsWith("arduino") ? " (CT)" : ""}
+          </div>
+        )}
+        {group.deviceType?.startsWith("arduino") && group.ctClamp && group.ctClamp.amps > 0 && (
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Zap className="w-3 h-3 text-purple-500 dark:text-purple-400" />
+            {group.ctClamp.amps.toFixed(2)}A
           </div>
         )}
         {group.healthScore != null && (

@@ -1053,6 +1053,7 @@ Example response:
           return {
             deviceId: dev.id,
             name: dev.name,
+            deviceType: dev.deviceType,
             sensorRoles: dev.sensorRoles || {},
             sensors: ls?.sensors || [],
             online: ls?.online === true,
@@ -1061,6 +1062,7 @@ Example response:
             healthScore: dev.healthScore ?? 100,
             remoteEnabled: dev.webhookConfigured === "true" || dev.cloudEnabled === "true",
             aiState: ls?.aiState ?? null,
+            ctClamp: ls?.ctClamp ?? null,
           };
         });
 
