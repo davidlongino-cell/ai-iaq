@@ -21,7 +21,7 @@
 
 // --- Pin assignments ---
 #define PIN_DS18B20       2
-#define PIN_DHT22         4
+#define PIN_DHT22         5
 #define PIN_CT_CLAMP      A0
 #define PIN_PRESSURE_1    A1
 #define PIN_PRESSURE_2    A2
