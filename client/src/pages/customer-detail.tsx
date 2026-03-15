@@ -120,7 +120,19 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
     if (isNewDevice && !deviceName) return;
     setStep("sending");
     try {
-      let targetDeviceId: string;
+      const { sendWifiConfig } = await import("@/lib/arduino-ble");
+      const result = await sendWifiConfig(selectedBle.deviceId, {
+        ssid: wifiSsid,
+        password: wifiPass,
+        serverHost: "hvacpro.replit.app",
+        deviceId: "pending",
+      });
+
+      if (!result.success) {
+        toast({ title: "Send failed", description: result.error || "Could not send config. Try again.", variant: "destructive" });
+        setStep("configure");
+        return;
+      }
 
       if (isNewDevice) {
         const resp = await apiRequest("POST", "/api/shelly/devices", {
@@ -129,28 +141,12 @@ function ArduinoBleSetup({ customerId, onDone, onBack }: { customerId: string; o
           deviceType: "arduino_r4",
           customerId,
         });
-        const device = await resp.json();
-        targetDeviceId = device.id;
-      } else {
-        targetDeviceId = selectedExisting.id;
+        await resp.json();
       }
 
-      const { sendWifiConfig } = await import("@/lib/arduino-ble");
-      const result = await sendWifiConfig(selectedBle.deviceId, {
-        ssid: wifiSsid,
-        password: wifiPass,
-        serverHost: "hvacpro.replit.app",
-        deviceId: targetDeviceId,
-      });
-
-      if (result.success) {
-        setStep("done");
-        toast({ title: "Arduino configured!", description: "WiFi credentials sent. Device will connect shortly." });
-        setTimeout(() => onDone(), 2000);
-      } else {
-        toast({ title: "Send failed", description: result.error || "Could not send config. Try again.", variant: "destructive" });
-        setStep("configure");
-      }
+      setStep("done");
+      toast({ title: "Arduino configured!", description: "WiFi credentials sent. Device will connect shortly." });
+      setTimeout(() => onDone(), 2000);
     } catch (e: any) {
       toast({ title: "Setup failed", description: e.message, variant: "destructive" });
       setStep("configure");
