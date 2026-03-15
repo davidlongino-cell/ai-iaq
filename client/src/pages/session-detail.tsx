@@ -42,13 +42,15 @@ import type { TestSession, Reading, DiagnosticResult, AirflowReading } from "@sh
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { calculatePerformance } from "@/lib/hvac-diagnostics";
-import { FadeIn, ProgressTimeline, UpdateDot } from "@/components/ui-enhancements";
+import { FadeIn, ProgressTimeline, UpdateDot, useFeatureDot } from "@/components/ui-enhancements";
 
 export default function SessionDetail() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
   const goBack = useGoBack("/sessions");
   const { toast } = useToast();
+  const progressDot = useFeatureDot("session-progress");
+  useEffect(() => { progressDot.markSeen(); }, []);
 
   const { data: session, isLoading: loadingSession } = useQuery<TestSession>({
     queryKey: ["/api/sessions", id],
@@ -359,7 +361,7 @@ export default function SessionDetail() {
 
         <FadeIn delay={100}>
           <Card className="relative">
-            <UpdateDot />
+            <UpdateDot show={progressDot.show} />
             <CardContent className="p-4">
               <ProgressTimeline
                 steps={[

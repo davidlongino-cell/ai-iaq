@@ -15,8 +15,7 @@ import {
   TrendingUp,
   AlertTriangle,
 } from "lucide-react";
-import { AnimatedNumber, FadeIn, StaggeredList, PulseIndicator, SkeletonCard, FloatingActionButton, UpdateDot } from "@/components/ui-enhancements";
-import { useState } from "react";
+import { AnimatedNumber, FadeIn, StaggeredList, PulseIndicator, SkeletonCard, FloatingActionButton, UpdateDot, useFeatureDot } from "@/components/ui-enhancements";
 
 interface DashboardSummary {
   activeSessions: number;
@@ -43,7 +42,11 @@ interface DashboardSummary {
 
 export default function Dashboard() {
   const [, navigate] = useLocation();
-  const [showUpdates] = useState(true);
+  const activeDot = useFeatureDot("dashboard-active");
+  const completedDot = useFeatureDot("dashboard-completed");
+  const warningsDot = useFeatureDot("dashboard-warnings");
+  const failuresDot = useFeatureDot("dashboard-failures");
+  const recentDot = useFeatureDot("dashboard-recent");
   const { data, isLoading, isError, error, refetch } = useQuery<DashboardSummary>({
     queryKey: ["/api/dashboard/summary"],
   });
@@ -80,8 +83,8 @@ export default function Dashboard() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <FadeIn delay={50}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions?status=active")} data-testid="card-active-sessions">
-              <UpdateDot show={showUpdates} />
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => { activeDot.markSeen(); navigate("/sessions?status=active"); }} data-testid="card-active-sessions">
+              <UpdateDot show={activeDot.show} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
@@ -108,8 +111,8 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={100}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/sessions?status=completed")} data-testid="card-completed-sessions">
-              <UpdateDot show={showUpdates} />
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => { completedDot.markSeen(); navigate("/sessions?status=completed"); }} data-testid="card-completed-sessions">
+              <UpdateDot show={completedDot.show} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
@@ -133,8 +136,8 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={150}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics?status=warning")} data-testid="card-warnings">
-              <UpdateDot show={showUpdates} />
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => { warningsDot.markSeen(); navigate("/diagnostics?status=warning"); }} data-testid="card-warnings">
+              <UpdateDot show={warningsDot.show} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
@@ -161,8 +164,8 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={200}>
-            <Card className="hover-elevate cursor-pointer relative" onClick={() => navigate("/diagnostics?status=fail")} data-testid="card-failures">
-              <UpdateDot show={showUpdates} />
+            <Card className="hover-elevate cursor-pointer relative" onClick={() => { failuresDot.markSeen(); navigate("/diagnostics?status=fail"); }} data-testid="card-failures">
+              <UpdateDot show={failuresDot.show} />
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-3">
@@ -191,8 +194,8 @@ export default function Dashboard() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <FadeIn delay={250}>
-            <Card className="relative">
-              <UpdateDot show={showUpdates} />
+            <Card className="relative" onClick={() => recentDot.markSeen()}>
+              <UpdateDot show={recentDot.show} />
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-1">
                   <CardTitle className="text-base">Recent Test Sessions</CardTitle>
@@ -255,8 +258,8 @@ export default function Dashboard() {
           </FadeIn>
 
           <FadeIn delay={300}>
-            <Card className="relative">
-              <UpdateDot show={showUpdates} />
+            <Card className="relative" onClick={() => recentDot.markSeen()}>
+              <UpdateDot show={recentDot.show} />
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-1">
                   <CardTitle className="text-base">Recent Diagnostics</CardTitle>

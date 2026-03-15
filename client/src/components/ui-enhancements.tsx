@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 
 export function AnimatedNumber({ value, duration = 600 }: { value: number; duration?: number }) {
   const [display, setDisplay] = useState(0);
@@ -68,6 +68,34 @@ export function PulseIndicator({ active, color = "emerald" }: { active: boolean;
       <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${colorClasses[color] || colorClasses.emerald}`} />
     </span>
   );
+}
+
+const SEEN_KEY = "ai-iaq-seen-features";
+const FEATURE_VERSION = "2";
+
+function getSeenFeatures(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}");
+  } catch { return {}; }
+}
+
+export function markFeatureSeen(featureId: string) {
+  const seen = getSeenFeatures();
+  seen[featureId] = FEATURE_VERSION;
+  localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+}
+
+export function isFeatureSeen(featureId: string): boolean {
+  return getSeenFeatures()[featureId] === FEATURE_VERSION;
+}
+
+export function useFeatureDot(featureId: string): { show: boolean; markSeen: () => void } {
+  const [show, setShow] = useState(!isFeatureSeen(featureId));
+  const markSeen = useCallback(() => {
+    markFeatureSeen(featureId);
+    setShow(false);
+  }, [featureId]);
+  return { show, markSeen };
 }
 
 export function UpdateDot({ show = true }: { show?: boolean }) {

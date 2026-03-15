@@ -7,13 +7,15 @@ import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Dow
 import { useState, useEffect } from "react";
 import { resolveUrl } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { FadeIn, UpdateDot } from "@/components/ui-enhancements";
+import { FadeIn, UpdateDot, useFeatureDot } from "@/components/ui-enhancements";
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
   const [jobberStatus, setJobberStatus] = useState<{ configured: boolean; connected: boolean } | null>(null);
   const [jobberLoading, setJobberLoading] = useState(false);
+  const guideDot = useFeatureDot("settings-guide");
+  useEffect(() => { guideDot.markSeen(); }, []);
 
   const fetchJobberStatus = () => {
     fetch(resolveUrl("/api/jobber/status"))
@@ -88,7 +90,7 @@ export default function Settings() {
         {showTour && (
           <FadeIn delay={50}>
             <Card className="border-primary/30 bg-primary/5 relative">
-              <UpdateDot />
+              <UpdateDot show={guideDot.show} />
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-sm flex items-center gap-2">
