@@ -2839,6 +2839,21 @@ Example response:
     }
   });
 
+  app.get("/api/admin/all-devices", async (_req, res) => {
+    try {
+      const devices = await db.select({
+        id: shellyDevices.id,
+        name: shellyDevices.name,
+        deviceType: shellyDevices.deviceType,
+        deviceIp: shellyDevices.deviceIp,
+        customerId: shellyDevices.customerId,
+      }).from(shellyDevices).orderBy(shellyDevices.name);
+      res.json(devices);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.patch("/api/shelly/devices/:id", async (req, res) => {
     try {
       const updates: any = {};
