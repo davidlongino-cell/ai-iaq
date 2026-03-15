@@ -73,6 +73,9 @@ interface RawValues {
   suction_line_temp_f: number | null;
   liquid_line_temp_f: number | null;
   return_air_rh: number | null;
+  total_static_inwc: number | null;
+  supply_static_inwc: number | null;
+  return_static_inwc: number | null;
   heat_strip_current_a: number;
   blower_call: boolean;
   cool_call: boolean;
@@ -154,10 +157,14 @@ function collectRawValues(
   const sensors: Array<{ id: number; type: string; tC: number | null; tF: number | null; rh: number | null }> =
     pushData.sensors || [];
 
+  const allSensors: Array<any> = pushData.sensors || [];
   const roleToSensor = new Map<string, any>();
   if (sensorRoles) {
     for (const [sensorKey, role] of Object.entries(sensorRoles)) {
-      const sensor = sensors.find((s) => `${s.type}:${s.id}` === sensorKey || `temperature:${s.id}` === sensorKey);
+      const sensor = allSensors.find((s: any) => {
+        const typeKey = s.type === "static_pressure" ? `static_pressure:${s.id}` : `${s.type === "temperature" ? "temperature" : "humidity"}:${s.id}`;
+        return typeKey === sensorKey || `temperature:${s.id}` === sensorKey;
+      });
       if (sensor) roleToSensor.set(role, sensor);
     }
   }
@@ -167,6 +174,14 @@ function collectRawValues(
   let suction_line_temp_f = roleToSensor.get("suction")?.tF ?? null;
   let liquid_line_temp_f = roleToSensor.get("liquid")?.tF ?? null;
   let return_air_rh = roleToSensor.get("humidity")?.rh ?? null;
+  let total_static_inwc = roleToSensor.get("total_static")?.inWC ?? null;
+  let supply_static_inwc = roleToSensor.get("supply_static")?.inWC ?? null;
+  let return_static_inwc = roleToSensor.get("return_static")?.inWC ?? null;
+
+  if (total_static_inwc == null) {
+    const staticSensor = sensors.find((s: any) => s.type === "static_pressure" && s.inWC != null);
+    if (staticSensor) total_static_inwc = (staticSensor as any).inWC;
+  }
 
   const cal = config.calibration;
   if (cal?.temperature_offsets_f) {
@@ -214,14 +229,20 @@ function collectRawValues(
     ? return_air_temp_f - supply_air_temp_f : null;
   const inferCooling = !cool_call && !compressor_call && blower_call && delta_t != null && delta_t > 10 && heat_strip_current_a <= onThreshold;
 
+  const hasStaticPressure = total_static_inwc != null && Math.abs(total_static_inwc) > 0.05;
+  const inferBlowerFromStatic = hasStaticPressure && !blower_call;
+
   return {
     return_air_temp_f,
     supply_air_temp_f,
     suction_line_temp_f,
     liquid_line_temp_f,
     return_air_rh,
+    total_static_inwc,
+    supply_static_inwc,
+    return_static_inwc,
     heat_strip_current_a: Math.max(0, heat_strip_current_a),
-    blower_call: blower_call || inferCooling,
+    blower_call: blower_call || inferCooling || inferBlowerFromStatic,
     cool_call: cool_call || inferCooling,
     heat_call: heat_strip_current_a > onThreshold || (explicitHeat ?? false),
     compressor_call: compressor_call || inferCooling,
@@ -229,7 +250,7 @@ function collectRawValues(
     indoor_temp_f: pushData.indoor_temp_f ?? null,
     filter_runtime_hours: pushData.filter_runtime_hours ?? null,
     has_thermostat_signals: hasThermostatSignals,
-    has_power_data: hasPowerData,
+    has_power_data: hasPowerData || hasStaticPressure,
   };
 }
 
@@ -256,6 +277,7 @@ function inferStateTempOnly(raw: RawValues, config: EquipmentConfig): string {
   const ra = raw.return_air_temp_f;
   const sa = raw.supply_air_temp_f;
   const suction = raw.suction_line_temp_f;
+  const hasStaticPressure = raw.total_static_inwc != null && Math.abs(raw.total_static_inwc) > 0.05;
 
   if (ra == null || sa == null) return "unknown";
 
@@ -264,12 +286,14 @@ function inferStateTempOnly(raw: RawValues, config: EquipmentConfig): string {
   const coolTrigger = getThreshold(config, "state_cooling_split_trigger_f");
   const heatTrigger = getThreshold(config, "state_heating_split_trigger_f");
 
-  if (Math.abs(dt) < deadband) return "off_or_fan_only";
   if ((ra - sa) >= coolTrigger) return "cooling";
   if ((sa - ra) >= heatTrigger) return "heating";
   if (suction != null && suction < (ra - 8)) return "cooling";
+  if (Math.abs(dt) < deadband) {
+    return hasStaticPressure ? "fan_only" : "off_or_fan_only";
+  }
 
-  return "unknown";
+  return hasStaticPressure ? "fan_only" : "unknown";
 }
 
 const HEATING_STATES = new Set(["heating", "aux_heat", "aux_heat_expected", "heatpump_heating", "defrost_or_mixed_heat", "electric_heat_or_aux"]);

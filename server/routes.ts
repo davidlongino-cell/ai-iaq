@@ -3184,6 +3184,15 @@ Example response:
         })
         .catch(() => {});
 
+      const { runPredictiveAnalysis } = await import("./predictive-engine");
+      runPredictiveAnalysis(
+        device.id,
+        { ...lastStatus, sensors: sensorData },
+        sensorRoles,
+        (device as any).equipmentConfig ?? null,
+        device.customerId
+      ).catch((err: any) => console.error(`[predictive] Arduino analysis error for ${device.name}:`, err.message));
+
       const responseData: any = { ok: true, sensorsReceived: sensorData.length, ctAmps, ctWatts };
       if (existingLastStatus.recalibrateStatic) {
         responseData.recalibrate = true;
