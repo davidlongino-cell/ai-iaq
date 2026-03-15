@@ -29,6 +29,7 @@ import {
   equipment,
   airflowReadings,
   brainMemories,
+  commissioningBaselines,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, sql, ilike, or } from "drizzle-orm";
@@ -133,6 +134,8 @@ export class DatabaseStorage implements IStorage {
     await db.delete(readings).where(eq(readings.sessionId, id));
     await db.delete(sessionImages).where(eq(sessionImages.sessionId, id));
     await db.delete(reports).where(eq(reports.sessionId, id));
+    await db.delete(airflowReadings).where(eq(airflowReadings.sessionId, id));
+    await db.delete(commissioningBaselines).where(eq(commissioningBaselines.sessionId, id));
     await db.delete(testSessions).where(eq(testSessions.id, id));
   }
 

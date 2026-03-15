@@ -87,6 +87,7 @@ export default function SessionDetail() {
   const [baselineSaving, setBaselineSaving] = useState(false);
   const [showBaselinePrompt, setShowBaselinePrompt] = useState(false);
   const [pendingReportId, setPendingReportId] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const { data: sessionBaseline } = useQuery<any>({
     queryKey: ["/api/commissioning/session", id],
@@ -178,6 +179,22 @@ export default function SessionDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
       toast({ title: "Session Reopened", description: "You can now edit readings and add new data." });
+    },
+  });
+
+  const deleteSessionMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/sessions/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions?slim=true"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reports"] });
+      toast({ title: "Session Deleted", description: "Session and all related data have been removed." });
+      navigate("/sessions");
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
     },
   });
 
@@ -346,6 +363,15 @@ export default function SessionDetail() {
             >
               <FileText className="w-4 h-4 mr-2" />
               {generateReportMutation.isPending ? "Generating..." : "Generate Report"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+              onClick={() => setShowDeleteConfirm(true)}
+              data-testid="button-delete-session"
+            >
+              <Trash2 className="w-4 h-4" />
             </Button>
             <Button
               variant="outline"
@@ -1360,6 +1386,37 @@ export default function SessionDetail() {
               data-testid="button-confirm-complete"
             >
               {completeDialogCustomerId ? "Link & Complete" : "Complete Without Customer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <DialogContent className="sm:max-w-md" data-testid="dialog-delete-session">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="w-5 h-5" />
+              Delete Session?
+            </DialogTitle>
+            <DialogDescription>
+              This will permanently delete this session and all associated readings, diagnostics, images, and reports. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setShowDeleteConfirm(false)} data-testid="button-cancel-delete">
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setShowDeleteConfirm(false);
+                deleteSessionMutation.mutate();
+              }}
+              disabled={deleteSessionMutation.isPending}
+              data-testid="button-confirm-delete"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              {deleteSessionMutation.isPending ? "Deleting..." : "Delete Session"}
             </Button>
           </DialogFooter>
         </DialogContent>
