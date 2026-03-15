@@ -30,7 +30,6 @@ import {
 const mainNavItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
   { title: "Active Jobs", url: "/active-jobs", icon: Radio },
-  { title: "AI Brain", url: "/brain", icon: Brain },
   { title: "Monitoring", url: "/monitoring", icon: Monitor },
   { title: "Alerts", url: "/alerts", icon: Bell },
 ];
@@ -44,6 +43,7 @@ const workNavItems = [
 ];
 
 const systemNavItems = [
+  { title: "AI Brain", url: "/brain", icon: Brain },
   { title: "Settings", url: "/settings", icon: Settings },
 ];
 
