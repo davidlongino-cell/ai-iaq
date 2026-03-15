@@ -401,15 +401,20 @@ ${dataLines.join("\n")}
 Classify into exactly ONE state and provide a short technician insight (1 sentence).
 
 IMPORTANT classification rules:
-- Static pressure (inWC) above 0.05 inWC indicates the blower is running and there IS airflow. The system is NOT off/idle if static pressure is significant.
-- Use supply/return temperature split along with static pressure to determine state:
-  - Cooling: supply significantly cooler than return (typically 15-22°F split), suction line cold
-  - Heating: supply warmer than return (significant split)
-  - Fan only: blower running (static pressure > 0.05 or small temp split) but no active heating or cooling. Supply ≈ return with minimal split (< 8°F).
-  - Idle/standby: no meaningful temperature differential AND no static pressure (< 0.05 inWC) AND no CT clamp draw
+- ALWAYS classify with whatever data is available. Never refuse to classify. If you only have return air temp, classify as "standby" (if temp is stable/room temp range) or "running_unknown" (if temp suggests activity).
+- If you have supply AND return temperatures, you MUST classify based on temperature split — do NOT say data is insufficient:
+  - Cooling: supply significantly cooler than return (typically 15-22°F split), or suction line is cold
+  - Heating: supply warmer than return (split > 8°F), or liquid/suction lines are warm
+  - Fan only: small temp split (< 8°F) with blower running
+- Static pressure (inWC) above 0.05 inWC indicates the blower is running and there IS airflow.
 - CT clamp reading 0A does NOT necessarily mean the system is off — it may only monitor the condenser. Check static pressure and temperature split before concluding the system is off.
+- Idle/standby: no meaningful temperature differential AND no static pressure AND no CT clamp draw
 
-States: "cooling" (active cooling cycle), "heating" (active heating cycle), "fan_only" (blower running, no compressor), "defrost" (defrost cycle), "standby" (system idle, no activity), "idle" (system off), "running_unknown" (unclear mode from available data)${includeDeviceTemp ? ', "overheat_alert" (device temp dangerously high)' : ""}
+States: "cooling", "heating", "fan_only", "defrost", "standby", "idle", "running_unknown"${includeDeviceTemp ? ', "overheat_alert"' : ""}
+
+LABEL rules — the "label" field MUST be one of these exact values:
+cooling → "Cooling Mode", heating → "Heating Mode", fan_only → "Fan Only Mode", defrost → "Defrost Cycle", standby → "Standby", idle → "Idle", running_unknown → "Monitoring"${includeDeviceTemp ? ', overheat_alert → "OVERHEAT ALERT"' : ""}
+NEVER use labels like "Data Insufficient" or "Unknown" — always pick the best-fit state.
 
 Respond: {"state":"...","label":"...","insight":"...","confidence":"high|medium|low"}`;
 

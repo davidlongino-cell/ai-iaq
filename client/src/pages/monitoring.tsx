@@ -336,7 +336,9 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
     running_high: "Running — High Load", running: "Running", running_unknown: "Running",
     standby: "Standby", idle: "Idle", unknown: "Active",
   };
-  const stateLabel = group.aiState?.label || (group.state ? stateLabels[group.state] || group.state : null);
+  const aiLabel = group.aiState?.label;
+  const sanitizedAiLabel = aiLabel && !/insufficient|unknown|unavailable|cannot|missing/i.test(aiLabel) ? aiLabel : null;
+  const stateLabel = sanitizedAiLabel || (group.state ? stateLabels[group.state] || group.state : null);
   const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
   const warningStates = ["standby", "fan_only", "off_or_fan_only", "overheat_alert"];
   const stateGradient = isCooling ? "from-blue-600 to-cyan-500"
@@ -492,7 +494,9 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
     running_high: "Running", running: "Running", running_unknown: "Running",
     standby: "Standby", idle: "Idle", unknown: "Active",
   };
-  const stateLabel = primaryAi?.label || (anyState ? custStateLabels[anyState] || null : null);
+  const custAiLabel = primaryAi?.label;
+  const sanitizedCustAiLabel = custAiLabel && !/insufficient|unknown|unavailable|cannot|missing/i.test(custAiLabel) ? custAiLabel : null;
+  const stateLabel = sanitizedCustAiLabel || (anyState ? custStateLabels[anyState] || null : null);
   const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
   const stateGradient = anyState === "cooling" ? "from-blue-600 to-cyan-500"
     : anyState === "heating" ? "from-orange-600 to-amber-500"
