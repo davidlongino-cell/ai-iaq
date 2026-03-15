@@ -156,7 +156,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
 
   const roleLabels: Record<string, string> = { supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity" };
   const roleColors: Record<string, string> = {
-    supply: "text-cyan-300", return: "text-blue-300", suction: "text-violet-300", liquid: "text-teal-300", humidity: "text-emerald-300",
+    supply: "text-cyan-600 dark:text-cyan-300", return: "text-blue-600 dark:text-blue-300", suction: "text-violet-600 dark:text-violet-300", liquid: "text-teal-600 dark:text-teal-300", humidity: "text-emerald-600 dark:text-emerald-300",
   };
 
   let anyOnline = false;
@@ -177,7 +177,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
       const value = numValue != null ? numValue.toFixed(1) : "—";
       const unit = isTemp ? "°F" : "%";
-      sensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-300", deviceName: dev.name });
+      sensors.push({ role, label, value, numValue, unit, colorClass: roleColors[role] || "text-slate-600 dark:text-slate-300", deviceName: dev.name });
     }
 
     let state: string | null = null;
@@ -266,13 +266,13 @@ function SensorTile({ label, value, unit, colorClass, icon }: {
     supply: "🌬️", return: "🔄", suction: "❄️", liquid: "💧", humidity: "💦",
   };
   return (
-    <div className="bg-slate-800/60 rounded-lg p-3 border border-slate-700/50 backdrop-blur-sm">
+    <div className="bg-muted/60 dark:bg-slate-800/60 rounded-lg p-3 border border-border/50 dark:border-slate-700/50 backdrop-blur-sm">
       <div className="flex items-center gap-1.5 mb-1">
         <span className="text-sm">{iconMap[icon] || "🌡️"}</span>
-        <span className="text-[10px] text-slate-400 uppercase tracking-wider font-medium">{label}</span>
+        <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">{label}</span>
       </div>
       <p className={`text-xl font-bold tabular-nums ${colorClass}`}>
-        {value}<span className="text-xs text-slate-500 font-normal ml-0.5">{unit}</span>
+        {value}<span className="text-xs text-muted-foreground font-normal ml-0.5">{unit}</span>
       </p>
     </div>
   );
@@ -319,16 +319,16 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
   return (
     <div className="px-4 pb-3">
       <div className="flex items-center gap-2 mb-2">
-        <Monitor className="w-3.5 h-3.5 text-slate-500" />
-        <span className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">{group.name}</span>
+        <Monitor className="w-3.5 h-3.5 text-muted-foreground" />
+        <span className="text-[11px] font-semibold text-foreground/80 dark:text-slate-300 uppercase tracking-wider">{group.name}</span>
         {group.online ? (
           <span className="flex items-center gap-1 text-[9px] font-medium text-emerald-400 ml-auto">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             Live
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-[9px] font-medium text-slate-500 ml-auto">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+          <span className="flex items-center gap-1 text-[9px] font-medium text-muted-foreground ml-auto">
+            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground" />
             Last Known
           </span>
         )}
@@ -341,13 +341,13 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
           <span className={`text-[8px] px-1 py-0.5 rounded ${
             group.aiState.confidence === "high" ? "text-emerald-400 bg-emerald-400/10" :
             group.aiState.confidence === "medium" ? "text-amber-400 bg-amber-400/10" :
-            "text-slate-400 bg-slate-400/10"
+            "text-muted-foreground bg-muted"
           }`}>AI</span>
         )}
       </div>
 
       {group.aiState?.insight && (
-        <p className="text-[10px] text-slate-400 italic mb-2 px-0.5 leading-tight" data-testid={`ai-insight-${group.deviceId}`}>
+        <p className="text-[10px] text-muted-foreground italic mb-2 px-0.5 leading-tight" data-testid={`ai-insight-${group.deviceId}`}>
           {group.aiState.insight}
         </p>
       )}
@@ -376,7 +376,7 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
           </div>
         )}
         {liveEer == null && tonnage && group.power != null && group.power <= 50 && (
-          <div className="flex items-center gap-1 text-[10px] text-slate-500">
+          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <Gauge className="w-3 h-3" />
             Idle — EER at runtime
           </div>
@@ -391,14 +391,14 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer }: { group: Devic
           </div>
         )}
         {group.voltage != null && (
-          <div className="flex items-center gap-1 text-xs text-slate-400">
-            <Zap className="w-3 h-3 text-amber-400" />
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Zap className="w-3 h-3 text-amber-500 dark:text-amber-400" />
             {group.voltage.toFixed(1)}V
           </div>
         )}
         {group.power != null && group.power > 0 && (
-          <div className="flex items-center gap-1 text-xs text-slate-400">
-            <Activity className="w-3 h-3 text-blue-400" />
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Activity className="w-3 h-3 text-blue-500 dark:text-blue-400" />
             {group.power.toFixed(0)}W
           </div>
         )}
@@ -460,7 +460,7 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
 
   return (
     <div
-      className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800/95 to-slate-900 border border-slate-700/50 overflow-hidden group hover:border-slate-600/70 transition-all duration-300 shadow-lg shadow-black/20"
+      className="rounded-2xl bg-card border border-border overflow-hidden group hover:border-border/80 transition-all duration-300 shadow-lg dark:bg-gradient-to-br dark:from-slate-900 dark:via-slate-800/95 dark:to-slate-900 dark:border-slate-700/50 dark:hover:border-slate-600/70 dark:shadow-black/20"
       data-testid={`card-monitor-${customer.id}`}
     >
       <div
@@ -472,7 +472,7 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h3
-                className="font-bold text-base text-white truncate hover:text-violet-300 hover:underline transition-colors"
+                className="font-bold text-base text-foreground truncate hover:text-violet-500 dark:hover:text-violet-300 hover:underline transition-colors"
                 data-testid={`text-customer-name-${customer.id}`}
                 onClick={(e) => { e.stopPropagation(); nav(`/customers/${customer.id}`); }}
               >
@@ -484,8 +484,8 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
                   Live
                 </span>
               ) : (
-                <span className="flex items-center gap-1 text-[10px] font-medium text-slate-500">
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                <span className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground" />
                   Offline
                 </span>
               )}
@@ -495,8 +495,8 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">{equipDesc}</p>
-            <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
+            <p className="text-[11px] text-muted-foreground mt-0.5">{equipDesc}</p>
+            <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
               <span>{groups.length} monitor{groups.length !== 1 ? "s" : ""}</span>
               <span>{allSensors.length} sensor{allSensors.length !== 1 ? "s" : ""}</span>
               {bestEer != null && (
@@ -506,7 +506,7 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
                 </span>
               )}
               {bestEer == null && tonnage && totalPower <= 50 && (
-                <span className="flex items-center gap-0.5 text-slate-500">
+                <span className="flex items-center gap-0.5 text-muted-foreground">
                   <Gauge className="w-3 h-3" />
                   Idle
                 </span>
@@ -522,7 +522,7 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
           <div className="flex items-center gap-2 shrink-0 ml-3">
             <div className="relative w-12 h-12" data-testid={`gauge-grade-${customer.id}`}>
               <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#1e293b" strokeWidth="3" />
+                <circle cx="18" cy="18" r="14" fill="none" className="stroke-muted" strokeWidth="3" />
                 <circle
                   cx="18" cy="18" r="14" fill="none"
                   stroke={gradeStroke}
@@ -532,34 +532,34 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
                 />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center">
-                <span className={`text-sm font-bold ${operatingGrade != null ? getGradeColor(operatingGrade) : "text-slate-500"}`}>
+                <span className={`text-sm font-bold ${operatingGrade != null ? getGradeColor(operatingGrade) : "text-muted-foreground"}`}>
                   {operatingGrade ?? "—"}
                 </span>
               </div>
             </div>
-            {expanded ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+            {expanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
           </div>
         </div>
       </div>
 
       {expanded && (
         <>
-          {groups.length > 1 && <div className="mx-4 border-t border-slate-700/40" />}
+          {groups.length > 1 && <div className="mx-4 border-t border-border/40" />}
 
           {groups.map((group, idx) => (
             <div key={group.deviceId}>
-              {idx > 0 && <div className="mx-4 border-t border-dashed border-slate-700/30 my-1" />}
+              {idx > 0 && <div className="mx-4 border-t border-dashed border-border/30 my-1" />}
               <DeviceSection group={group} customerId={customer.id} tonnage={tonnage} ratedSeer={ratedSeer} />
             </div>
           ))}
 
           <div
-            className="px-4 py-2 flex items-center justify-center gap-1.5 border-t border-slate-700/30 cursor-pointer hover:bg-slate-800/50 transition-colors"
+            className="px-4 py-2 flex items-center justify-center gap-1.5 border-t border-border/30 cursor-pointer hover:bg-muted/50 transition-colors"
             onClick={onNavigate}
             data-testid={`link-device-monitor-${customer.id}`}
           >
-            <span className="text-[11px] text-slate-400 font-medium">View Device Monitor</span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+            <span className="text-[11px] text-muted-foreground font-medium">View Device Monitor</span>
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
           </div>
         </>
       )}
@@ -601,13 +601,13 @@ export default function Monitoring() {
     <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold flex items-center gap-2 text-white" data-testid="text-monitoring-title">
+          <h1 className="text-xl font-bold flex items-center gap-2 text-foreground" data-testid="text-monitoring-title">
             <Monitor className="w-5 h-5" />
             Live Monitoring
           </h1>
-          <p className="text-[11px] text-slate-400 mt-0.5">Real-time HVAC system health</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">Real-time HVAC system health</p>
         </div>
-        <Badge variant="outline" className="text-[10px] border-slate-600 text-slate-400">
+        <Badge variant="outline" className="text-[10px]">
           <Signal className="w-3 h-3 mr-1" />
           Auto-refresh 10s
         </Badge>
@@ -656,7 +656,7 @@ export default function Monitoring() {
                 placeholder="Search customers..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-700 bg-slate-800/50 text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-500/50"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50"
                 data-testid="input-search-monitoring"
               />
             </div>
@@ -678,10 +678,10 @@ export default function Monitoring() {
           </div>
 
           {sorted.length === 0 && (
-            <div className="rounded-2xl bg-slate-800/50 border border-slate-700/50 p-8 text-center">
-              <Monitor className="w-10 h-10 mx-auto mb-3 text-slate-600" />
-              <p className="text-sm text-slate-400">No monitored systems found</p>
-              <p className="text-xs text-slate-500 mt-1">Add Shelly devices to customers to enable monitoring</p>
+            <div className="rounded-2xl bg-muted/50 border border-border/50 p-8 text-center">
+              <Monitor className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">No monitored systems found</p>
+              <p className="text-xs text-muted-foreground/70 mt-1">Add Shelly devices to customers to enable monitoring</p>
             </div>
           )}
         </>

@@ -17,6 +17,7 @@ import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
 import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured, autoLinkAllDevices } from "./shelly-cloud";
+import { captureSessionMemory, captureMonitoringMemory, getRelevantMemories } from "./brain";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -578,6 +579,10 @@ export async function registerRoutes(
       } catch (err) {
         console.error("Auto-link customer/equipment error:", err);
       }
+
+      captureSessionMemory(session).catch(err =>
+        console.error("[Brain] Async memory capture failed:", err)
+      );
     }
 
     broadcastToSession(req.params.id, { type: "session_update", session });
@@ -4040,6 +4045,14 @@ Example response:
         message: d.message,
       }));
 
+      const brainMemoryStr = await getRelevantMemories({
+        systemType: session.systemType ?? undefined,
+        refrigerantType: session.refrigerantType ?? undefined,
+        equipmentMake: session.outdoorMake ?? undefined,
+        symptoms: diagSummary.filter(d => d.status === "fail" || d.status === "warning").map(d => d.parameter),
+        limit: 5,
+      });
+
       let prompt: string;
 
       if (hasBaseline) {
@@ -4075,7 +4088,7 @@ ${JSON.stringify(currentValues)}
 
 DIAGNOSTIC RESULTS:
 ${JSON.stringify(diagSummary)}
-
+${brainMemoryStr}
 Analyze these readings compared to the commissioning baseline. Provide:
 1. **Overall Assessment** — Is the system performing better, the same, or worse than at commissioning? Give a letter grade (A through F).
 2. **Key Trends** — What values have shifted significantly? Note direction and severity. Consider outdoor temperature differences between tests.
@@ -4097,7 +4110,7 @@ ${JSON.stringify(currentValues)}
 
 DIAGNOSTIC RESULTS:
 ${JSON.stringify(diagSummary)}
-
+${brainMemoryStr}
 Using HVAC industry standards and manufacturer specifications for this system type, provide an assumptive analysis:
 1. **Overall Assessment** — Based on industry standards for a ${systemInfo.tonnage || "unknown"}-ton ${systemInfo.systemType} system with ${systemInfo.refrigerant}, how do these readings look? Give a letter grade (A through F).
 2. **Key Observations** — What stands out as good or concerning? Compare against textbook ideal ranges.
@@ -4204,6 +4217,12 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
         }
       }
 
+      const monBrainStr = await getRelevantMemories({
+        systemType: (equipmentInfo.systemType as string) ?? undefined,
+        refrigerantType: (equipmentInfo.refrigerantType as string) ?? undefined,
+        limit: 3,
+      });
+
       let prompt: string;
       if (baseline) {
         prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. A commissioning baseline exists for this system.
@@ -4221,7 +4240,9 @@ ${JSON.stringify({
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Compare current monitoring data against the commissioning baseline. Use the equipment SEER rating and tonnage to evaluate whether power draw and capacity metrics are reasonable for this unit's rated efficiency. Account for differences in outdoor temperature. Provide a brief JSON assessment:
+Compare current monitoring data against the commissioning baseline. Use the equipment SEER rating and tonnage to evaluate whether power draw and capacity metrics are reasonable for this unit's rated efficiency. Account for differences in outdoor temperature.
+${monBrainStr}
+Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."]}`;
       } else {
         prompt = `You are an expert HVAC monitoring AI for the AI IAQ platform. No commissioning baseline exists — use assumptive industry standards.
@@ -4231,7 +4252,9 @@ ${Object.keys(equipmentInfo).length > 0 ? `EQUIPMENT: ${JSON.stringify(equipment
 LIVE MONITORING DATA:
 ${JSON.stringify(monitoringData)}
 
-Assess the current monitoring data using industry standards.${equipmentInfo.seerRating ? ` This unit is rated at ${equipmentInfo.seerRating} SEER — use that to evaluate power draw efficiency.` : ""}${equipmentInfo.tonnage ? ` Nominal capacity is ${equipmentInfo.tonnage} tons.` : ""} Provide a brief JSON assessment:
+Assess the current monitoring data using industry standards.${equipmentInfo.seerRating ? ` This unit is rated at ${equipmentInfo.seerRating} SEER — use that to evaluate power draw efficiency.` : ""}${equipmentInfo.tonnage ? ` Nominal capacity is ${equipmentInfo.tonnage} tons.` : ""}
+${monBrainStr}
+Provide a brief JSON assessment:
 {"status":"healthy|watch|concern|critical","insights":["..."],"recommendations":["..."],"note":"No commissioning baseline — analysis based on industry standards"}`;
       }
 
@@ -4250,6 +4273,56 @@ Assess the current monitoring data using industry standards.${equipmentInfo.seer
       res.json({ analysis, hasBaseline: !!baseline });
     } catch (err: any) {
       console.error("[monitoring-ai] Analysis error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/brain/memories", async (_req, res) => {
+    try {
+      const category = _req.query.category as string | undefined;
+      const systemType = _req.query.systemType as string | undefined;
+      const limit = _req.query.limit ? parseInt(_req.query.limit as string) : 100;
+      const memories = await storage.getBrainMemories({ category, systemType, limit });
+      res.json(memories);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/brain/search", async (req, res) => {
+    try {
+      const q = req.query.q as string;
+      if (!q) return res.json([]);
+      const memories = await storage.searchBrainMemories(q, 20);
+      res.json(memories);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/brain/stats", async (_req, res) => {
+    try {
+      const count = await storage.getBrainMemoryCount();
+      const memories = await storage.getBrainMemories({ limit: 1000 });
+      const categories: Record<string, number> = {};
+      const sources: Record<string, number> = {};
+      const systems: Record<string, number> = {};
+      for (const m of memories) {
+        categories[m.category] = (categories[m.category] || 0) + 1;
+        sources[m.source] = (sources[m.source] || 0) + 1;
+        if (m.systemType) systems[m.systemType] = (systems[m.systemType] || 0) + 1;
+      }
+      res.json({ totalMemories: count, categories, sources, systems });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/brain/memories/:id", async (req, res) => {
+    try {
+      await storage.deleteBrainMemory(req.params.id);
+      res.json({ ok: true });
+    } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });

@@ -17,6 +17,8 @@ import {
   type InsertEquipment,
   type AirflowReading,
   type InsertAirflowReading,
+  type BrainMemory,
+  type InsertBrainMemory,
   users,
   testSessions,
   readings,
@@ -26,9 +28,10 @@ import {
   customers,
   equipment,
   airflowReadings,
+  brainMemories,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, sql, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -72,6 +75,11 @@ export interface IStorage {
   getAirflowReadings(sessionId: string): Promise<AirflowReading[]>;
   createAirflowReading(data: InsertAirflowReading): Promise<AirflowReading>;
   deleteAirflowReading(id: string): Promise<void>;
+  createBrainMemory(data: InsertBrainMemory): Promise<BrainMemory>;
+  getBrainMemories(opts?: { category?: string; systemType?: string; refrigerantType?: string; limit?: number }): Promise<BrainMemory[]>;
+  searchBrainMemories(query: string, limit?: number): Promise<BrainMemory[]>;
+  getBrainMemoryCount(): Promise<number>;
+  deleteBrainMemory(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -283,6 +291,47 @@ export class DatabaseStorage implements IStorage {
 
   async deleteAirflowReading(id: string): Promise<void> {
     await db.delete(airflowReadings).where(eq(airflowReadings.id, id));
+  }
+
+  async createBrainMemory(data: InsertBrainMemory): Promise<BrainMemory> {
+    const [created] = await db.insert(brainMemories).values(data).returning();
+    return created;
+  }
+
+  async getBrainMemories(opts?: { category?: string; systemType?: string; refrigerantType?: string; limit?: number }): Promise<BrainMemory[]> {
+    const conditions = [];
+    if (opts?.category) conditions.push(eq(brainMemories.category, opts.category));
+    if (opts?.systemType) conditions.push(eq(brainMemories.systemType, opts.systemType));
+    if (opts?.refrigerantType) conditions.push(eq(brainMemories.refrigerantType, opts.refrigerantType));
+
+    const query = db.select().from(brainMemories);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(brainMemories.createdAt)).limit(opts?.limit ?? 100);
+    }
+    return query.orderBy(desc(brainMemories.createdAt)).limit(opts?.limit ?? 100);
+  }
+
+  async searchBrainMemories(query: string, limit: number = 10): Promise<BrainMemory[]> {
+    const pattern = `%${query}%`;
+    return db.select().from(brainMemories)
+      .where(or(
+        ilike(brainMemories.summary, pattern),
+        ilike(brainMemories.category, pattern),
+        ilike(brainMemories.systemType, pattern),
+        ilike(brainMemories.equipmentMake, pattern),
+        ilike(brainMemories.equipmentModel, pattern),
+      ))
+      .orderBy(desc(brainMemories.createdAt))
+      .limit(limit);
+  }
+
+  async getBrainMemoryCount(): Promise<number> {
+    const [result] = await db.select({ count: sql<number>`count(*)::int` }).from(brainMemories);
+    return result?.count ?? 0;
+  }
+
+  async deleteBrainMemory(id: string): Promise<void> {
+    await db.delete(brainMemories).where(eq(brainMemories.id, id));
   }
 }
 

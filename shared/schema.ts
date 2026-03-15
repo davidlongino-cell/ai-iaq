@@ -549,3 +549,28 @@ export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: jsonb("value"),
 });
+
+export const brainMemories = pgTable("brain_memories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id"),
+  customerId: varchar("customer_id"),
+  category: text("category").notNull(),
+  source: text("source").notNull(),
+  summary: text("summary").notNull(),
+  context: jsonb("context"),
+  embedding: text("embedding"),
+  systemType: text("system_type"),
+  refrigerantType: text("refrigerant_type"),
+  equipmentMake: text("equipment_make"),
+  equipmentModel: text("equipment_model"),
+  tags: text("tags").array(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertBrainMemorySchema = createInsertSchema(brainMemories).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertBrainMemory = z.infer<typeof insertBrainMemorySchema>;
+export type BrainMemory = typeof brainMemories.$inferSelect;

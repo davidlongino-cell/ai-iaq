@@ -29,6 +29,7 @@ const Monitoring = lazy(() => import("@/pages/monitoring"));
 const DeviceMonitor = lazy(() => import("@/pages/device-monitor"));
 const Alerts = lazy(() => import("@/pages/alerts"));
 const ActiveJobs = lazy(() => import("@/pages/active-jobs"));
+const BrainPage = lazy(() => import("@/pages/brain"));
 const Readings = lazy(() => import("@/pages/readings"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 
@@ -88,6 +89,7 @@ function Router() {
         <Route path="/sessions" component={Sessions} />
         <Route path="/sessions/:id" component={SessionDetail} />
         <Route path="/active-jobs" component={ActiveJobs} />
+        <Route path="/brain" component={BrainPage} />
         <Route path="/monitoring" component={Monitoring} />
         <Route path="/monitoring/:id" component={DeviceMonitor} />
         <Route path="/alerts" component={Alerts} />
