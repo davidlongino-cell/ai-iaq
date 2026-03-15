@@ -13,7 +13,7 @@
 
 // --- Server ---
 #define SERVER_HOST     "hvacpro.replit.app"
-#define DEVICE_ID       "arduino-aba-001"
+#define DEVICE_ID       "d400de13-86bc-4e12-be8c-bec3e21dec57"
 #define API_KEY         ""
 
 // --- Poll interval (ms) ---
