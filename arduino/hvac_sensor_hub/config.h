@@ -8,7 +8,7 @@
 // ============================================================
 
 // --- WiFi (leave blank to configure via BLE from the app) ---
-#define WIFI_SSID       "absolutebestair"
+#define WIFI_SSID       "Longino"
 #define WIFI_PASSWORD   "Dl$19801980"
 
 // --- Server ---
