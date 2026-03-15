@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
     cleartext: false
   },
   ios: {
-    scheme: 'HVAC Pro',
+    scheme: 'AI IAQ',
     contentInset: 'automatic',
     allowsLinkPreview: false
   },
