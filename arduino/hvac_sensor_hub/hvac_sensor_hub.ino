@@ -396,7 +396,11 @@ String buildJsonPayload() {
     sp["id"] = 600;
     sp["type"] = "static_pressure";
     sp["source"] = "mpxv7002dp";
+#if ENABLE_MPXV7002DP_RETURN
     sp["label"] = "Supply Static";
+#else
+    sp["label"] = "Total Static";
+#endif
     sp["inWC"] = round(latestData.supplyStaticInWC * 1000.0) / 1000.0;
     sp["kPa"] = round((latestData.supplyStaticInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
   }
@@ -715,7 +719,11 @@ void printReadings() {
 
 #if ENABLE_MPXV7002DP_SUPPLY
   if (latestData.supplyStaticValid) {
+#if ENABLE_MPXV7002DP_RETURN
     Serial.print("Supply Static: ");
+#else
+    Serial.print("Total Static: ");
+#endif
     Serial.print(latestData.supplyStaticInWC, 3);
     Serial.println(" inWC");
   }

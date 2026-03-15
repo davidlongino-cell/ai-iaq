@@ -2705,6 +2705,7 @@ export default function CustomerDetail() {
                             suction: "bg-purple-500/10 border-purple-500/30 text-purple-700",
                             liquid: "bg-cyan-500/10 border-cyan-500/30 text-cyan-700",
                             humidity: "bg-teal-500/10 border-teal-500/30 text-teal-700",
+                            total_static: "bg-amber-500/10 border-amber-500/30 text-amber-700",
                             supply_static: "bg-amber-500/10 border-amber-500/30 text-amber-700",
                             return_static: "bg-indigo-500/10 border-indigo-500/30 text-indigo-700",
                           };
@@ -2714,6 +2715,7 @@ export default function CustomerDetail() {
                             suction: "Suction Line",
                             liquid: "Liquid Line",
                             humidity: "Humidity",
+                            total_static: "Total Static",
                             supply_static: "Supply Static",
                             return_static: "Return Static",
                           };
@@ -2869,7 +2871,7 @@ export default function CustomerDetail() {
                                   const roleOpts = s.type === "temperature"
                                     ? [{ value: "", label: "Tap to assign role..." }, { value: "supply", label: "Supply Air" }, { value: "return", label: "Return Air" }, { value: "suction", label: "Suction Line" }, { value: "liquid", label: "Liquid Line" }]
                                     : s.type === "static_pressure"
-                                      ? [{ value: "", label: "Tap to assign role..." }, { value: "supply_static", label: "Supply Static" }, { value: "return_static", label: "Return Static" }]
+                                      ? [{ value: "", label: "Tap to assign role..." }, { value: "total_static", label: "Total Static" }, { value: "supply_static", label: "Supply Static" }, { value: "return_static", label: "Return Static" }]
                                       : [{ value: "", label: "Tap to assign role..." }, { value: "humidity", label: "Humidity (Return)" }];
                                   const displayValue = s.type === "temperature"
                                     ? `${s.tF?.toFixed(1) ?? "—"}°F`

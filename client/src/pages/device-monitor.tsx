@@ -645,7 +645,7 @@ export default function DeviceMonitor() {
       {isOnline && lastStatus?.sensors && lastStatus.sensors.length > 0 && (() => {
         const roles = (device?.sensorRoles as Record<string, string>) || {};
         const roleLabels: Record<string, string> = {
-          supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity",
+          supply: "Supply Air", return: "Return Air", suction: "Suction Line", liquid: "Liquid Line", humidity: "Humidity", total_static: "Total Static", supply_static: "Supply Static", return_static: "Return Static",
         };
         const roleColors: Record<string, string> = {
           supply: "border-orange-500/30 bg-orange-500/10",
@@ -653,9 +653,12 @@ export default function DeviceMonitor() {
           suction: "border-purple-500/30 bg-purple-500/10",
           liquid: "border-cyan-500/30 bg-cyan-500/10",
           humidity: "border-teal-500/30 bg-teal-500/10",
+          total_static: "border-amber-500/30 bg-amber-500/10",
+          supply_static: "border-amber-500/30 bg-amber-500/10",
+          return_static: "border-indigo-500/30 bg-indigo-500/10",
         };
         const roleIcons: Record<string, string> = {
-          supply: "🔴", return: "🔵", suction: "🟣", liquid: "🟢", humidity: "💧",
+          supply: "🔴", return: "🔵", suction: "🟣", liquid: "🟢", humidity: "💧", total_static: "📊", supply_static: "📊", return_static: "📊",
         };
         const arduinoSourceLabels: Record<string, string> = {
           ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
