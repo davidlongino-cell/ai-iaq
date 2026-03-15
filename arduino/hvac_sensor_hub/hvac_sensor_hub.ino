@@ -54,6 +54,8 @@ struct SensorData {
   float ctWatts;
   float pressure1Psi;
   float pressure2Psi;
+  float staticPressureInWC;
+  bool staticPressureValid;
   float bmpTempF;
   float bmpPressureHpa;
   float bmpAltitudeM;
@@ -151,7 +153,7 @@ float readCTClamp() {
 }
 
 // ============================================================
-//  Pressure Transducer Reading
+//  Pressure Transducer Reading (generic 0-500 PSI)
 // ============================================================
 float readPressure(int pin) {
   int raw = analogRead(pin);
@@ -162,6 +164,25 @@ float readPressure(int pin) {
               * (PRESSURE_MAX_PSI - PRESSURE_MIN_PSI) + PRESSURE_MIN_PSI;
   return psi;
 }
+
+// ============================================================
+//  MPXV7002DP Differential Pressure (static pressure in inWC)
+//  Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
+// ============================================================
+#if ENABLE_MPXV7002DP
+float readStaticPressure() {
+  long sum = 0;
+  for (int i = 0; i < 64; i++) {
+    sum += analogRead(PIN_MPXV7002DP);
+    delayMicroseconds(100);
+  }
+  float avgRaw = (float)sum / 64.0;
+  float voltage = (avgRaw / CT_ADC_RESOLUTION) * CT_VOLTAGE_REF;
+  float kPa = (voltage - MPXV7002DP_V_ZERO) * MPXV7002DP_KPA_PER_V;
+  float inWC = kPa * KPA_TO_INWC;
+  return inWC;
+}
+#endif
 
 // ============================================================
 //  Read All Sensors
@@ -212,6 +233,14 @@ void readAllSensors() {
   latestData.pressure2Psi = readPressure(PIN_PRESSURE_2);
 #else
   latestData.pressure2Psi = 0;
+#endif
+
+#if ENABLE_MPXV7002DP
+  latestData.staticPressureInWC = readStaticPressure();
+  latestData.staticPressureValid = true;
+#else
+  latestData.staticPressureInWC = 0;
+  latestData.staticPressureValid = false;
 #endif
 
 #if ENABLE_BMP280
@@ -298,6 +327,18 @@ String buildJsonPayload() {
     sp["source"] = "transducer";
     sp["label"] = "Discharge PSI";
     sp["psi"] = round(latestData.pressure2Psi * 10.0) / 10.0;
+  }
+#endif
+
+#if ENABLE_MPXV7002DP
+  if (latestData.staticPressureValid) {
+    JsonObject sp = sensors.add<JsonObject>();
+    sp["id"] = 600;
+    sp["type"] = "static_pressure";
+    sp["source"] = "mpxv7002dp";
+    sp["label"] = "Static Pressure";
+    sp["inWC"] = round(latestData.staticPressureInWC * 1000.0) / 1000.0;
+    sp["kPa"] = round((latestData.staticPressureInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
   }
 #endif
 
@@ -591,6 +632,14 @@ void printReadings() {
   Serial.print("Discharge PSI: ");
   Serial.print(latestData.pressure2Psi, 1);
   Serial.println(" PSI");
+#endif
+
+#if ENABLE_MPXV7002DP
+  if (latestData.staticPressureValid) {
+    Serial.print("Static Pressure: ");
+    Serial.print(latestData.staticPressureInWC, 3);
+    Serial.println(" inWC");
+  }
 #endif
 
 #if ENABLE_BMP280

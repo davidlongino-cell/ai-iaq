@@ -3095,6 +3095,8 @@ Example response:
         tF: s.tF ?? null,
         rh: s.rh ?? null,
         psi: s.psi ?? null,
+        inWC: s.inWC ?? null,
+        kPa: s.kPa ?? null,
         source: s.source ?? null,
       }));
 

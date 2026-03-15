@@ -8,7 +8,7 @@
 // ============================================================
 
 // --- WiFi (leave blank to configure via BLE from the app) ---
-#define WIFI_SSID       "absolutebestair"
+#define WIFI_SSID       "Longino"
 #define WIFI_PASSWORD   "Dl$19801980"
 
 // --- Server ---
@@ -35,11 +35,21 @@
 #define CT_ADC_MIDPOINT   2048.0
 #define MAINS_VOLTAGE     120.0
 
-// --- Pressure transducer calibration ---
+// --- Pressure transducer calibration (generic 0-500 PSI) ---
 #define PRESSURE_MIN_V    0.5
 #define PRESSURE_MAX_V    4.5
 #define PRESSURE_MIN_PSI  0.0
 #define PRESSURE_MAX_PSI  500.0
+
+// --- MPXV7002DP differential pressure sensor ---
+//     Used for HVAC static pressure (duct pressure)
+//     Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
+//     1 kPa = 4.01865 inWC (inches water column)
+#define ENABLE_MPXV7002DP   true
+#define PIN_MPXV7002DP      A1
+#define MPXV7002DP_V_ZERO   2.5
+#define MPXV7002DP_KPA_PER_V  1.0
+#define KPA_TO_INWC         4.01865
 
 // --- BLE ---
 #define BLE_DEVICE_NAME   "AI-IAQ-Sensor"
@@ -52,10 +62,13 @@
 #define ENABLE_DS18B20    true
 #define ENABLE_DHT22      true
 #define ENABLE_CT_CLAMP   true
+#define ENABLE_BMP280     true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
 #define ENABLE_BLE        true
 #define ENABLE_WIFI       true
+
+#define BMP280_I2C_ADDR   0x76
 
 // --- EEPROM addresses for BLE provisioning ---
 #define EEPROM_MAGIC_ADDR     0

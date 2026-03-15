@@ -1,7 +1,7 @@
 // ============================================================
 //  AI IAQ — Arduino HVAC Sensor Hub
 //  Board: Arduino UNO R4 WiFi (ABX00087)
-//  Reads: CT clamp, DS18B20, DHT22, pressure transducers
+//  Reads: CT clamp, DS18B20, DHT22, BMP280, pressure transducers
 //  Sends: WiFi POST to server + BLE for phone relay
 //  Config: Set via BLE from the AI IAQ app (stored in EEPROM)
 //         OR hardcode in config.h for standalone use
@@ -16,6 +16,11 @@
 #include <DHT.h>
 #include <EEPROM.h>
 
+#if ENABLE_BMP280
+#include <Wire.h>
+#include <Adafruit_BMP280.h>
+#endif
+
 #if ENABLE_BLE
 #include <ArduinoBLE.h>
 #endif
@@ -23,6 +28,11 @@
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
 DHT dht(PIN_DHT22, DHT22);
+
+#if ENABLE_BMP280
+Adafruit_BMP280 bmp280;
+bool bmp280Found = false;
+#endif
 
 // Runtime config — loaded from EEPROM or config.h
 struct RuntimeConfig {
@@ -44,6 +54,12 @@ struct SensorData {
   float ctWatts;
   float pressure1Psi;
   float pressure2Psi;
+  float staticPressureInWC;
+  bool staticPressureValid;
+  float bmpTempF;
+  float bmpPressureHpa;
+  float bmpAltitudeM;
+  bool bmpValid;
   bool dhtValid;
   unsigned long timestamp;
 };
@@ -68,27 +84,34 @@ BLECharacteristic statusChar("19b10003-e8f2-537e-4f6c-d104768a1214",
 // ============================================================
 
 void loadConfigFromEEPROM() {
+  strncpy(rtConfig.ssid, WIFI_SSID, 63);
+  strncpy(rtConfig.password, WIFI_PASSWORD, 63);
+  strncpy(rtConfig.deviceId, DEVICE_ID, 63);
+  strncpy(rtConfig.serverHost, SERVER_HOST, 63);
+
   uint32_t magic;
   EEPROM.get(EEPROM_MAGIC_ADDR, magic);
 
   if (magic == EEPROM_MAGIC_VALUE) {
-    for (int i = 0; i < 64; i++) rtConfig.ssid[i] = EEPROM.read(EEPROM_SSID_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.password[i] = EEPROM.read(EEPROM_PASS_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.deviceId[i] = EEPROM.read(EEPROM_DEVICEID_ADDR + i);
-    for (int i = 0; i < 64; i++) rtConfig.serverHost[i] = EEPROM.read(EEPROM_SERVER_ADDR + i);
-    rtConfig.configured = strlen(rtConfig.ssid) > 0;
-    Serial.println("[EEPROM] Config loaded from EEPROM");
-    Serial.print("[EEPROM] SSID: "); Serial.println(rtConfig.ssid);
-    Serial.print("[EEPROM] DeviceID: "); Serial.println(rtConfig.deviceId);
-    Serial.print("[EEPROM] Server: "); Serial.println(rtConfig.serverHost);
+    Serial.println("[config] EEPROM has saved config");
+    char eeSsid[64] = {0}, eePass[64] = {0}, eeDevId[64] = {0}, eeServer[64] = {0};
+    for (int i = 0; i < 64; i++) eeSsid[i] = EEPROM.read(EEPROM_SSID_ADDR + i);
+    for (int i = 0; i < 64; i++) eePass[i] = EEPROM.read(EEPROM_PASS_ADDR + i);
+    for (int i = 0; i < 64; i++) eeDevId[i] = EEPROM.read(EEPROM_DEVICEID_ADDR + i);
+    for (int i = 0; i < 64; i++) eeServer[i] = EEPROM.read(EEPROM_SERVER_ADDR + i);
+    if (strlen(WIFI_SSID) == 0 && strlen(eeSsid) > 0) strncpy(rtConfig.ssid, eeSsid, 63);
+    if (strlen(WIFI_PASSWORD) == 0 && strlen(eePass) > 0) strncpy(rtConfig.password, eePass, 63);
+    if (strlen(DEVICE_ID) == 0 && strlen(eeDevId) > 0) strncpy(rtConfig.deviceId, eeDevId, 63);
+    if (strlen(SERVER_HOST) == 0 && strlen(eeServer) > 0) strncpy(rtConfig.serverHost, eeServer, 63);
   } else {
-    Serial.println("[EEPROM] No saved config, checking config.h defaults");
-    strncpy(rtConfig.ssid, WIFI_SSID, 63);
-    strncpy(rtConfig.password, WIFI_PASSWORD, 63);
-    strncpy(rtConfig.deviceId, DEVICE_ID, 63);
-    strncpy(rtConfig.serverHost, SERVER_HOST, 63);
-    rtConfig.configured = strlen(rtConfig.ssid) > 0;
+    Serial.println("[config] No EEPROM config found");
   }
+
+  rtConfig.configured = strlen(rtConfig.ssid) > 0;
+  Serial.println("[config] Active config:");
+  Serial.print("  SSID: "); Serial.println(rtConfig.ssid);
+  Serial.print("  DeviceID: "); Serial.println(rtConfig.deviceId);
+  Serial.print("  Server: "); Serial.println(rtConfig.serverHost);
 }
 
 void saveConfigToEEPROM() {
@@ -130,7 +153,7 @@ float readCTClamp() {
 }
 
 // ============================================================
-//  Pressure Transducer Reading
+//  Pressure Transducer Reading (generic 0-500 PSI)
 // ============================================================
 float readPressure(int pin) {
   int raw = analogRead(pin);
@@ -141,6 +164,25 @@ float readPressure(int pin) {
               * (PRESSURE_MAX_PSI - PRESSURE_MIN_PSI) + PRESSURE_MIN_PSI;
   return psi;
 }
+
+// ============================================================
+//  MPXV7002DP Differential Pressure (static pressure in inWC)
+//  Output: 0.5V = -2kPa, 2.5V = 0kPa, 4.5V = +2kPa
+// ============================================================
+#if ENABLE_MPXV7002DP
+float readStaticPressure() {
+  long sum = 0;
+  for (int i = 0; i < 64; i++) {
+    sum += analogRead(PIN_MPXV7002DP);
+    delayMicroseconds(100);
+  }
+  float avgRaw = (float)sum / 64.0;
+  float voltage = (avgRaw / CT_ADC_RESOLUTION) * CT_VOLTAGE_REF;
+  float kPa = (voltage - MPXV7002DP_V_ZERO) * MPXV7002DP_KPA_PER_V;
+  float inWC = kPa * KPA_TO_INWC;
+  return inWC;
+}
+#endif
 
 // ============================================================
 //  Read All Sensors
@@ -191,6 +233,34 @@ void readAllSensors() {
   latestData.pressure2Psi = readPressure(PIN_PRESSURE_2);
 #else
   latestData.pressure2Psi = 0;
+#endif
+
+#if ENABLE_MPXV7002DP
+  latestData.staticPressureInWC = readStaticPressure();
+  latestData.staticPressureValid = true;
+#else
+  latestData.staticPressureInWC = 0;
+  latestData.staticPressureValid = false;
+#endif
+
+#if ENABLE_BMP280
+  if (bmp280Found) {
+    float tC = bmp280.readTemperature();
+    float pHpa = bmp280.readPressure() / 100.0;
+    float alt = bmp280.readAltitude(1013.25);
+    if (!isnan(tC) && !isnan(pHpa)) {
+      latestData.bmpTempF = (tC * 9.0 / 5.0) + 32.0;
+      latestData.bmpPressureHpa = pHpa;
+      latestData.bmpAltitudeM = alt;
+      latestData.bmpValid = true;
+    } else {
+      latestData.bmpValid = false;
+    }
+  } else {
+    latestData.bmpValid = false;
+  }
+#else
+  latestData.bmpValid = false;
 #endif
 }
 
@@ -260,6 +330,46 @@ String buildJsonPayload() {
   }
 #endif
 
+#if ENABLE_MPXV7002DP
+  if (latestData.staticPressureValid) {
+    JsonObject sp = sensors.add<JsonObject>();
+    sp["id"] = 600;
+    sp["type"] = "static_pressure";
+    sp["source"] = "mpxv7002dp";
+    sp["label"] = "Static Pressure";
+    sp["inWC"] = round(latestData.staticPressureInWC * 1000.0) / 1000.0;
+    sp["kPa"] = round((latestData.staticPressureInWC / KPA_TO_INWC) * 1000.0) / 1000.0;
+  }
+#endif
+
+#if ENABLE_BMP280
+  if (latestData.bmpValid) {
+    JsonObject bt = sensors.add<JsonObject>();
+    bt["id"] = 500;
+    bt["type"] = "temperature";
+    bt["source"] = "bmp280";
+    bt["label"] = "BMP280 Temp";
+    bt["tF"] = round(latestData.bmpTempF * 10.0) / 10.0;
+    bt["tC"] = round(((latestData.bmpTempF - 32.0) * 5.0 / 9.0) * 10.0) / 10.0;
+
+    JsonObject bp = sensors.add<JsonObject>();
+    bp["id"] = 501;
+    bp["type"] = "barometric";
+    bp["source"] = "bmp280";
+    bp["label"] = "Barometric Pressure";
+    bp["hPa"] = round(latestData.bmpPressureHpa * 10.0) / 10.0;
+    bp["inHg"] = round((latestData.bmpPressureHpa * 0.02953) * 100.0) / 100.0;
+
+    JsonObject ba = sensors.add<JsonObject>();
+    ba["id"] = 502;
+    ba["type"] = "altitude";
+    ba["source"] = "bmp280";
+    ba["label"] = "Altitude";
+    ba["meters"] = round(latestData.bmpAltitudeM * 10.0) / 10.0;
+    ba["feet"] = round((latestData.bmpAltitudeM * 3.28084) * 10.0) / 10.0;
+  }
+#endif
+
   String output;
   serializeJson(doc, output);
   return output;
@@ -282,19 +392,29 @@ void sendViaWifi() {
 
   WiFiSSLClient sslClient;
   HttpClient http(sslClient, rtConfig.serverHost, 443);
+  http.setHttpResponseTimeout(15000);
+  http.connectionKeepAlive();
 
-  http.beginRequest();
-  http.post("/api/arduino/readings");
-  http.sendHeader("Content-Type", "application/json");
-  http.sendHeader("Content-Length", payload.length());
-  if (strlen(API_KEY) > 0) {
-    http.sendHeader("X-API-Key", API_KEY);
+  int statusCode = -1;
+  for (int attempt = 0; attempt < 2 && statusCode < 0; attempt++) {
+    if (attempt > 0) {
+      Serial.println("[WiFi] Retrying...");
+      delay(2000);
+    }
+    http.beginRequest();
+    http.post("/api/arduino/readings");
+    http.sendHeader("Content-Type", "application/json");
+    http.sendHeader("Content-Length", payload.length());
+    if (strlen(API_KEY) > 0) {
+      http.sendHeader("X-API-Key", API_KEY);
+    }
+    http.beginBody();
+    http.print(payload);
+    http.endRequest();
+
+    statusCode = http.responseStatusCode();
   }
-  http.beginBody();
-  http.print(payload);
-  http.endRequest();
 
-  int statusCode = http.responseStatusCode();
   String response = http.responseBody();
   Serial.print("[WiFi] Response: ");
   Serial.print(statusCode);
@@ -514,6 +634,32 @@ void printReadings() {
   Serial.println(" PSI");
 #endif
 
+#if ENABLE_MPXV7002DP
+  if (latestData.staticPressureValid) {
+    Serial.print("Static Pressure: ");
+    Serial.print(latestData.staticPressureInWC, 3);
+    Serial.println(" inWC");
+  }
+#endif
+
+#if ENABLE_BMP280
+  if (latestData.bmpValid) {
+    Serial.print("BMP280 Temp: ");
+    Serial.print(latestData.bmpTempF, 1);
+    Serial.println(" F");
+    Serial.print("Barometric: ");
+    Serial.print(latestData.bmpPressureHpa, 1);
+    Serial.print(" hPa (");
+    Serial.print(latestData.bmpPressureHpa * 0.02953, 2);
+    Serial.println(" inHg)");
+    Serial.print("Altitude: ");
+    Serial.print(latestData.bmpAltitudeM * 3.28084, 1);
+    Serial.println(" ft");
+  } else {
+    Serial.println("BMP280: NOT DETECTED");
+  }
+#endif
+
   Serial.println("===========================");
 }
 
@@ -540,6 +686,28 @@ void setup() {
 #if ENABLE_DHT22
   dht.begin();
   Serial.println("[DHT22] Initialized");
+#endif
+
+#if ENABLE_BMP280
+  if (bmp280.begin(BMP280_I2C_ADDR)) {
+    bmp280Found = true;
+    bmp280.setSampling(Adafruit_BMP280::MODE_NORMAL,
+                       Adafruit_BMP280::SAMPLING_X2,
+                       Adafruit_BMP280::SAMPLING_X16,
+                       Adafruit_BMP280::FILTER_X16,
+                       Adafruit_BMP280::STANDBY_MS_500);
+    Serial.println("[BMP280] Found at 0x76");
+  } else if (bmp280.begin(0x77)) {
+    bmp280Found = true;
+    bmp280.setSampling(Adafruit_BMP280::MODE_NORMAL,
+                       Adafruit_BMP280::SAMPLING_X2,
+                       Adafruit_BMP280::SAMPLING_X16,
+                       Adafruit_BMP280::FILTER_X16,
+                       Adafruit_BMP280::STANDBY_MS_500);
+    Serial.println("[BMP280] Found at 0x77");
+  } else {
+    Serial.println("[BMP280] NOT FOUND - check wiring");
+  }
 #endif
 
   analogReadResolution(12);

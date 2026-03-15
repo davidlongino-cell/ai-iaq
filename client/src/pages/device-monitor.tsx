@@ -339,6 +339,10 @@ export default function DeviceMonitor() {
         point[s.label || `Sensor ${s.id}`] = s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null);
       } else if (s.type === "humidity") {
         point[`${s.label || `Humidity ${s.id}`} (RH%)`] = s.rh;
+      } else if (s.type === "static_pressure") {
+        point[`${s.label || "Static Pressure"} (inWC)`] = s.inWC;
+      } else if (s.type === "pressure") {
+        point[`${s.label || "Pressure"} (PSI)`] = s.psi;
       }
     });
     return point;
@@ -623,6 +627,7 @@ export default function DeviceMonitor() {
         };
         const arduinoSourceLabels: Record<string, string> = {
           ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
+          mpxv7002dp: "Static Pressure", transducer: "Pressure",
         };
         return (
           <Card>
@@ -652,9 +657,15 @@ export default function DeviceMonitor() {
                       <div className="text-2xl font-bold mt-1">
                         {s.type === "temperature"
                           ? `${s.tF?.toFixed(1) ?? (s.tC != null ? ((s.tC * 9/5) + 32).toFixed(1) : "—")}`
-                          : `${s.rh ?? "—"}`}
+                          : s.type === "humidity"
+                            ? `${s.rh ?? "—"}`
+                            : s.type === "static_pressure"
+                              ? `${s.inWC != null ? s.inWC.toFixed(3) : "—"}`
+                              : s.type === "pressure"
+                                ? `${s.psi != null ? s.psi.toFixed(1) : "—"}`
+                                : "—"}
                         <span className="text-sm font-normal text-muted-foreground ml-0.5">
-                          {s.type === "temperature" ? "°F" : "% RH"}
+                          {s.type === "temperature" ? "°F" : s.type === "humidity" ? "% RH" : s.type === "static_pressure" ? "inWC" : s.type === "pressure" ? "PSI" : ""}
                         </span>
                       </div>
                       {!role && !isArduino && <div className="text-[8px] text-muted-foreground mt-0.5">{sensorKey}</div>}

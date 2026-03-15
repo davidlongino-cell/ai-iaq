@@ -164,6 +164,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
   };
   const arduinoSourceLabels: Record<string, string> = {
     ds18b20: "DS18B20", dht22_temp: "DHT22 Temp", dht22_humidity: "DHT22 Humidity", dht22: "DHT22", bmp280: "BMP280",
+    mpxv7002dp: "Static Pressure", transducer: "Pressure",
   };
 
   let anyOnline = false;
@@ -183,9 +184,24 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       if (isArduino) {
         const label = s.label || arduinoSourceLabels[s.source || ""] || s.source || `Sensor ${s.id}`;
         const isTemp = s.type === "temperature";
-        const numValue = isTemp ? (s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null)) : (s.rh ?? null);
-        const value = numValue != null ? numValue.toFixed(1) : "—";
-        const unit = isTemp ? "°F" : "%";
+        const isStaticP = s.type === "static_pressure";
+        const isPressure = s.type === "pressure";
+        let numValue: number | null = null;
+        let unit = "";
+        if (isTemp) {
+          numValue = s.tF ?? (s.tC != null ? (s.tC * 9 / 5) + 32 : null);
+          unit = "°F";
+        } else if (isStaticP) {
+          numValue = (s as any).inWC ?? null;
+          unit = "inWC";
+        } else if (isPressure) {
+          numValue = (s as any).psi ?? null;
+          unit = "PSI";
+        } else {
+          numValue = s.rh ?? null;
+          unit = "%";
+        }
+        const value = numValue != null ? (isStaticP ? numValue.toFixed(3) : numValue.toFixed(1)) : "—";
         sensors.push({ role: role || s.source || "sensor", label, value, numValue, unit, colorClass: "text-slate-600 dark:text-slate-300", deviceName: dev.name });
       } else {
         if (!role) continue;
