@@ -3035,7 +3035,18 @@ Example response:
       if (!device) {
         [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.deviceIp, deviceId));
       }
-      if (!device) return res.status(404).json({ message: "Device not registered. Add it via the app first." });
+      if (!device) {
+        const newName = req.body.name || `Arduino ${deviceId.slice(0, 8)}`;
+        const customerId = req.body.customerId || null;
+        const [created] = await db.insert(shellyDevices).values({
+          name: newName,
+          deviceIp: deviceId,
+          deviceType: "arduino_r4",
+          customerId,
+        }).returning();
+        device = created;
+        console.log(`[arduino] Auto-registered new device: ${newName} (${device.id}) from deviceId=${deviceId}`);
+      }
 
       const sensorData = (sensors || []).map((s: any) => ({
         id: s.id,
