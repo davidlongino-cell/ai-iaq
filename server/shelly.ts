@@ -303,6 +303,11 @@ export async function pollAndUpdateDevice(deviceId: string): Promise<ShellyPollR
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceId));
   if (!device) throw new Error("Shelly device not found");
 
+  if (device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
+    const saved = device.lastStatus as any;
+    return saved || { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+  }
+
   const result = await pollShellyDevice(
     device.deviceIp,
     device.authUser,
@@ -416,6 +421,11 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
 
   await Promise.allSettled(
     devices.map(async (device) => {
+      if (device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
+        const saved = device.lastStatus as any;
+        results.set(device.id, saved || { online: false, sensors: [], lastPollAt: new Date().toISOString() });
+        return;
+      }
       try {
         const result = await pollShellyDevice(
           device.deviceIp,

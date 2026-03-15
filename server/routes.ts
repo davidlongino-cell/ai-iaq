@@ -350,6 +350,24 @@ export async function registerRoutes(
 
   setupWebSocket(httpServer);
 
+  try {
+    const arduinoDevices = await db.select().from(shellyDevices)
+      .where(
+        and(
+          eq(shellyDevices.cloudEnabled, "true"),
+          sql`${shellyDevices.deviceType} IN ('arduino_r4', 'arduino_cloud')`
+        )
+      );
+    for (const dev of arduinoDevices) {
+      await db.update(shellyDevices)
+        .set({ cloudEnabled: "false", cloudDeviceId: null, cloudServer: null })
+        .where(eq(shellyDevices.id, dev.id));
+      console.log(`[startup] Removed cloud-link from Arduino device: ${dev.name} (${dev.id})`);
+    }
+  } catch (e: any) {
+    console.error("[startup] Arduino cloud cleanup error:", e.message);
+  }
+
   const jobberPdfDir = path.join(process.cwd(), "public", "jobber-pdfs");
   if (!fs.existsSync(jobberPdfDir)) {
     fs.mkdirSync(jobberPdfDir, { recursive: true });

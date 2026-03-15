@@ -441,7 +441,7 @@ Respond: {"state":"...","label":"...","insight":"...","confidence":"high|medium|
 
 export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyCloudStatusResult | null> {
   const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, deviceDbId));
-  if (!device || device.cloudEnabled !== "true" || !device.cloudDeviceId || !device.cloudServer) {
+  if (!device || device.cloudEnabled !== "true" || !device.cloudDeviceId || !device.cloudServer || device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
     return null;
   }
 
@@ -532,7 +532,7 @@ export async function autoLinkAllDevices(server: string, customerId?: string): P
   console.log(`[shelly-cloud] Auto-link: found ${cloudDevices.length} cloud device(s): ${cloudDevices.map(d => `${d.id} (${d.name})`).join(", ")}`);
 
   const allDbDevices = await db.select().from(shellyDevices);
-  const unlinkable = allDbDevices.filter(d => d.cloudEnabled !== "true" || !d.cloudDeviceId);
+  const unlinkable = allDbDevices.filter(d => (d.cloudEnabled !== "true" || !d.cloudDeviceId) && d.deviceType !== "arduino_r4" && d.deviceType !== "arduino_cloud");
 
   let linked = 0;
   let created = 0;
@@ -629,7 +629,7 @@ export function startAutoCloudPolling(intervalMs = 60000) {
   const pollAllCloudDevices = async () => {
     try {
       const allDevices = await db.select().from(shellyDevices);
-      const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true");
+      const cloudDevices = allDevices.filter(d => d.cloudEnabled === "true" && d.deviceType !== "arduino_r4" && d.deviceType !== "arduino_cloud");
 
       if (hasShelly && allDevices.length > cloudDevices.length) {
         const skippedDevices = allDevices.filter(d => d.cloudEnabled !== "true");

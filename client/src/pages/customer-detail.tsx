@@ -3285,7 +3285,7 @@ export default function CustomerDetail() {
                         </div>
                       </div>
                     )}
-                    {device.deviceType !== "arduino_r4" && device.deviceType !== "arduino_cloud" && (!device.cloudEnabled || device.cloudEnabled !== "true") ? (
+                    {device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud" ? null : (!device.cloudEnabled || device.cloudEnabled !== "true") ? (
                       <div className="px-3 py-2 bg-blue-500/10 border-t border-blue-500/20">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
