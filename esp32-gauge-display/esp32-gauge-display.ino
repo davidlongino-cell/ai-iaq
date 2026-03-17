@@ -142,6 +142,59 @@ struct SearchResult {
 
 MonitorState monitor;
 
+// ============================================================
+//  Thermostat state
+// ============================================================
+#define ORANGE_HEAT  0xFC00
+#define TSTAT_BLUE   0x3B9F
+
+enum SystemMode  { MODE_OFF, MODE_HEAT, MODE_COOL, MODE_AUTO };
+enum FanMode     { FAN_AUTO, FAN_ON };
+enum RunState    { STATE_IDLE, STATE_HEATING, STATE_COOLING, STATE_FAN_ONLY };
+enum TstatScreen { TSTAT_MAIN, TSTAT_MODE_SELECT, TSTAT_FAN_SELECT };
+
+struct ThermostatState {
+  float currentTemp     = 72.0;
+  float currentHumidity = 45.0;
+  float setpointHeat    = 70.0;
+  float setpointCool    = 75.0;
+  float setpoint        = 72.0;
+  SystemMode sysMode    = MODE_COOL;
+  FanMode fanMode       = FAN_AUTO;
+  RunState runState     = STATE_IDLE;
+  bool sensorOk         = true;
+  float deadband        = 1.0;
+  unsigned long lastRunChange = 0;
+  unsigned long minRunTime    = 300000;
+  unsigned long minOffTime    = 300000;
+  bool outputHeat       = false;
+  bool outputCool       = false;
+  bool outputFan        = false;
+};
+
+ThermostatState tstat;
+TstatScreen tstatScreen = TSTAT_MAIN;
+bool onThermostatPage   = false;
+unsigned long lastTstatTempRead = 0;
+
+float readRoomTemp() {
+  // TODO: Replace with DHT22/SHT31 reading
+  static float simTemp = 72.0;
+  simTemp += (random(-10, 11)) * 0.01;
+  if (simTemp < 60) simTemp = 60;
+  if (simTemp > 90) simTemp = 90;
+  return simTemp;
+}
+
+float readRoomHumidity() {
+  // TODO: Replace with real sensor reading
+  static float simHum = 45.0;
+  simHum += (random(-5, 6)) * 0.1;
+  if (simHum < 20) simHum = 20;
+  if (simHum > 80) simHum = 80;
+  return simHum;
+}
+
 using namespace websockets;
 WebsocketsClient wsClient;
 WiFiClientSecure httpsClient;
@@ -1345,6 +1398,376 @@ void drawWeatherPage() {
   drawPageDots();
 }
 
+// ============================================================
+//  Thermostat page (landscape 320x240)
+// ============================================================
+void saveTstatSettings() {
+  prefs.begin("tstat", false);
+  prefs.putFloat("spHeat", tstat.setpointHeat);
+  prefs.putFloat("spCool", tstat.setpointCool);
+  prefs.putFloat("sp", tstat.setpoint);
+  prefs.putInt("sysMode", (int)tstat.sysMode);
+  prefs.putInt("fanMode", (int)tstat.fanMode);
+  prefs.end();
+}
+
+void loadTstatSettings() {
+  prefs.begin("tstat", true);
+  tstat.setpointHeat = prefs.getFloat("spHeat", 70.0);
+  tstat.setpointCool = prefs.getFloat("spCool", 75.0);
+  tstat.setpoint     = prefs.getFloat("sp", 72.0);
+  tstat.sysMode      = (SystemMode)prefs.getInt("sysMode", MODE_COOL);
+  tstat.fanMode      = (FanMode)prefs.getInt("fanMode", FAN_AUTO);
+  prefs.end();
+}
+
+void runThermostatLogic() {
+  unsigned long now = millis();
+  bool timeSafe = (now - tstat.lastRunChange) > tstat.minRunTime;
+
+  switch (tstat.sysMode) {
+    case MODE_OFF:
+      tstat.outputHeat = false;
+      tstat.outputCool = false;
+      tstat.outputFan  = (tstat.fanMode == FAN_ON);
+      tstat.runState   = tstat.outputFan ? STATE_FAN_ONLY : STATE_IDLE;
+      break;
+    case MODE_HEAT:
+      if (!tstat.outputHeat && tstat.currentTemp < (tstat.setpointHeat - tstat.deadband) && timeSafe) {
+        tstat.outputHeat = true; tstat.outputFan = true; tstat.lastRunChange = now;
+      } else if (tstat.outputHeat && tstat.currentTemp >= tstat.setpointHeat && timeSafe) {
+        tstat.outputHeat = false; tstat.outputFan = (tstat.fanMode == FAN_ON); tstat.lastRunChange = now;
+      }
+      tstat.outputCool = false;
+      tstat.runState = tstat.outputHeat ? STATE_HEATING : (tstat.outputFan ? STATE_FAN_ONLY : STATE_IDLE);
+      break;
+    case MODE_COOL:
+      if (!tstat.outputCool && tstat.currentTemp > (tstat.setpointCool + tstat.deadband) && timeSafe) {
+        tstat.outputCool = true; tstat.outputFan = true; tstat.lastRunChange = now;
+      } else if (tstat.outputCool && tstat.currentTemp <= tstat.setpointCool && timeSafe) {
+        tstat.outputCool = false; tstat.outputFan = (tstat.fanMode == FAN_ON); tstat.lastRunChange = now;
+      }
+      tstat.outputHeat = false;
+      tstat.runState = tstat.outputCool ? STATE_COOLING : (tstat.outputFan ? STATE_FAN_ONLY : STATE_IDLE);
+      break;
+    case MODE_AUTO:
+      if (!tstat.outputHeat && !tstat.outputCool) {
+        if (tstat.currentTemp < (tstat.setpoint - tstat.deadband - 1) && timeSafe) {
+          tstat.outputHeat = true; tstat.outputFan = true; tstat.lastRunChange = now;
+        } else if (tstat.currentTemp > (tstat.setpoint + tstat.deadband + 1) && timeSafe) {
+          tstat.outputCool = true; tstat.outputFan = true; tstat.lastRunChange = now;
+        }
+      } else if (tstat.outputHeat && tstat.currentTemp >= tstat.setpoint && timeSafe) {
+        tstat.outputHeat = false; tstat.outputFan = (tstat.fanMode == FAN_ON); tstat.lastRunChange = now;
+      } else if (tstat.outputCool && tstat.currentTemp <= tstat.setpoint && timeSafe) {
+        tstat.outputCool = false; tstat.outputFan = (tstat.fanMode == FAN_ON); tstat.lastRunChange = now;
+      }
+      tstat.runState = tstat.outputHeat ? STATE_HEATING : tstat.outputCool ? STATE_COOLING : (tstat.outputFan ? STATE_FAN_ONLY : STATE_IDLE);
+      break;
+  }
+  if (tstat.fanMode == FAN_ON && !tstat.outputFan) {
+    tstat.outputFan = true;
+    if (tstat.runState == STATE_IDLE) tstat.runState = STATE_FAN_ONLY;
+  }
+  // TODO: digitalWrite relay pins when hardware connected
+}
+
+void drawThermostatPage() {
+  tft.fillScreen(BG_COLOR);
+
+  // Mode & status bar across top
+  const char* modeStr;
+  uint16_t modeColor;
+  switch (tstat.sysMode) {
+    case MODE_HEAT: modeStr = "HEAT"; modeColor = ORANGE_HEAT; break;
+    case MODE_COOL: modeStr = "COOL"; modeColor = TSTAT_BLUE; break;
+    case MODE_AUTO: modeStr = "AUTO"; modeColor = GREEN_OK; break;
+    default:        modeStr = "OFF";  modeColor = TEXT_DIM; break;
+  }
+
+  tft.fillRoundRect(4, 4, 60, 22, 4, modeColor);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(BG_COLOR, modeColor);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.drawString(modeStr, 34, 15);
+
+  // Fan indicator
+  tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM, BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.drawString(tstat.fanMode == FAN_ON ? "FAN ON" : "FAN AUTO", 110, 15);
+
+  // Running state
+  if (tstat.runState != STATE_IDLE) {
+    const char* runStr;
+    uint16_t runColor;
+    switch (tstat.runState) {
+      case STATE_HEATING:  runStr = "HEATING";  runColor = ORANGE_HEAT; break;
+      case STATE_COOLING:  runStr = "COOLING";  runColor = TSTAT_BLUE; break;
+      case STATE_FAN_ONLY: runStr = "FAN";      runColor = GREEN_OK; break;
+      default:             runStr = "";          runColor = TEXT_DIM; break;
+    }
+    tft.fillCircle(218, 15, 4, runColor);
+    tft.setTextColor(runColor, BG_COLOR);
+    tft.drawString(runStr, 268, 15);
+  }
+
+  // WiFi dot top right
+  tft.fillCircle(312, 10, 4, (WiFi.status() == WL_CONNECTED) ? GREEN_OK : RED_ACCENT);
+
+  tft.drawFastHLine(0, 30, 320, CARD_BORDER);
+
+  // === Left side: big current temp ===
+  tft.setTextDatum(MC_DATUM);
+  if (tstat.sensorOk) {
+    uint16_t tempColor = TEXT_WHITE;
+    if (tstat.runState == STATE_HEATING) tempColor = ORANGE_HEAT;
+    else if (tstat.runState == STATE_COOLING) tempColor = TSTAT_BLUE;
+
+    tft.setFreeFont(&FreeSansBold24pt7b);
+    tft.setTextColor(tempColor, BG_COLOR);
+    char tempBuf[8];
+    snprintf(tempBuf, sizeof(tempBuf), "%.0f", tstat.currentTemp);
+    tft.drawString(tempBuf, 90, 95);
+
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("\xB0""F", 145, 75);
+  } else {
+    tft.setFreeFont(&FreeSansBold18pt7b);
+    tft.setTextColor(RED_ACCENT, BG_COLOR);
+    tft.drawString("ERR", 90, 95);
+  }
+
+  // Humidity below temp
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  char humBuf[16];
+  snprintf(humBuf, sizeof(humBuf), "%.0f%% RH", tstat.currentHumidity);
+  tft.drawString(humBuf, 90, 140);
+
+  // === Right side: setpoint + buttons ===
+  tft.drawFastVLine(180, 31, 170, CARD_BORDER);
+
+  // Up button
+  tft.fillRoundRect(200, 38, 100, 50, 8, ORANGE_HEAT);
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextColor(TEXT_WHITE, ORANGE_HEAT);
+  tft.setTextDatum(MC_DATUM);
+  tft.drawString("+", 250, 63);
+
+  // Setpoint display
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("SET", 250, 100);
+
+  float displaySP;
+  uint16_t spColor;
+  if (tstat.sysMode == MODE_HEAT) { displaySP = tstat.setpointHeat; spColor = ORANGE_HEAT; }
+  else if (tstat.sysMode == MODE_COOL) { displaySP = tstat.setpointCool; spColor = TSTAT_BLUE; }
+  else { displaySP = tstat.setpoint; spColor = tstat.sysMode == MODE_AUTO ? GREEN_OK : TEXT_DIM; }
+
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextColor(spColor, BG_COLOR);
+  char spBuf[8];
+  snprintf(spBuf, sizeof(spBuf), "%.0f", displaySP);
+  tft.drawString(spBuf, 250, 130);
+
+  // Down button
+  tft.fillRoundRect(200, 152, 100, 50, 8, TSTAT_BLUE);
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextColor(TEXT_WHITE, TSTAT_BLUE);
+  tft.drawString("-", 250, 177);
+
+  // === Bottom bar: Mode / Fan / Monitor buttons ===
+  tft.drawFastHLine(0, 210, 320, CARD_BORDER);
+
+  // Mode button
+  tft.fillRoundRect(6, 216, 90, 20, 4, CARD_BG);
+  tft.drawRoundRect(6, 216, 90, 20, 4, modeColor);
+  tft.setFreeFont(NULL);
+  tft.setTextSize(1);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(modeColor, CARD_BG);
+  tft.drawString("MODE", 51, 226);
+
+  // Fan button
+  tft.fillRoundRect(104, 216, 90, 20, 4, CARD_BG);
+  tft.drawRoundRect(104, 216, 90, 20, 4, CARD_BORDER);
+  tft.setTextColor(TEXT_DIM, CARD_BG);
+  tft.drawString("FAN", 149, 226);
+
+  // Monitor button
+  tft.fillRoundRect(202, 216, 112, 20, 4, CARD_BG);
+  tft.drawRoundRect(202, 216, 112, 20, 4, CYAN_ACCENT);
+  tft.setTextColor(CYAN_ACCENT, CARD_BG);
+  int onCnt = 0;
+  for (int i = 0; i < monitor.deviceCount; i++) if (monitor.devices[i].online) onCnt++;
+  char monBuf[20];
+  snprintf(monBuf, sizeof(monBuf), "MONITORS (%d)", onCnt);
+  tft.drawString(monBuf, 258, 226);
+}
+
+void drawTstatModeSelect() {
+  tft.fillScreen(BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString("System Mode", 160, 10);
+
+  int btnW = 140, btnH = 36, startX = 90, gap = 8;
+  int y = 40;
+
+  uint16_t colors[] = { TSTAT_BLUE, ORANGE_HEAT, GREEN_OK, TEXT_DIM };
+  const char* labels[] = { "COOL", "HEAT", "AUTO", "OFF" };
+  SystemMode modes[] = { MODE_COOL, MODE_HEAT, MODE_AUTO, MODE_OFF };
+
+  for (int i = 0; i < 4; i++) {
+    bool active = (tstat.sysMode == modes[i]);
+    tft.fillRoundRect(startX, y, btnW, btnH, 6, active ? colors[i] : CARD_BG);
+    tft.drawRoundRect(startX, y, btnW, btnH, 6, colors[i]);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(active ? BG_COLOR : colors[i], active ? colors[i] : CARD_BG);
+    tft.drawString(labels[i], startX + btnW/2, y + btnH/2);
+    y += btnH + gap;
+  }
+
+  tft.fillRoundRect(120, 215, 80, 20, 4, CARD_BG);
+  tft.drawRoundRect(120, 215, 80, 20, 4, CARD_BORDER);
+  tft.setTextDatum(MC_DATUM);
+  tft.setFreeFont(NULL);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Back", 160, 225);
+}
+
+void drawTstatFanSelect() {
+  tft.fillScreen(BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString("Fan Mode", 160, 20);
+
+  int btnW = 140, btnH = 44, startX = 90, gap = 16;
+  int y = 60;
+
+  bool autoActive = (tstat.fanMode == FAN_AUTO);
+  tft.fillRoundRect(startX, y, btnW, btnH, 6, autoActive ? TSTAT_BLUE : CARD_BG);
+  tft.drawRoundRect(startX, y, btnW, btnH, 6, TSTAT_BLUE);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(autoActive ? BG_COLOR : TSTAT_BLUE, autoActive ? TSTAT_BLUE : CARD_BG);
+  tft.drawString("AUTO", startX + btnW/2, y + btnH/2);
+
+  y += btnH + gap;
+  bool onActive = (tstat.fanMode == FAN_ON);
+  tft.fillRoundRect(startX, y, btnW, btnH, 6, onActive ? GREEN_OK : CARD_BG);
+  tft.drawRoundRect(startX, y, btnW, btnH, 6, GREEN_OK);
+  tft.setTextColor(onActive ? BG_COLOR : GREEN_OK, onActive ? GREEN_OK : CARD_BG);
+  tft.drawString("ON", startX + btnW/2, y + btnH/2);
+
+  tft.fillRoundRect(120, 215, 80, 20, 4, CARD_BG);
+  tft.drawRoundRect(120, 215, 80, 20, 4, CARD_BORDER);
+  tft.setTextDatum(MC_DATUM);
+  tft.setFreeFont(NULL);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Back", 160, 225);
+}
+
+bool handleThermostatTouch(int tx, int ty) {
+  if (tstatScreen == TSTAT_MODE_SELECT) {
+    int btnW = 140, btnH = 36, startX = 90, gap = 8;
+    int y = 40;
+    SystemMode modes[] = { MODE_COOL, MODE_HEAT, MODE_AUTO, MODE_OFF };
+    for (int i = 0; i < 4; i++) {
+      if (tx >= startX && tx < startX + btnW && ty >= y && ty < y + btnH) {
+        tstat.sysMode = modes[i];
+        if (tstat.sysMode == MODE_OFF) tstat.runState = STATE_IDLE;
+        saveTstatSettings();
+        tstatScreen = TSTAT_MAIN;
+        drawThermostatPage();
+        return true;
+      }
+      y += btnH + gap;
+    }
+    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 235) {
+      tstatScreen = TSTAT_MAIN;
+      drawThermostatPage();
+      return true;
+    }
+    return true;
+  }
+
+  if (tstatScreen == TSTAT_FAN_SELECT) {
+    int btnW = 140, btnH = 44, startX = 90, gap = 16;
+    if (tx >= startX && tx < startX + btnW && ty >= 60 && ty < 60 + btnH) {
+      tstat.fanMode = FAN_AUTO;
+      saveTstatSettings();
+      tstatScreen = TSTAT_MAIN;
+      drawThermostatPage();
+      return true;
+    }
+    if (tx >= startX && tx < startX + btnW && ty >= 60 + btnH + gap && ty < 60 + 2*btnH + gap) {
+      tstat.fanMode = FAN_ON;
+      saveTstatSettings();
+      tstatScreen = TSTAT_MAIN;
+      drawThermostatPage();
+      return true;
+    }
+    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 235) {
+      tstatScreen = TSTAT_MAIN;
+      drawThermostatPage();
+      return true;
+    }
+    return true;
+  }
+
+  // Main thermostat screen touches
+  // Up button (+)
+  if (tx >= 200 && tx < 300 && ty >= 38 && ty < 88) {
+    if (tstat.sysMode == MODE_HEAT) tstat.setpointHeat = min(90.0f, tstat.setpointHeat + 1.0f);
+    else if (tstat.sysMode == MODE_COOL) tstat.setpointCool = min(90.0f, tstat.setpointCool + 1.0f);
+    else if (tstat.sysMode == MODE_AUTO) tstat.setpoint = min(90.0f, tstat.setpoint + 1.0f);
+    saveTstatSettings();
+    drawThermostatPage();
+    return true;
+  }
+
+  // Down button (-)
+  if (tx >= 200 && tx < 300 && ty >= 152 && ty < 202) {
+    if (tstat.sysMode == MODE_HEAT) tstat.setpointHeat = max(50.0f, tstat.setpointHeat - 1.0f);
+    else if (tstat.sysMode == MODE_COOL) tstat.setpointCool = max(60.0f, tstat.setpointCool - 1.0f);
+    else if (tstat.sysMode == MODE_AUTO) tstat.setpoint = max(60.0f, tstat.setpoint - 1.0f);
+    saveTstatSettings();
+    drawThermostatPage();
+    return true;
+  }
+
+  // Mode button
+  if (tx >= 6 && tx < 96 && ty >= 216 && ty < 236) {
+    tstatScreen = TSTAT_MODE_SELECT;
+    drawTstatModeSelect();
+    return true;
+  }
+
+  // Fan button
+  if (tx >= 104 && tx < 194 && ty >= 216 && ty < 236) {
+    tstatScreen = TSTAT_FAN_SELECT;
+    drawTstatFanSelect();
+    return true;
+  }
+
+  // Monitor button — exit thermostat, enter monitoring pages
+  if (tx >= 202 && tx < 314 && ty >= 216 && ty < 236) {
+    onThermostatPage = false;
+    currentPage = 0;
+    recalcTotalPages();
+    drawCurrentPage();
+    return true;
+  }
+
+  return false;
+}
+
 void drawCurrentPage() {
   if (currentPage == 0) drawHomeOverview();
   else if (currentPage <= monitor.deviceCount) drawDevicePage(currentPage - 1);
@@ -1566,6 +1989,14 @@ void checkTouch() {
   int tx, ty;
   if (!getTouchPoint(tx, ty)) return;
 
+  // If on thermostat page, handle thermostat touches
+  if (onThermostatPage) {
+    handleThermostatTouch(tx, ty);
+    delay(300);
+    return;
+  }
+
+  // Monitoring pages touch handling
   if (currentPage == totalPages - 1) {
     if (showingFilterPrompt && ty >= 150 && ty <= 198 && tx >= 50 && tx <= 270) {
       showingFilterPrompt = false;
@@ -1587,9 +2018,16 @@ void checkTouch() {
     }
   }
 
-  currentPage = (currentPage + 1) % totalPages;
-  lastPageSwitch = millis();
-  drawCurrentPage();
+  // Advance monitoring page; if past last page, return to thermostat
+  currentPage++;
+  if (currentPage >= totalPages) {
+    onThermostatPage = true;
+    tstatScreen = TSTAT_MAIN;
+    drawThermostatPage();
+  } else {
+    lastPageSwitch = millis();
+    drawCurrentPage();
+  }
   delay(400);
 }
 
@@ -1715,9 +2153,14 @@ void setup() {
   connectWebSocket();
   delay(500);
 
-  drawCurrentPage();
+  loadTstatSettings();
+  tstat.lastRunChange = millis() - tstat.minRunTime;
+  onThermostatPage = true;
+  tstatScreen = TSTAT_MAIN;
+  drawThermostatPage();
   lastPageSwitch = millis();
   lastDataRefresh = millis();
+  lastTstatTempRead = millis();
   setupStep = SETUP_DONE;
 }
 
@@ -1763,13 +2206,29 @@ void loop() {
   if (millis() - lastDataRefresh > DATA_REFRESH_INTERVAL) {
     lastDataRefresh = millis();
     fetchMonitoringData();
-    drawCurrentPage();
+    if (!onThermostatPage) drawCurrentPage();
   }
 
-  if (millis() - lastPageSwitch > PAGE_SWITCH_INTERVAL) {
+  // Thermostat sensor reading every 5 seconds
+  if (millis() - lastTstatTempRead > 5000) {
+    lastTstatTempRead = millis();
+    tstat.currentTemp = readRoomTemp();
+    tstat.currentHumidity = readRoomHumidity();
+    runThermostatLogic();
+    if (onThermostatPage && tstatScreen == TSTAT_MAIN) drawThermostatPage();
+  }
+
+  // Auto-advance monitoring pages, return to thermostat at end
+  if (!onThermostatPage && millis() - lastPageSwitch > PAGE_SWITCH_INTERVAL) {
     lastPageSwitch = millis();
-    currentPage = (currentPage + 1) % totalPages;
-    drawCurrentPage();
+    currentPage++;
+    if (currentPage >= totalPages) {
+      onThermostatPage = true;
+      tstatScreen = TSTAT_MAIN;
+      drawThermostatPage();
+    } else {
+      drawCurrentPage();
+    }
   }
 
   checkTouch();
