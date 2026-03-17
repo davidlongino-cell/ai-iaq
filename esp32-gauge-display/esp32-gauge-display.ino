@@ -1415,7 +1415,12 @@ bool fetchMonitoringData() {
   monitor.sessionId = doc["sessionId"].as<String>();
   monitor.overallStatus = doc["overallStatus"].as<String>();
   monitor.filterNeeded = doc["filterNeeded"] | false;
-  monitor.filterOrdered = doc["filterAlreadyOrdered"] | false;
+  if (DEMO_FILTER_ALERT && demoFilterStage == 0) {
+    monitor.filterOrdered = false;
+    filterOrderSent = false;
+  } else {
+    monitor.filterOrdered = doc["filterAlreadyOrdered"] | false;
+  }
 
   JsonArray devices = doc["devices"];
   monitor.deviceCount = min((int)devices.size(), MAX_DEVICES);
