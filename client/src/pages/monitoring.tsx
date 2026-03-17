@@ -115,16 +115,16 @@ function getGradeLabel(grade: number): string {
   return "Critical";
 }
 
-function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number | null): string {
+function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number | null, powerW?: number | null): string {
   const coolingSplit = returnF - supplyF;
   const heatingSplit = supplyF - returnF;
-  if (Math.abs(supplyF - returnF) < 3) return "off_or_fan_only";
-  if (coolingSplit >= 14) return "cooling";
-  if (heatingSplit >= 20) return "heating";
-  if (coolingSplit >= 8) return "cooling";
-  if (suctionF != null && suctionF < (returnF - 8)) return "cooling";
-  if (heatingSplit >= 3 && heatingSplit < 20) return "off_or_fan_only";
-  return "unknown";
+  const absSplit = Math.abs(supplyF - returnF);
+  if (absSplit < 3) return "off_or_fan_only";
+  if (coolingSplit >= 15) return "cooling";
+  if (heatingSplit >= 15) return "heating";
+  if (suctionF != null && suctionF < (returnF - 8) && coolingSplit >= 8) return "cooling";
+  if (powerW != null && powerW > 200 && absSplit < 15) return "low_split_running";
+  return "off_or_fan_only";
 }
 
 interface SensorReading {
@@ -230,21 +230,21 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
     const returnS = sensors.find(s => s.role === "return");
     const suctionS = sensors.find(s => s.role === "suction");
 
+    const isArduinoDev = (dev.deviceType || "").toLowerCase().includes("arduino");
+    const devPower = isArduinoDev ? (dev.ctClamp?.watts ?? dev.apower) : dev.apower;
+
     if (supplyS?.numValue != null && returnS?.numValue != null) {
-      state = inferStateFromTemps(supplyS.numValue, returnS.numValue, suctionS?.numValue);
+      state = inferStateFromTemps(supplyS.numValue, returnS.numValue, suctionS?.numValue, devPower);
       coolingSplit = returnS.numValue - supplyS.numValue;
     }
 
     const devAiState = dev.aiState ?? null;
     if (devAiState) {
       const aiS = devAiState.state;
-      if (aiS === "heating" && supplyS?.numValue != null && returnS?.numValue != null) {
-        const hs = supplyS.numValue - returnS.numValue;
-        if (hs >= 20) state = aiS;
-      } else if (aiS === "cooling" && supplyS?.numValue != null && returnS?.numValue != null) {
-        const cs = returnS.numValue - supplyS.numValue;
-        if (cs >= 8) state = aiS;
-      } else {
+      if ((aiS === "heating" || aiS === "cooling") && supplyS?.numValue != null && returnS?.numValue != null) {
+        const absSplit = Math.abs(supplyS.numValue - returnS.numValue);
+        if (absSplit >= 15) state = aiS;
+      } else if (aiS !== "heating" && aiS !== "cooling") {
         state = aiS;
       }
     }
@@ -353,12 +353,13 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer, onToggleActive }
     defrost: "Defrost", startup: "Startup", overheat_alert: "OVERHEAT",
     running_high: "Running — High Load", running: "Running", running_unknown: "Running",
     standby: "Standby", idle: "Idle", unknown: "Active",
+    low_split_running: "Low Split",
   };
   const aiLabel = group.aiState?.label;
   const sanitizedAiLabel = aiLabel && !/insufficient|unknown|unavailable|cannot|missing/i.test(aiLabel) ? aiLabel : null;
-  const stateLabel = sanitizedAiLabel || (group.state ? stateLabels[group.state] || group.state : null);
+  const stateLabel = (group.state === "low_split_running") ? "Low Split" : sanitizedAiLabel || (group.state ? stateLabels[group.state] || group.state : null);
   const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
-  const warningStates = ["standby", "fan_only", "off_or_fan_only", "overheat_alert"];
+  const warningStates = ["standby", "fan_only", "off_or_fan_only", "overheat_alert", "low_split_running"];
   const stateGradient = isCooling ? "from-blue-600 to-cyan-500"
     : isHeating ? "from-orange-600 to-amber-500"
     : group.state === "overheat_alert" ? "from-red-600 to-red-500"
@@ -536,13 +537,15 @@ function CustomerDashCard({ entry, onNavigate }: { entry: MonitoringEntry; onNav
     defrost: "Defrost", startup: "Startup", overheat_alert: "OVERHEAT",
     running_high: "Running", running: "Running", running_unknown: "Running",
     standby: "Standby", idle: "Idle", unknown: "Active",
+    low_split_running: "Low Split",
   };
   const custAiLabel = primaryAi?.label;
   const sanitizedCustAiLabel = custAiLabel && !/insufficient|unknown|unavailable|cannot|missing/i.test(custAiLabel) ? custAiLabel : null;
-  const stateLabel = sanitizedCustAiLabel || (anyState ? custStateLabels[anyState] || null : null);
+  const stateLabel = (anyState === "low_split_running") ? "Low Split" : sanitizedCustAiLabel || (anyState ? custStateLabels[anyState] || null : null);
   const activeStates = ["cooling", "heating", "running_high", "running", "running_unknown", "startup", "defrost"];
   const stateGradient = anyState === "cooling" ? "from-blue-600 to-cyan-500"
     : anyState === "heating" ? "from-orange-600 to-amber-500"
+    : anyState === "low_split_running" ? "from-amber-600 to-yellow-500"
     : anyState === "overheat_alert" ? "from-red-600 to-red-500"
     : anyState === "defrost" ? "from-purple-600 to-violet-500"
     : activeStates.includes(anyState || "") ? "from-emerald-600 to-green-500"
