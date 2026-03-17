@@ -876,21 +876,16 @@ bool connectWebSocket() {
 }
 
 // ============================================================
-//  Touch Input (CYD has XPT2046 touch)
+//  Touch Input (CYD has XPT2046 on SPI, IRQ on GPIO 36)
 // ============================================================
-// If you have touch enabled, tapping the screen switches pages.
-// For CYD, touch is on SPI with CS=33, IRQ=36.
-// If using TFT_eSPI touch, uncomment and configure in User_Setup.h:
-//   #define TOUCH_CS 33
-//   (then use tft.getTouch(&x, &y) below)
+#define TOUCH_IRQ 36
 
 void checkTouch() {
-  uint16_t tx, ty;
-  if (tft.getTouch(&tx, &ty)) {
+  if (digitalRead(TOUCH_IRQ) == LOW) {
     currentPage = (currentPage + 1) % TOTAL_PAGES;
     lastPageSwitch = millis();
     drawCurrentPage();
-    delay(300); // debounce
+    delay(400);
   }
 }
 
@@ -909,6 +904,9 @@ void setup() {
   // Backlight (CYD uses GPIO 21)
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH);
+
+  // Touch IRQ pin
+  pinMode(TOUCH_IRQ, INPUT);
 
   // Animated splash screen
   drawSplashScreen();
