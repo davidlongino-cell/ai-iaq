@@ -1,20 +1,19 @@
 /*
- * AI IAQ - ESP32 CYD Customer Status Display
+ * AI IAQ - ESP32 CYD Customer Home Monitor
  * 
- * Customer-facing live HVAC status monitor with filter ordering.
- * Connects to hvacpro.replit.app via WebSocket and displays
- * system health, indoor comfort, and filter alerts.
- * Tap screen to order a new filter when prompted.
+ * Customer-facing live HVAC status display organized by monitor/system.
+ * Each Shelly/Arduino monitor gets its own screen section.
+ * Pulls live sensor data via share token from hvacpro.replit.app.
+ * Filter ordering per system when AI flags a filter change needed.
  *
  * Hardware: ESP32-2432S028 (CYD) or any ESP32 + ILI9341 TFT
  * 
- * Libraries required (install via Arduino Library Manager):
+ * Libraries required:
  *   - TFT_eSPI by Bodmer
  *   - ArduinoWebsockets by Gil Maimon
  *   - ArduinoJson by Benoit Blanchon
  *
- * TFT_eSPI setup for CYD (ESP32-2432S028):
- *   In Arduino/libraries/TFT_eSPI/User_Setup.h, set:
+ * TFT_eSPI User_Setup.h for CYD:
  *     #define ILI9341_DRIVER
  *     #define TFT_WIDTH  240
  *     #define TFT_HEIGHT 320
@@ -38,7 +37,6 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char* SHARE_TOKEN   = "YOUR_SHARE_TOKEN";
 
 const char* SERVER_HOST   = "hvacpro.replit.app";
-const char* API_PATH      = "/api/shared/";
 const char* WS_URL        = "wss://hvacpro.replit.app/ws";
 
 TFT_eSPI tft = TFT_eSPI();
@@ -54,107 +52,88 @@ TFT_eSPI tft = TFT_eSPI();
 #define GREEN_OK      0x07E0
 #define AMBER_WARN    0xFD20
 #define CYAN_ACCENT   0x07FF
-
 #define SPLASH_PURPLE      0xA01F
 #define SPLASH_RING_BLUE   0x5ADF
 #define SPLASH_RING_GREEN  0x3E6C
 
 #define TOUCH_IRQ 36
+#define MAX_DEVICES 6
 
-struct HvacReading {
-  float returnTemp;
+struct DeviceData {
+  String name;
+  String deviceType;
+  bool online;
   float supplyTemp;
-  float returnRh;
-  float lowPressure;
-  float highPressure;
-  float superheat;
-  float subcooling;
+  float returnTemp;
   float suctionLineTemp;
   float liquidLineTemp;
-  float dischargeLineTemp;
-  float outdoorAirTemp;
-  float condenserVoltage;
-  float condenserAmperage;
-  float totalExternalStaticPressure;
-  bool hasReturnTemp;
-  bool hasSupplyTemp;
-  bool hasReturnRh;
-  bool hasLowPressure;
-  bool hasHighPressure;
-  bool hasSuperheat;
-  bool hasSubcooling;
-  bool hasSuctionLineTemp;
-  bool hasLiquidLineTemp;
-  bool hasDischargeLineTemp;
-  bool hasOutdoorAirTemp;
-  bool hasCondenserVoltage;
-  bool hasCondenserAmperage;
-  bool hasTotalESP;
+  float humidity;
+  float outdoorTemp;
+  float voltage;
+  float power;
+  float tempSplit;
+  bool hasSupply;
+  bool hasReturn;
+  bool hasSuction;
+  bool hasLiquid;
+  bool hasHumidity;
+  bool hasOutdoor;
+  bool hasVoltage;
+  bool hasPower;
+  bool hasTempSplit;
 };
 
-struct SessionInfo {
-  String name;
-  String systemType;
-  String refrigerantType;
+struct MonitorState {
+  String customerName;
   String sessionId;
-  float tonnage;
-  bool hasTonnage;
-};
-
-struct SystemStatus {
   String overallStatus;
-  int failCount;
-  int warnCount;
   bool filterNeeded;
   bool filterOrdered;
+  DeviceData devices[MAX_DEVICES];
+  int deviceCount;
 };
 
-HvacReading currentReading;
-SessionInfo session;
-SystemStatus sysStatus;
+MonitorState monitor;
 
 using namespace websockets;
 WebsocketsClient wsClient;
 WiFiClientSecure httpsClient;
 
 bool wsConnected = false;
-bool sessionLoaded = false;
+bool dataLoaded = false;
 unsigned long lastReconnect = 0;
+unsigned long lastDataRefresh = 0;
+const unsigned long DATA_REFRESH_INTERVAL = 30000;
+
 int currentPage = 0;
-const int TOTAL_PAGES = 3;
+int totalPages = 1;
 unsigned long lastPageSwitch = 0;
-const unsigned long PAGE_SWITCH_INTERVAL = 10000;
+const unsigned long PAGE_SWITCH_INTERVAL = 8000;
 bool showingFilterPrompt = false;
 bool filterOrderSent = false;
-unsigned long filterPromptShownAt = 0;
 
-uint16_t getStatusColor(float value, float warnLow, float warnHigh, float failLow, float failHigh) {
-  if (value < failLow || value > failHigh) return RED_ACCENT;
-  if (value < warnLow || value > warnHigh) return AMBER_WARN;
+uint16_t statusToColor(const String& status) {
+  if (status == "fail") return RED_ACCENT;
+  if (status == "warning") return AMBER_WARN;
   return GREEN_OK;
 }
 
 void drawHeader() {
   tft.fillRect(0, 0, 320, 36, BG_COLOR);
 
-  tft.fillCircle(10, 18, 5, wsConnected ? GREEN_OK : RED_ACCENT);
+  tft.fillCircle(10, 18, 5, wsConnected ? GREEN_OK : (dataLoaded ? AMBER_WARN : RED_ACCENT));
 
   tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TEXT_WHITE, BG_COLOR);
-  String dispName = session.name.length() > 0 ? session.name : "AI IAQ";
-  if (dispName.length() > 16) dispName = dispName.substring(0, 16) + "..";
+  String dispName = monitor.customerName.length() > 0 ? monitor.customerName : "AI IAQ";
+  if (dispName.length() > 18) dispName = dispName.substring(0, 18) + "..";
   tft.drawString(dispName, 22, 18);
 
-  uint16_t statusColor = GREEN_OK;
+  uint16_t statusColor = statusToColor(monitor.overallStatus);
   String statusText = "GOOD";
-  if (sysStatus.overallStatus == "fail") {
-    statusColor = RED_ACCENT;
-    statusText = "ALERT";
-  } else if (sysStatus.overallStatus == "warning") {
-    statusColor = AMBER_WARN;
-    statusText = "CHECK";
-  }
+  if (monitor.overallStatus == "fail") statusText = "ALERT";
+  else if (monitor.overallStatus == "warning") statusText = "CHECK";
 
   tft.fillRoundRect(254, 5, 60, 26, 4, statusColor);
   tft.setFreeFont(&FreeSansBold9pt7b);
@@ -166,181 +145,273 @@ void drawHeader() {
 }
 
 void drawPageDots() {
+  if (totalPages <= 1) return;
   int dotY = 234;
-  int totalWidth = TOTAL_PAGES * 12;
+  int totalWidth = totalPages * 12;
   int startX = (320 - totalWidth) / 2;
   tft.fillRect(0, 228, 320, 12, BG_COLOR);
-  for (int i = 0; i < TOTAL_PAGES; i++) {
+  for (int i = 0; i < totalPages; i++) {
     int dx = startX + i * 12 + 4;
-    if (i == currentPage) {
-      tft.fillCircle(dx, dotY, 3, BLUE_ACCENT);
-    } else {
-      tft.drawCircle(dx, dotY, 3, CARD_BORDER);
-    }
+    if (i == currentPage) tft.fillCircle(dx, dotY, 3, BLUE_ACCENT);
+    else tft.drawCircle(dx, dotY, 3, CARD_BORDER);
   }
 }
 
-void drawBigTemp(int cx, int cy, float value, bool hasValue, const char* label, uint16_t color) {
-  tft.setTextDatum(MC_DATUM);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextColor(TEXT_LABEL, CARD_BG);
-  tft.drawString(label, cx, cy - 30);
-
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  if (hasValue) {
-    tft.setTextColor(color, CARD_BG);
-    char buf[10];
-    dtostrf(value, 0, 0, buf);
-    strcat(buf, "\xB0");
-    tft.drawString(buf, cx, cy + 6);
-  } else {
-    tft.setTextColor(TEXT_DIM, CARD_BG);
-    tft.drawString("--", cx, cy + 6);
-  }
-}
-
-void drawComfortPage() {
+void drawHomeOverview() {
   tft.fillRect(0, 37, 320, 190, CARD_BG);
   drawHeader();
 
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(CYAN_ACCENT, CARD_BG);
-  tft.drawString("YOUR HOME COMFORT", 160, 52);
+  tft.drawString("HOME OVERVIEW", 160, 52);
 
-  float tempSplit = 0;
-  bool hasSplit = currentReading.hasReturnTemp && currentReading.hasSupplyTemp;
-  if (hasSplit) tempSplit = currentReading.returnTemp - currentReading.supplyTemp;
-
-  uint16_t returnColor = TEXT_WHITE;
-  if (currentReading.hasReturnTemp) {
-    if (currentReading.returnTemp > 80 || currentReading.returnTemp < 65) returnColor = AMBER_WARN;
-    if (currentReading.returnTemp > 85 || currentReading.returnTemp < 60) returnColor = RED_ACCENT;
-    else if (currentReading.returnTemp >= 68 && currentReading.returnTemp <= 76) returnColor = GREEN_OK;
+  if (monitor.deviceCount == 0) {
+    tft.setTextColor(TEXT_DIM, CARD_BG);
+    tft.drawString("No monitors online", 160, 130);
+    drawPageDots();
+    return;
   }
 
-  drawBigTemp(85, 105, currentReading.returnTemp, currentReading.hasReturnTemp, "Indoor Temp", returnColor);
-  drawBigTemp(235, 105, currentReading.supplyTemp, currentReading.hasSupplyTemp, "Vent Temp", CYAN_ACCENT);
+  int onlineCount = 0;
+  int offlineCount = 0;
+  float avgReturn = 0;
+  int returnCount = 0;
+  float avgHumidity = 0;
+  int humidityCount = 0;
+  bool anyIssues = false;
 
-  tft.drawFastVLine(160, 68, 70, CARD_BORDER);
+  for (int i = 0; i < monitor.deviceCount; i++) {
+    if (monitor.devices[i].online) {
+      onlineCount++;
+      if (monitor.devices[i].hasReturn) {
+        avgReturn += monitor.devices[i].returnTemp;
+        returnCount++;
+      }
+      if (monitor.devices[i].hasHumidity) {
+        avgHumidity += monitor.devices[i].humidity;
+        humidityCount++;
+      }
+      if (monitor.devices[i].hasTempSplit && (monitor.devices[i].tempSplit < 10 || monitor.devices[i].tempSplit > 30)) {
+        anyIssues = true;
+      }
+    } else {
+      offlineCount++;
+    }
+  }
+  if (returnCount > 0) avgReturn /= returnCount;
+  if (humidityCount > 0) avgHumidity /= humidityCount;
 
-  int infoY = 155;
+  int cardY = 64;
+
+  tft.fillRoundRect(10, cardY, 145, 50, 6, BG_COLOR);
+  tft.drawRoundRect(10, cardY, 145, 50, 6, CARD_BORDER);
   tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Indoor Temp", 18, cardY + 14);
+  tft.setFreeFont(&FreeSansBold12pt7b);
+  if (returnCount > 0) {
+    tft.setTextColor(GREEN_OK, BG_COLOR);
+    char buf[10];
+    dtostrf(avgReturn, 0, 1, buf);
+    strcat(buf, "\xB0""F");
+    tft.drawString(buf, 18, cardY + 36);
+  } else {
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("--", 18, cardY + 36);
+  }
 
-  if (currentReading.hasReturnRh) {
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString("Humidity:", 14, infoY);
+  tft.fillRoundRect(165, cardY, 145, 50, 6, BG_COLOR);
+  tft.drawRoundRect(165, cardY, 145, 50, 6, CARD_BORDER);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Humidity", 173, cardY + 14);
+  tft.setFreeFont(&FreeSansBold12pt7b);
+  if (humidityCount > 0) {
     uint16_t rhColor = GREEN_OK;
-    if (currentReading.returnRh > 60 || currentReading.returnRh < 30) rhColor = AMBER_WARN;
-    if (currentReading.returnRh > 70 || currentReading.returnRh < 20) rhColor = RED_ACCENT;
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(rhColor, CARD_BG);
-    char rhBuf[10];
-    dtostrf(currentReading.returnRh, 0, 0, rhBuf);
-    strcat(rhBuf, "%");
-    tft.drawString(rhBuf, 100, infoY);
+    if (avgHumidity > 60 || avgHumidity < 30) rhColor = AMBER_WARN;
+    if (avgHumidity > 70 || avgHumidity < 20) rhColor = RED_ACCENT;
+    tft.setTextColor(rhColor, BG_COLOR);
+    char buf[10];
+    dtostrf(avgHumidity, 0, 0, buf);
+    strcat(buf, "%");
+    tft.drawString(buf, 173, cardY + 36);
+  } else {
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("--", 173, cardY + 36);
   }
 
-  if (hasSplit) {
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString("Cooling:", 174, infoY);
-    uint16_t splitColor = getStatusColor(tempSplit, 14, 22, 10, 30);
-    tft.setTextColor(splitColor, CARD_BG);
-    char spBuf[12];
-    dtostrf(tempSplit, 0, 1, spBuf);
-    strcat(spBuf, "\xB0 split");
-    tft.drawString(spBuf, 248, infoY);
+  int statY = cardY + 60;
+  tft.fillRoundRect(10, statY, 300, 34, 6, BG_COLOR);
+  tft.drawRoundRect(10, statY, 300, 34, 6, CARD_BORDER);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Systems:", 18, statY + 17);
+  tft.setTextColor(GREEN_OK, BG_COLOR);
+  char sysBuf[32];
+  snprintf(sysBuf, sizeof(sysBuf), "%d online", onlineCount);
+  tft.drawString(sysBuf, 90, statY + 17);
+  if (offlineCount > 0) {
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    snprintf(sysBuf, sizeof(sysBuf), " / %d offline", offlineCount);
+    tft.drawString(sysBuf, 170, statY + 17);
   }
 
-  if (sysStatus.overallStatus == "pass") {
-    tft.fillRoundRect(30, 180, 260, 36, 6, tft.color565(0, 20, 0));
-    tft.drawRoundRect(30, 180, 260, 36, 6, GREEN_OK);
+  int bannerY = statY + 44;
+  if (monitor.overallStatus == "pass" && !anyIssues) {
+    tft.fillRoundRect(30, bannerY, 260, 34, 6, tft.color565(0, 20, 0));
+    tft.drawRoundRect(30, bannerY, 260, 34, 6, GREEN_OK);
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-    tft.drawString("System Running Normal", 160, 198);
-  } else if (sysStatus.overallStatus == "warning") {
-    tft.fillRoundRect(30, 180, 260, 36, 6, tft.color565(30, 20, 0));
-    tft.drawRoundRect(30, 180, 260, 36, 6, AMBER_WARN);
+    tft.drawString("All Systems Normal", 160, bannerY + 17);
+  } else {
+    tft.fillRoundRect(30, bannerY, 260, 34, 6, tft.color565(30, 20, 0));
+    tft.drawRoundRect(30, bannerY, 260, 34, 6, AMBER_WARN);
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(AMBER_WARN, tft.color565(30, 20, 0));
-    tft.drawString("Service Recommended", 160, 198);
-  } else if (sysStatus.overallStatus == "fail") {
-    tft.fillRoundRect(30, 180, 260, 36, 6, tft.color565(30, 0, 0));
-    tft.drawRoundRect(30, 180, 260, 36, 6, RED_ACCENT);
-    tft.setFreeFont(&FreeSansBold9pt7b);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(RED_ACCENT, tft.color565(30, 0, 0));
-    tft.drawString("Attention Needed", 160, 198);
+    tft.drawString("Service Recommended", 160, bannerY + 17);
   }
 
   drawPageDots();
 }
 
-void drawSystemPage() {
+void drawDevicePage(int deviceIndex) {
+  if (deviceIndex < 0 || deviceIndex >= monitor.deviceCount) return;
+  DeviceData& dev = monitor.devices[deviceIndex];
+
   tft.fillRect(0, 37, 320, 190, CARD_BG);
   drawHeader();
 
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(MC_DATUM);
+  String title = dev.name;
+  title.toUpperCase();
+  if (title.length() > 24) title = title.substring(0, 24);
+
+  uint16_t onlineDotColor = dev.online ? GREEN_OK : RED_ACCENT;
+  tft.fillCircle(20, 52, 4, onlineDotColor);
+
+  tft.setFreeFont(&FreeSansBold9pt7b);
+  tft.setTextDatum(ML_DATUM);
   tft.setTextColor(CYAN_ACCENT, CARD_BG);
-  tft.drawString("SYSTEM PERFORMANCE", 160, 52);
+  tft.drawString(title, 30, 52);
 
-  int startY = 62;
-  int rowH = 24;
-  int col1 = 10;
-  int col2 = 168;
-  int valW = 142;
-
-  auto drawRow = [&](int x, int y, const char* label, float value, const char* unit, bool hasVal, uint16_t valColor = TEXT_WHITE) {
+  if (!dev.online) {
     tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString(label, x, y + 10);
     tft.setTextDatum(MR_DATUM);
-    if (hasVal) {
-      tft.setTextColor(valColor, CARD_BG);
-      char buf[16];
-      if (abs(value) >= 100) snprintf(buf, sizeof(buf), "%.0f%s", value, unit);
-      else snprintf(buf, sizeof(buf), "%.1f%s", value, unit);
-      tft.drawString(buf, x + valW, y + 10);
-    } else {
-      tft.setTextColor(TEXT_DIM, CARD_BG);
-      tft.drawString("--", x + valW, y + 10);
-    }
-    tft.drawFastHLine(x, y + 22, valW, CARD_BORDER);
-  };
+    tft.setTextColor(RED_ACCENT, CARD_BG);
+    tft.drawString("OFFLINE", 310, 52);
 
-  uint16_t shColor = currentReading.hasSuperheat ? getStatusColor(currentReading.superheat, 5, 15, 3, 25) : TEXT_DIM;
-  uint16_t scColor = currentReading.hasSubcooling ? getStatusColor(currentReading.subcooling, 5, 14, 2, 20) : TEXT_DIM;
-
-  drawRow(col1, startY, "Superheat", currentReading.superheat, " F", currentReading.hasSuperheat, shColor);
-  drawRow(col2, startY, "Subcool", currentReading.subcooling, " F", currentReading.hasSubcooling, scColor);
-
-  drawRow(col1, startY + rowH, "Low PSI", currentReading.lowPressure, "", currentReading.hasLowPressure, BLUE_ACCENT);
-  drawRow(col2, startY + rowH, "High PSI", currentReading.highPressure, "", currentReading.hasHighPressure, RED_ACCENT);
-
-  drawRow(col1, startY + rowH*2, "Suction", currentReading.suctionLineTemp, " F", currentReading.hasSuctionLineTemp);
-  drawRow(col2, startY + rowH*2, "Liquid", currentReading.liquidLineTemp, " F", currentReading.hasLiquidLineTemp);
-
-  drawRow(col1, startY + rowH*3, "Volts", currentReading.condenserVoltage, "V", currentReading.hasCondenserVoltage);
-  drawRow(col2, startY + rowH*3, "Amps", currentReading.condenserAmperage, "A", currentReading.hasCondenserAmperage);
-
-  drawRow(col1, startY + rowH*4, "Discharge", currentReading.dischargeLineTemp, " F", currentReading.hasDischargeLineTemp);
-  drawRow(col2, startY + rowH*4, "Outdoor", currentReading.outdoorAirTemp, " F", currentReading.hasOutdoorAirTemp);
-
-  if (session.systemType.length() > 0) {
-    tft.drawFastHLine(10, startY + rowH*5 + 6, 300, CARD_BORDER);
-    tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_DIM, CARD_BG);
-    String sysLine = session.systemType;
-    if (session.refrigerantType.length() > 0) sysLine += " | " + session.refrigerantType;
-    if (sysLine.length() > 36) sysLine = sysLine.substring(0, 36);
-    tft.drawString(sysLine, 160, startY + rowH*5 + 20);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.drawString("This monitor is currently offline.", 160, 120);
+    tft.drawString("Data will appear when it reconnects.", 160, 142);
+    drawPageDots();
+    return;
+  }
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(GREEN_OK, CARD_BG);
+  tft.drawString("LIVE", 310, 52);
+
+  int col1 = 8;
+  int col2 = 164;
+  int boxW = 148;
+  int boxH = 44;
+  int row1Y = 66;
+  int row2Y = 116;
+  int row3Y = 166;
+
+  auto drawSensorBox = [&](int x, int y, const char* label, float value, bool hasVal, const char* unit, uint16_t valColor = TEXT_WHITE) {
+    tft.fillRoundRect(x, y, boxW, boxH, 4, BG_COLOR);
+    tft.drawRoundRect(x, y, boxW, boxH, 4, CARD_BORDER);
+
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString(label, x + 8, y + 14);
+
+    tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextDatum(ML_DATUM);
+    if (hasVal) {
+      tft.setTextColor(valColor, BG_COLOR);
+      char buf[16];
+      if (strcmp(unit, "%") == 0) {
+        dtostrf(value, 0, 0, buf);
+      } else {
+        dtostrf(value, 0, 1, buf);
+      }
+      strcat(buf, unit);
+      tft.drawString(buf, x + 8, y + 34);
+    } else {
+      tft.setTextColor(TEXT_DIM, BG_COLOR);
+      tft.drawString("--", x + 8, y + 34);
+    }
+  };
+
+  uint16_t returnColor = TEXT_WHITE;
+  if (dev.hasReturn) {
+    if (dev.returnTemp >= 68 && dev.returnTemp <= 76) returnColor = GREEN_OK;
+    else if (dev.returnTemp > 80 || dev.returnTemp < 65) returnColor = AMBER_WARN;
+    if (dev.returnTemp > 85 || dev.returnTemp < 60) returnColor = RED_ACCENT;
+  }
+
+  drawSensorBox(col1, row1Y, "RETURN AIR", dev.returnTemp, dev.hasReturn, "\xB0""F", returnColor);
+  drawSensorBox(col2, row1Y, "SUPPLY AIR", dev.supplyTemp, dev.hasSupply, "\xB0""F", CYAN_ACCENT);
+
+  if (dev.hasSuction || dev.hasLiquid) {
+    drawSensorBox(col1, row2Y, "SUCTION LINE", dev.suctionLineTemp, dev.hasSuction, "\xB0""F");
+    drawSensorBox(col2, row2Y, "LIQUID LINE", dev.liquidLineTemp, dev.hasLiquid, "\xB0""F");
+  } else if (dev.hasHumidity || dev.hasOutdoor) {
+    drawSensorBox(col1, row2Y, "HUMIDITY", dev.humidity, dev.hasHumidity, "%");
+    drawSensorBox(col2, row2Y, "OUTDOOR", dev.outdoorTemp, dev.hasOutdoor, "\xB0""F");
+  } else {
+    drawSensorBox(col1, row2Y, "HUMIDITY", dev.humidity, dev.hasHumidity, "%");
+    drawSensorBox(col2, row2Y, "VOLTAGE", dev.voltage, dev.hasVoltage, "V");
+  }
+
+  int infoY = row3Y;
+  tft.fillRoundRect(col1, infoY, 304, 28, 4, BG_COLOR);
+  tft.drawRoundRect(col1, infoY, 304, 28, 4, CARD_BORDER);
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+
+  if (dev.hasTempSplit) {
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Split:", 16, infoY + 14);
+    uint16_t splitColor = GREEN_OK;
+    if (dev.tempSplit < 14 || dev.tempSplit > 22) splitColor = AMBER_WARN;
+    if (dev.tempSplit < 10 || dev.tempSplit > 30) splitColor = RED_ACCENT;
+    tft.setTextColor(splitColor, BG_COLOR);
+    char spBuf[12];
+    dtostrf(dev.tempSplit, 0, 1, spBuf);
+    strcat(spBuf, "\xB0""F");
+    tft.drawString(spBuf, 68, infoY + 14);
+  }
+
+  if (dev.hasVoltage && (dev.hasSuction || dev.hasLiquid)) {
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Volts:", 130, infoY + 14);
+    tft.setTextColor(TEXT_WHITE, BG_COLOR);
+    char vBuf[10];
+    dtostrf(dev.voltage, 0, 1, vBuf);
+    tft.drawString(vBuf, 182, infoY + 14);
+  }
+
+  if (dev.hasPower) {
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Power:", 230, infoY + 14);
+    tft.setTextColor(TEXT_WHITE, BG_COLOR);
+    char pBuf[12];
+    dtostrf(dev.power, 0, 0, pBuf);
+    strcat(pBuf, "W");
+    tft.drawString(pBuf, 282, infoY + 14);
   }
 
   drawPageDots();
@@ -350,7 +421,7 @@ void drawFilterPage() {
   tft.fillRect(0, 37, 320, 190, CARD_BG);
   drawHeader();
 
-  if (sysStatus.filterNeeded && !sysStatus.filterOrdered && !filterOrderSent) {
+  if (monitor.filterNeeded && !monitor.filterOrdered && !filterOrderSent) {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(AMBER_WARN, CARD_BG);
@@ -368,13 +439,11 @@ void drawFilterPage() {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_WHITE, BLUE_ACCENT);
     tft.drawString("TAP TO ORDER", 160, 180);
-
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextColor(TEXT_DIM, BLUE_ACCENT);
     tft.drawString("NEW FILTER", 160, 198);
-
     showingFilterPrompt = true;
-  } else if (sysStatus.filterOrdered || filterOrderSent) {
+  } else if (monitor.filterOrdered || filterOrderSent) {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(GREEN_OK, CARD_BG);
@@ -382,10 +451,8 @@ void drawFilterPage() {
 
     tft.fillCircle(160, 120, 24, tft.color565(0, 20, 0));
     tft.drawCircle(160, 120, 24, GREEN_OK);
-    tft.setFreeFont(&FreeSansBold18pt7b);
-    tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-    tft.drawString("\x13", 160, 122);
     tft.setFreeFont(&FreeSansBold12pt7b);
+    tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
     tft.drawString("OK", 160, 122);
 
     tft.setFreeFont(&FreeSans9pt7b);
@@ -393,7 +460,6 @@ void drawFilterPage() {
     tft.drawString("Your technician has been notified.", 160, 160);
     tft.drawString("A new filter will be delivered", 160, 180);
     tft.drawString("at your next service visit.", 160, 200);
-
     showingFilterPrompt = false;
   } else {
     tft.setFreeFont(&FreeSansBold9pt7b);
@@ -401,19 +467,54 @@ void drawFilterPage() {
     tft.setTextColor(GREEN_OK, CARD_BG);
     tft.drawString("AIR FILTER STATUS", 160, 56);
 
-    tft.fillCircle(160, 110, 30, tft.color565(0, 20, 0));
-    tft.drawCircle(160, 110, 30, GREEN_OK);
-    tft.setFreeFont(&FreeSansBold18pt7b);
-    tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-    tft.drawString("OK", 160, 114);
+    int filterY = 72;
+    int perRow = min(monitor.deviceCount, 3);
+    int boxW = (perRow > 0) ? min(140, (300 / max(perRow, 1))) : 140;
+    int gap = 8;
+    int totalW = perRow * boxW + (perRow - 1) * gap;
+    int startX = (320 - totalW) / 2;
 
+    int drawn = 0;
+    for (int i = 0; i < monitor.deviceCount && drawn < 3; i++) {
+      if (!monitor.devices[i].online) continue;
+      int bx = startX + drawn * (boxW + gap);
+      int by = filterY;
+
+      tft.fillRoundRect(bx, by, boxW, 80, 6, tft.color565(0, 20, 0));
+      tft.drawRoundRect(bx, by, boxW, 80, 6, GREEN_OK);
+
+      tft.fillCircle(bx + boxW / 2, by + 30, 14, tft.color565(0, 30, 0));
+      tft.drawCircle(bx + boxW / 2, by + 30, 14, GREEN_OK);
+      tft.setFreeFont(&FreeSansBold9pt7b);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(GREEN_OK, tft.color565(0, 30, 0));
+      tft.drawString("OK", bx + boxW / 2, by + 32);
+
+      tft.setFreeFont(&FreeSans9pt7b);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TEXT_LABEL, tft.color565(0, 20, 0));
+      String devName = monitor.devices[i].name;
+      if (devName.length() > (boxW / 7)) devName = devName.substring(0, boxW / 7);
+      tft.drawString(devName, bx + boxW / 2, by + 68);
+
+      drawn++;
+    }
+
+    if (drawn == 0) {
+      tft.fillCircle(160, 110, 30, tft.color565(0, 20, 0));
+      tft.drawCircle(160, 110, 30, GREEN_OK);
+      tft.setFreeFont(&FreeSansBold18pt7b);
+      tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
+      tft.drawString("OK", 160, 114);
+    }
+
+    int bottomY = (drawn > 0) ? filterY + 90 : 158;
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString("Your air filter is performing", 160, 158);
-    tft.drawString("within normal parameters.", 160, 178);
-
+    tft.setTextDatum(MC_DATUM);
+    tft.drawString("All filters performing normally", 160, bottomY);
     tft.setTextColor(TEXT_DIM, CARD_BG);
-    tft.drawString("Monitored by Absolute Best Air", 160, 206);
+    tft.drawString("Monitored by Absolute Best Air", 160, bottomY + 20);
 
     showingFilterPrompt = false;
   }
@@ -422,29 +523,36 @@ void drawFilterPage() {
 }
 
 void drawCurrentPage() {
-  switch (currentPage) {
-    case 0: drawComfortPage(); break;
-    case 1: drawSystemPage(); break;
-    case 2: drawFilterPage(); break;
+  if (currentPage == 0) {
+    drawHomeOverview();
+  } else if (currentPage <= monitor.deviceCount) {
+    drawDevicePage(currentPage - 1);
+  } else {
+    drawFilterPage();
   }
 }
 
+void recalcTotalPages() {
+  totalPages = 1 + monitor.deviceCount + 1;
+}
+
+// ============================================================
+//  Splash Screen
+// ============================================================
 void drawSplashGlowBackground() {
   tft.fillScreen(BG_COLOR);
   int cx = 160, cy = 80;
   for (int r = 80; r > 0; r -= 2) {
     uint8_t alpha = map(r, 0, 80, 20, 0);
-    uint16_t c = tft.color565(alpha / 2, alpha / 2, alpha);
-    tft.drawCircle(cx, cy, r, c);
+    tft.drawCircle(cx, cy, r, tft.color565(alpha / 2, alpha / 2, alpha));
   }
 }
 
 void drawSplashOrbitRing(int cx, int cy, int radius, float angle, uint16_t ringColor, uint16_t dotColor) {
   for (float a = 0; a < 360; a += 6) {
     float rad = a * PI / 180.0;
-    int x = cx + (int)(radius * cos(rad));
-    int y = cy + (int)(radius * sin(rad));
-    if ((int)a % 12 < 6) tft.drawPixel(x, y, ringColor);
+    if ((int)a % 12 < 6)
+      tft.drawPixel(cx + (int)(radius * cos(rad)), cy + (int)(radius * sin(rad)), ringColor);
   }
   float rad = angle * PI / 180.0;
   int dx = cx + (int)(radius * cos(rad));
@@ -458,12 +566,6 @@ void drawSplashOrbitRing(int cx, int cy, int radius, float angle, uint16_t ringC
 void drawSplashLogoCircle(int cx, int cy, int radius) {
   for (int r = radius; r > radius - 3; r--) tft.drawCircle(cx, cy, r, SPLASH_RING_BLUE);
   tft.fillCircle(cx, cy, radius - 4, BG_COLOR);
-  for (int r = radius - 6; r > radius - 14; r--) {
-    for (float a = -60; a > -120; a -= 2) {
-      float rad = a * PI / 180.0;
-      tft.drawPixel(cx + (int)(r * cos(rad)), cy + (int)(r * sin(rad)), tft.color565(8, 10, 14));
-    }
-  }
   tft.setTextDatum(MC_DATUM);
   tft.setFreeFont(&FreeSansBold12pt7b);
   tft.setTextColor(BLUE_ACCENT, BG_COLOR);
@@ -497,9 +599,9 @@ void drawSplashBrandText() {
 
 void drawSplashSpinner(int cx, int cy, int radius, float angle) {
   for (float a = angle; a < angle + 120; a += 2) {
-    float rad = a * PI / 180.0;
     float progress = (a - angle) / 120.0;
     if (progress > 0.3) {
+      float rad = a * PI / 180.0;
       tft.drawPixel(cx + (int)(radius * cos(rad)), cy + (int)(radius * sin(rad)), BLUE_ACCENT);
       float rad2 = (a + 180) * PI / 180.0;
       tft.drawPixel(cx + (int)(radius * cos(rad2)), cy + (int)(radius * sin(rad2)), SPLASH_RING_GREEN);
@@ -515,7 +617,7 @@ void drawSplashScreen() {
 
 void animateSplash(const char* statusText, int durationMs) {
   unsigned long start = millis();
-  float orbitAngle = 0, orbit2Angle = 180, spinAngle = 0;
+  float o1 = 0, o2 = 180, sp = 0;
   while (millis() - start < (unsigned long)durationMs) {
     for (int r = 44; r <= 56; r++) {
       for (float a = 0; a < 360; a += 3) {
@@ -523,25 +625,25 @@ void animateSplash(const char* statusText, int durationMs) {
         tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
       }
     }
-    int spinY = 198;
+    int sy = 198;
     for (int r = 10; r <= 14; r++) {
       for (float a = 0; a < 360; a += 4) {
         float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), spinY + (int)(r * sin(rad)), BG_COLOR);
+        tft.drawPixel(160 + (int)(r * cos(rad)), sy + (int)(r * sin(rad)), BG_COLOR);
       }
     }
-    drawSplashOrbitRing(160, 80, 48, orbitAngle, tft.color565(10, 15, 25), BLUE_ACCENT);
-    drawSplashOrbitRing(160, 80, 54, orbit2Angle, tft.color565(8, 12, 20), SPLASH_PURPLE);
-    drawSplashSpinner(160, spinY, 12, spinAngle);
-    tft.fillRect(60, spinY + 16, 200, 18, BG_COLOR);
+    drawSplashOrbitRing(160, 80, 48, o1, tft.color565(10, 15, 25), BLUE_ACCENT);
+    drawSplashOrbitRing(160, 80, 54, o2, tft.color565(8, 12, 20), SPLASH_PURPLE);
+    drawSplashSpinner(160, sy, 12, sp);
+    tft.fillRect(60, sy + 16, 200, 18, BG_COLOR);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString(statusText, 160, spinY + 24);
-    orbitAngle += 4; orbit2Angle -= 3; spinAngle += 8;
-    if (orbitAngle >= 360) orbitAngle -= 360;
-    if (orbit2Angle < 0) orbit2Angle += 360;
-    if (spinAngle >= 360) spinAngle -= 360;
+    tft.drawString(statusText, 160, sy + 24);
+    o1 += 4; o2 -= 3; sp += 8;
+    if (o1 >= 360) o1 -= 360;
+    if (o2 < 0) o2 += 360;
+    if (sp >= 360) sp -= 360;
     delay(40);
   }
 }
@@ -554,47 +656,18 @@ void drawStatusMessage(const char* msg, uint16_t color = TEXT_DIM) {
   tft.drawString(msg, 160, 220);
 }
 
-void parseReading(JsonObject& reading) {
-  currentReading.hasLowPressure = !reading["lowPressure"].isNull();
-  if (currentReading.hasLowPressure) currentReading.lowPressure = reading["lowPressure"].as<float>();
-  currentReading.hasHighPressure = !reading["highPressure"].isNull();
-  if (currentReading.hasHighPressure) currentReading.highPressure = reading["highPressure"].as<float>();
-  currentReading.hasSuctionLineTemp = !reading["suctionLineTemp"].isNull();
-  if (currentReading.hasSuctionLineTemp) currentReading.suctionLineTemp = reading["suctionLineTemp"].as<float>();
-  currentReading.hasLiquidLineTemp = !reading["liquidLineTemp"].isNull();
-  if (currentReading.hasLiquidLineTemp) currentReading.liquidLineTemp = reading["liquidLineTemp"].as<float>();
-  currentReading.hasSuperheat = !reading["superheat"].isNull();
-  if (currentReading.hasSuperheat) currentReading.superheat = reading["superheat"].as<float>();
-  currentReading.hasSubcooling = !reading["subcooling"].isNull();
-  if (currentReading.hasSubcooling) currentReading.subcooling = reading["subcooling"].as<float>();
-  currentReading.hasReturnTemp = !reading["returnTemp"].isNull();
-  if (currentReading.hasReturnTemp) currentReading.returnTemp = reading["returnTemp"].as<float>();
-  currentReading.hasSupplyTemp = !reading["supplyTemp"].isNull();
-  if (currentReading.hasSupplyTemp) currentReading.supplyTemp = reading["supplyTemp"].as<float>();
-  currentReading.hasReturnRh = !reading["returnRh"].isNull();
-  if (currentReading.hasReturnRh) currentReading.returnRh = reading["returnRh"].as<float>();
-  currentReading.hasOutdoorAirTemp = !reading["outdoorAirTemp"].isNull();
-  if (currentReading.hasOutdoorAirTemp) currentReading.outdoorAirTemp = reading["outdoorAirTemp"].as<float>();
-  currentReading.hasDischargeLineTemp = !reading["dischargeLineTemp"].isNull();
-  if (currentReading.hasDischargeLineTemp) currentReading.dischargeLineTemp = reading["dischargeLineTemp"].as<float>();
-  currentReading.hasCondenserVoltage = !reading["condenserVoltage"].isNull();
-  if (currentReading.hasCondenserVoltage) currentReading.condenserVoltage = reading["condenserVoltage"].as<float>();
-  currentReading.hasCondenserAmperage = !reading["condenserAmperage"].isNull();
-  if (currentReading.hasCondenserAmperage) currentReading.condenserAmperage = reading["condenserAmperage"].as<float>();
-  currentReading.hasTotalESP = !reading["totalExternalStaticPressure"].isNull();
-  if (currentReading.hasTotalESP) currentReading.totalExternalStaticPressure = reading["totalExternalStaticPressure"].as<float>();
-}
-
-bool fetchSession() {
-  drawStatusMessage("Fetching session...");
+// ============================================================
+//  Data Fetching - Monitoring endpoint
+// ============================================================
+bool fetchMonitoringData() {
   httpsClient.setInsecure();
   httpsClient.setTimeout(10);
   if (!httpsClient.connect(SERVER_HOST, 443)) {
-    drawStatusMessage("HTTPS connect failed", RED_ACCENT);
+    Serial.println("[HTTP] Connect failed");
     return false;
   }
 
-  String path = String(API_PATH) + String(SHARE_TOKEN);
+  String path = String("/api/shared/") + String(SHARE_TOKEN) + "/monitoring";
   httpsClient.print(String("GET ") + path + " HTTP/1.1\r\n" +
                      "Host: " + SERVER_HOST + "\r\n" +
                      "Connection: close\r\n\r\n");
@@ -610,10 +683,7 @@ bool fetchSession() {
   }
   httpsClient.stop();
 
-  if (body.length() < 10) {
-    drawStatusMessage("Empty response", RED_ACCENT);
-    return false;
-  }
+  if (body.length() < 10) return false;
 
   if (body.length() > 0) {
     int firstNewline = body.indexOf("\r\n");
@@ -621,8 +691,7 @@ bool fetchSession() {
       String possibleHex = body.substring(0, firstNewline);
       bool isHex = true;
       for (int i = 0; i < (int)possibleHex.length(); i++) {
-        char c = possibleHex.charAt(i);
-        if (!isxdigit(c)) { isHex = false; break; }
+        if (!isxdigit(possibleHex.charAt(i))) { isHex = false; break; }
       }
       if (isHex) {
         body = body.substring(firstNewline + 2);
@@ -638,52 +707,76 @@ bool fetchSession() {
   DynamicJsonDocument doc(16384);
   DeserializationError err = deserializeJson(doc, body);
   if (err) {
-    Serial.printf("[HTTP] JSON parse error: %s\n", err.c_str());
-    drawStatusMessage("JSON parse error", RED_ACCENT);
+    Serial.printf("[HTTP] JSON error: %s\n", err.c_str());
     return false;
   }
 
-  JsonObject sess = doc["session"];
-  session.sessionId = sess["id"].as<String>();
-  session.name = sess["name"].as<String>();
-  session.systemType = sess["systemType"].as<String>();
-  session.refrigerantType = sess["refrigerantType"].as<String>();
-  session.hasTonnage = !sess["nominalTonnage"].isNull();
-  if (session.hasTonnage) session.tonnage = sess["nominalTonnage"].as<float>();
+  JsonObject customer = doc["customer"];
+  if (!customer.isNull()) {
+    monitor.customerName = customer["name"].as<String>();
+  }
+  monitor.sessionId = doc["sessionId"].as<String>();
+  monitor.overallStatus = doc["overallStatus"].as<String>();
+  monitor.filterNeeded = doc["filterNeeded"] | false;
+  monitor.filterOrdered = doc["filterAlreadyOrdered"] | false;
 
-  sysStatus.overallStatus = doc["overallStatus"].as<String>();
-  sysStatus.failCount = doc["failCount"] | 0;
-  sysStatus.warnCount = doc["warnCount"] | 0;
-  sysStatus.filterNeeded = doc["filterNeeded"] | false;
-  sysStatus.filterOrdered = doc["filterAlreadyOrdered"] | false;
+  JsonArray devices = doc["devices"];
+  monitor.deviceCount = min((int)devices.size(), MAX_DEVICES);
 
-  JsonArray readings = doc["readings"];
-  if (readings.size() > 0) {
-    JsonObject lastReading = readings[readings.size() - 1];
-    parseReading(lastReading);
+  for (int i = 0; i < monitor.deviceCount; i++) {
+    JsonObject d = devices[i];
+    monitor.devices[i].name = d["name"].as<String>();
+    monitor.devices[i].deviceType = d["deviceType"].as<String>();
+    monitor.devices[i].online = d["online"] | false;
+
+    monitor.devices[i].hasSupply = !d["supplyTemp"].isNull();
+    if (monitor.devices[i].hasSupply) monitor.devices[i].supplyTemp = d["supplyTemp"].as<float>();
+
+    monitor.devices[i].hasReturn = !d["returnTemp"].isNull();
+    if (monitor.devices[i].hasReturn) monitor.devices[i].returnTemp = d["returnTemp"].as<float>();
+
+    monitor.devices[i].hasSuction = !d["suctionLineTemp"].isNull();
+    if (monitor.devices[i].hasSuction) monitor.devices[i].suctionLineTemp = d["suctionLineTemp"].as<float>();
+
+    monitor.devices[i].hasLiquid = !d["liquidLineTemp"].isNull();
+    if (monitor.devices[i].hasLiquid) monitor.devices[i].liquidLineTemp = d["liquidLineTemp"].as<float>();
+
+    monitor.devices[i].hasHumidity = !d["humidity"].isNull();
+    if (monitor.devices[i].hasHumidity) monitor.devices[i].humidity = d["humidity"].as<float>();
+
+    monitor.devices[i].hasOutdoor = !d["outdoorTemp"].isNull();
+    if (monitor.devices[i].hasOutdoor) monitor.devices[i].outdoorTemp = d["outdoorTemp"].as<float>();
+
+    monitor.devices[i].hasVoltage = !d["voltage"].isNull();
+    if (monitor.devices[i].hasVoltage) monitor.devices[i].voltage = d["voltage"].as<float>();
+
+    monitor.devices[i].hasPower = !d["power"].isNull();
+    if (monitor.devices[i].hasPower) monitor.devices[i].power = d["power"].as<float>();
+
+    monitor.devices[i].hasTempSplit = !d["tempSplit"].isNull();
+    if (monitor.devices[i].hasTempSplit) monitor.devices[i].tempSplit = d["tempSplit"].as<float>();
   }
 
-  Serial.printf("[HTTP] Session loaded: %s (status: %s, filter: %s)\n",
-    session.name.c_str(), sysStatus.overallStatus.c_str(),
-    sysStatus.filterNeeded ? "NEEDED" : "ok");
+  recalcTotalPages();
+  dataLoaded = true;
 
-  sessionLoaded = true;
+  Serial.printf("[HTTP] Loaded: %s, %d devices, status=%s\n",
+    monitor.customerName.c_str(), monitor.deviceCount, monitor.overallStatus.c_str());
+
   return true;
 }
 
+// ============================================================
+//  Filter Order
+// ============================================================
 void submitFilterOrder() {
   Serial.println("[HTTP] Submitting filter order...");
-
   httpsClient.setInsecure();
   httpsClient.setTimeout(10);
-  if (!httpsClient.connect(SERVER_HOST, 443)) {
-    Serial.println("[HTTP] Filter order connect failed");
-    return;
-  }
+  if (!httpsClient.connect(SERVER_HOST, 443)) return;
 
-  String path = String(API_PATH) + String(SHARE_TOKEN) + "/filter-order";
+  String path = String("/api/shared/") + String(SHARE_TOKEN) + "/filter-order";
   String payload = "{}";
-
   httpsClient.print(String("POST ") + path + " HTTP/1.1\r\n" +
                      "Host: " + SERVER_HOST + "\r\n" +
                      "Content-Type: application/json\r\n" +
@@ -694,18 +787,18 @@ void submitFilterOrder() {
     String line = httpsClient.readStringUntil('\n');
     if (line == "\r") break;
   }
-
   String body = "";
-  while (httpsClient.available()) {
-    body += (char)httpsClient.read();
-  }
+  while (httpsClient.available()) body += (char)httpsClient.read();
   httpsClient.stop();
 
-  Serial.printf("[HTTP] Filter order response: %s\n", body.substring(0, 200).c_str());
+  Serial.printf("[HTTP] Filter order: %s\n", body.substring(0, 200).c_str());
   filterOrderSent = true;
-  sysStatus.filterOrdered = true;
+  monitor.filterOrdered = true;
 }
 
+// ============================================================
+//  WebSocket - live updates from Shelly polling
+// ============================================================
 void onWsMessage(WebsocketsMessage msg) {
   DynamicJsonDocument doc(8192);
   DeserializationError err = deserializeJson(doc, msg.data());
@@ -715,58 +808,18 @@ void onWsMessage(WebsocketsMessage msg) {
   if (!type) return;
 
   if (strcmp(type, "subscribed") == 0) {
-    Serial.println("[WS] Subscribed successfully");
     wsConnected = true;
     drawCurrentPage();
   }
-  else if (strcmp(type, "reading_update") == 0) {
-    JsonObject reading = doc["reading"];
-    parseReading(reading);
+  else if (strcmp(type, "shelly_update") == 0 || strcmp(type, "reading_update") == 0) {
+    fetchMonitoringData();
     drawCurrentPage();
   }
-  else if (strcmp(type, "session_update") == 0) {
-    JsonObject sess = doc["session"];
-    session.name = sess["name"].as<String>();
-    session.systemType = sess["systemType"].as<String>();
-    session.refrigerantType = sess["refrigerantType"].as<String>();
-    drawHeader();
-  }
-  else if (strcmp(type, "testo_live_update") == 0) {
-    JsonObject data = doc["data"];
-    if (!data.isNull()) {
-      if (data.containsKey("lowPressure") && !data["lowPressure"].isNull()) {
-        currentReading.lowPressure = data["lowPressure"].as<float>();
-        currentReading.hasLowPressure = true;
-      }
-      if (data.containsKey("highPressure") && !data["highPressure"].isNull()) {
-        currentReading.highPressure = data["highPressure"].as<float>();
-        currentReading.hasHighPressure = true;
-      }
-      if (data.containsKey("suctionLineTemp") && !data["suctionLineTemp"].isNull()) {
-        currentReading.suctionLineTemp = data["suctionLineTemp"].as<float>();
-        currentReading.hasSuctionLineTemp = true;
-      }
-      if (data.containsKey("liquidLineTemp") && !data["liquidLineTemp"].isNull()) {
-        currentReading.liquidLineTemp = data["liquidLineTemp"].as<float>();
-        currentReading.hasLiquidLineTemp = true;
-      }
-      if (data.containsKey("superheat") && !data["superheat"].isNull()) {
-        currentReading.superheat = data["superheat"].as<float>();
-        currentReading.hasSuperheat = true;
-      }
-      if (data.containsKey("subcooling") && !data["subcooling"].isNull()) {
-        currentReading.subcooling = data["subcooling"].as<float>();
-        currentReading.hasSubcooling = true;
-      }
-      drawCurrentPage();
-    }
-  }
   else if (strcmp(type, "filter_order") == 0) {
-    sysStatus.filterOrdered = true;
-    if (currentPage == 2) drawFilterPage();
+    monitor.filterOrdered = true;
+    if (currentPage == totalPages - 1) drawFilterPage();
   }
   else if (strcmp(type, "error") == 0) {
-    Serial.printf("[WS] Error: %s\n", doc["message"].as<const char*>());
     wsConnected = false;
     drawHeader();
   }
@@ -774,17 +827,18 @@ void onWsMessage(WebsocketsMessage msg) {
 
 void onWsEvent(WebsocketsEvent event, String data) {
   if (event == WebsocketsEvent::ConnectionOpened) {
-    Serial.println("[WS] Connected");
-    DynamicJsonDocument sub(256);
-    sub["type"] = "subscribe";
-    sub["sessionId"] = session.sessionId;
-    sub["role"] = "viewer";
-    String payload;
-    serializeJson(sub, payload);
-    wsClient.send(payload);
+    wsConnected = true;
+    if (monitor.sessionId.length() > 0) {
+      DynamicJsonDocument sub(256);
+      sub["type"] = "subscribe";
+      sub["sessionId"] = monitor.sessionId;
+      sub["role"] = "viewer";
+      String payload;
+      serializeJson(sub, payload);
+      wsClient.send(payload);
+    }
   }
   else if (event == WebsocketsEvent::ConnectionClosed) {
-    Serial.println("[WS] Disconnected");
     wsConnected = false;
     drawHeader();
   }
@@ -797,9 +851,12 @@ bool connectWebSocket() {
   return wsClient.connect(WS_URL);
 }
 
+// ============================================================
+//  Touch
+// ============================================================
 void checkTouch() {
   if (digitalRead(TOUCH_IRQ) == LOW) {
-    if (showingFilterPrompt && currentPage == 2) {
+    if (showingFilterPrompt && currentPage == totalPages - 1) {
       showingFilterPrompt = false;
       drawStatusMessage("Ordering filter...", BLUE_ACCENT);
       submitFilterOrder();
@@ -808,16 +865,19 @@ void checkTouch() {
       return;
     }
 
-    currentPage = (currentPage + 1) % TOTAL_PAGES;
+    currentPage = (currentPage + 1) % totalPages;
     lastPageSwitch = millis();
     drawCurrentPage();
     delay(400);
   }
 }
 
+// ============================================================
+//  Setup & Loop
+// ============================================================
 void setup() {
   Serial.begin(115200);
-  Serial.println("\n[AI IAQ] Customer Status Display Starting...");
+  Serial.println("\n[AI IAQ] Customer Home Monitor Starting...");
 
   tft.init();
   tft.setRotation(1);
@@ -827,12 +887,15 @@ void setup() {
   digitalWrite(21, HIGH);
   pinMode(TOUCH_IRQ, INPUT);
 
+  monitor.deviceCount = 0;
+  monitor.overallStatus = "pass";
+
   drawSplashScreen();
   animateSplash("Starting up...", 1500);
 
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   unsigned long wifiStart = millis();
-  float wAngle = 0, w2Angle = 180, wSpin = 0;
+  float wA = 0, w2A = 180, wS = 0;
   while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
     for (int r = 44; r <= 56; r++) {
       for (float a = 0; a < 360; a += 3) {
@@ -840,45 +903,43 @@ void setup() {
         tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
       }
     }
-    int spinY = 198;
+    int sy = 198;
     for (int r = 10; r <= 14; r++) {
       for (float a = 0; a < 360; a += 4) {
         float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), spinY + (int)(r * sin(rad)), BG_COLOR);
+        tft.drawPixel(160 + (int)(r * cos(rad)), sy + (int)(r * sin(rad)), BG_COLOR);
       }
     }
-    drawSplashOrbitRing(160, 80, 48, wAngle, tft.color565(10, 15, 25), BLUE_ACCENT);
-    drawSplashOrbitRing(160, 80, 54, w2Angle, tft.color565(8, 12, 20), SPLASH_PURPLE);
-    drawSplashSpinner(160, spinY, 12, wSpin);
-    tft.fillRect(60, spinY + 16, 200, 18, BG_COLOR);
+    drawSplashOrbitRing(160, 80, 48, wA, tft.color565(10, 15, 25), BLUE_ACCENT);
+    drawSplashOrbitRing(160, 80, 54, w2A, tft.color565(8, 12, 20), SPLASH_PURPLE);
+    drawSplashSpinner(160, sy, 12, wS);
+    tft.fillRect(60, sy + 16, 200, 18, BG_COLOR);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("Connecting WiFi...", 160, spinY + 24);
-    wAngle += 4; w2Angle -= 3; wSpin += 8;
-    if (wAngle >= 360) wAngle -= 360;
-    if (w2Angle < 0) w2Angle += 360;
-    if (wSpin >= 360) wSpin -= 360;
+    tft.drawString("Connecting WiFi...", 160, sy + 24);
+    wA += 4; w2A -= 3; wS += 8;
+    if (wA >= 360) wA -= 360;
+    if (w2A < 0) w2A += 360;
+    if (wS >= 360) wS -= 360;
     delay(40);
-    Serial.print(".");
   }
 
   if (WiFi.status() != WL_CONNECTED) {
     drawStatusMessage("WiFi Failed!", RED_ACCENT);
-    Serial.println("\n[WiFi] Connection failed");
     return;
   }
 
   Serial.printf("\n[WiFi] Connected: %s\n", WiFi.localIP().toString().c_str());
   animateSplash("WiFi connected", 800);
 
-  animateSplash("Loading session...", 500);
-  if (!fetchSession()) {
-    drawStatusMessage("Session load failed", RED_ACCENT);
+  animateSplash("Loading monitors...", 500);
+  if (!fetchMonitoringData()) {
+    drawStatusMessage("Load failed", RED_ACCENT);
     delay(3000);
     return;
   }
-  animateSplash("Session loaded", 600);
+  animateSplash("Monitors loaded", 600);
 
   animateSplash("Connecting live feed...", 500);
   if (!connectWebSocket()) {
@@ -890,22 +951,26 @@ void setup() {
 
   drawCurrentPage();
   lastPageSwitch = millis();
+  lastDataRefresh = millis();
 }
 
 void loop() {
-  if (wsClient.available()) {
-    wsClient.poll();
+  if (wsClient.available()) wsClient.poll();
+
+  if (!wsConnected && dataLoaded && millis() - lastReconnect > 10000) {
+    lastReconnect = millis();
+    connectWebSocket();
   }
 
-  if (!wsConnected && sessionLoaded && millis() - lastReconnect > 10000) {
-    lastReconnect = millis();
-    Serial.println("[WS] Reconnecting...");
-    connectWebSocket();
+  if (millis() - lastDataRefresh > DATA_REFRESH_INTERVAL) {
+    lastDataRefresh = millis();
+    fetchMonitoringData();
+    drawCurrentPage();
   }
 
   if (millis() - lastPageSwitch > PAGE_SWITCH_INTERVAL) {
     lastPageSwitch = millis();
-    currentPage = (currentPage + 1) % TOTAL_PAGES;
+    currentPage = (currentPage + 1) % totalPages;
     drawCurrentPage();
   }
 

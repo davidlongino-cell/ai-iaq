@@ -825,6 +825,96 @@ Example response:
     res.json(order);
   });
 
+  app.get("/api/shared/:token/monitoring", async (req, res) => {
+    try {
+      const session = await storage.getSessionByShareToken(req.params.token);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+
+      if (!session.customerId) {
+        return res.json({ message: "No customer linked", devices: [] });
+      }
+
+      const customer = await storage.getCustomer(session.customerId);
+      const devices = await db.select().from(shellyDevices)
+        .where(eq(shellyDevices.customerId, session.customerId));
+
+      const onlineDevices = devices.filter(d => d.isActive === "true" && d.lastStatus && (d.lastStatus as any).online);
+
+      const monitoringData = onlineDevices.map(dev => {
+        const status = dev.lastStatus as any;
+        const roles = (dev.sensorRoles || {}) as Record<string, string>;
+
+        let supplyTemp: number | null = null;
+        let returnTemp: number | null = null;
+        let suctionLineTemp: number | null = null;
+        let liquidLineTemp: number | null = null;
+        let humidity: number | null = null;
+        let outdoorTemp: number | null = null;
+
+        if (status?.sensors) {
+          for (const sensor of status.sensors) {
+            const sensorKey = `temperature:${sensor.id}`;
+            const role = roles[sensorKey];
+            if (role === "supply" && sensor.tF != null) supplyTemp = sensor.tF;
+            else if (role === "return" && sensor.tF != null) returnTemp = sensor.tF;
+            else if (role === "suction" && sensor.tF != null) suctionLineTemp = sensor.tF;
+            else if (role === "liquid" && sensor.tF != null) liquidLineTemp = sensor.tF;
+            else if (role === "outdoor" && sensor.tF != null) outdoorTemp = sensor.tF;
+
+            if (sensor.rh != null && humidity == null) humidity = sensor.rh;
+          }
+        }
+
+        const tempSplit = (returnTemp != null && supplyTemp != null)
+          ? Math.round((Math.abs(supplyTemp - returnTemp)) * 10) / 10
+          : null;
+
+        return {
+          deviceId: dev.id,
+          name: dev.name,
+          deviceType: dev.deviceType,
+          online: true,
+          voltage: status?.voltage || null,
+          power: status?.apower || null,
+          current: status?.current || null,
+          supplyTemp,
+          returnTemp,
+          suctionLineTemp,
+          liquidLineTemp,
+          humidity,
+          outdoorTemp,
+          tempSplit,
+          lastPollAt: status?.lastPollAt || null,
+        };
+      });
+
+      const filterAlertKeywords = ["dirty air filter", "air filter", "restricted airflow", "check filter"];
+      const diagnostics = await storage.getDiagnosticsBySession(session.id);
+      const filterNeeded = diagnostics.some(d =>
+        d.message && filterAlertKeywords.some(kw => d.message!.toLowerCase().includes(kw))
+      );
+
+      const filterOrders = await storage.getFilterOrdersBySession(session.id);
+      const pendingFilterOrder = filterOrders.find(o => o.status === "pending");
+
+      const hasIssues = monitoringData.some(d => {
+        if (d.tempSplit != null && (d.tempSplit < 10 || d.tempSplit > 30)) return true;
+        return false;
+      });
+
+      res.json({
+        customer: customer ? { name: customer.name, address: customer.address } : null,
+        sessionId: session.id,
+        devices: monitoringData,
+        overallStatus: hasIssues ? "warning" : "pass",
+        filterNeeded,
+        filterAlreadyOrdered: !!pendingFilterOrder,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/sessions/:id/readings", async (req, res) => {
     const readings = await storage.getReadingsBySession(req.params.id);
     res.json(readings);
