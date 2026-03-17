@@ -450,32 +450,197 @@ void drawCurrentPage() {
 }
 
 // ============================================================
-//  Splash Screen
+//  Splash Screen - Animated boot sequence
 // ============================================================
-void drawSplashScreen() {
+
+#define SPLASH_GLOW_BLUE   0x2B5F   // Soft blue glow
+#define SPLASH_GLOW_CYAN   0x1E9F   // Soft cyan/green glow
+#define SPLASH_PURPLE      0xA01F   // Purple accent (#a78bfa)
+#define SPLASH_RING_BLUE   0x5ADF   // Ring gradient blue
+#define SPLASH_RING_GREEN  0x3E6C   // Ring gradient green
+
+void drawSplashGlowBackground() {
   tft.fillScreen(BG_COLOR);
 
-  tft.setFreeFont(&FreeSansBold18pt7b);
+  // Radial glow behind logo area
+  int cx = 160, cy = 80;
+  for (int r = 80; r > 0; r -= 2) {
+    uint8_t alpha = map(r, 0, 80, 20, 0);
+    uint16_t c = tft.color565(alpha / 2, alpha / 2, alpha);
+    tft.drawCircle(cx, cy, r, c);
+  }
+}
+
+void drawSplashOrbitRing(int cx, int cy, int radius, float angle, uint16_t ringColor, uint16_t dotColor) {
+  // Dashed orbit ring
+  for (float a = 0; a < 360; a += 6) {
+    float rad = a * PI / 180.0;
+    int x = cx + (int)(radius * cos(rad));
+    int y = cy + (int)(radius * sin(rad));
+    if ((int)a % 12 < 6) {
+      tft.drawPixel(x, y, ringColor);
+    }
+  }
+
+  // Orbiting dot
+  float rad = angle * PI / 180.0;
+  int dx = cx + (int)(radius * cos(rad));
+  int dy = cy + (int)(radius * sin(rad));
+  tft.fillCircle(dx, dy, 3, dotColor);
+
+  // Dot glow
+  tft.drawCircle(dx, dy, 5, tft.color565(
+    (dotColor >> 11) * 4,
+    ((dotColor >> 5) & 0x3F) * 2,
+    (dotColor & 0x1F) * 4
+  ));
+}
+
+void drawSplashLogoCircle(int cx, int cy, int radius) {
+  // Outer gradient ring
+  for (int r = radius; r > radius - 3; r--) {
+    tft.drawCircle(cx, cy, r, SPLASH_RING_BLUE);
+  }
+
+  // Inner dark circle
+  tft.fillCircle(cx, cy, radius - 4, BG_COLOR);
+
+  // Shine highlight on top
+  for (int r = radius - 6; r > radius - 14; r--) {
+    float startA = -60, endA = -120;
+    for (float a = startA; a > endA; a -= 2) {
+      float rad = a * PI / 180.0;
+      int x = cx + (int)(r * cos(rad));
+      int y = cy + (int)(r * sin(rad));
+      tft.drawPixel(x, y, tft.color565(8, 10, 14));
+    }
+  }
+
+  // "AI IAQ" text inside the circle (replaces the logo image)
   tft.setTextDatum(MC_DATUM);
+  tft.setFreeFont(&FreeSansBold12pt7b);
   tft.setTextColor(BLUE_ACCENT, BG_COLOR);
-  tft.drawString("AI", 140, 90);
+  tft.drawString("AI", cx - 16, cy - 4);
   tft.setTextColor(CYAN_ACCENT, BG_COLOR);
-  tft.drawString("IAQ", 200, 90);
+  tft.drawString("IAQ", cx + 18, cy - 4);
 
+  // Small wave accent line under text
+  for (int i = -20; i <= 20; i++) {
+    float wave = sin(i * 0.15) * 3;
+    uint16_t wc = (i < 0) ? BLUE_ACCENT : CYAN_ACCENT;
+    tft.drawPixel(cx + i, cy + 14 + (int)wave, wc);
+    tft.drawPixel(cx + i, cy + 15 + (int)wave, wc);
+  }
+}
+
+void drawSplashBrandText() {
+  int brandY = 148;
+
+  // "Welcome to" tagline
   tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("HVAC Diagnostic Display", 160, 125);
+  tft.drawString("Welcome to", 160, brandY - 20);
 
+  // "AI IAQ" large brand text
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextColor(SPLASH_PURPLE, BG_COLOR);
+  tft.drawString("AI", 128, brandY + 8);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("IAQ", 192, brandY + 8);
+
+  // Subtitle
+  tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("Connecting...", 160, 160);
+  tft.drawString("HVAC Diagnostic Display", 160, brandY + 34);
+
+  // Company name at bottom
+  tft.setTextColor(tft.color565(30, 40, 50), BG_COLOR);
+  tft.drawString("Absolute Best Air", 160, 226);
+}
+
+void drawSplashSpinner(int cx, int cy, int radius, float angle) {
+  // Spinner arc (partial circle)
+  for (float a = angle; a < angle + 120; a += 2) {
+    float rad = a * PI / 180.0;
+    int x = cx + (int)(radius * cos(rad));
+    int y = cy + (int)(radius * sin(rad));
+    float progress = (a - angle) / 120.0;
+    if (progress > 0.3) {
+      tft.drawPixel(x, y, BLUE_ACCENT);
+    }
+
+    // Second spinner layer
+    float rad2 = (a + 180) * PI / 180.0;
+    int x2 = cx + (int)(radius * cos(rad2));
+    int y2 = cy + (int)(radius * sin(rad2));
+    if (progress > 0.3) {
+      tft.drawPixel(x2, y2, SPLASH_RING_GREEN);
+    }
+  }
+}
+
+void drawSplashScreen() {
+  drawSplashGlowBackground();
+  drawSplashLogoCircle(160, 80, 42);
+  drawSplashBrandText();
+}
+
+void animateSplash(const char* statusText, int durationMs) {
+  unsigned long start = millis();
+  float orbitAngle = 0;
+  float orbit2Angle = 180;
+  float spinAngle = 0;
+
+  while (millis() - start < (unsigned long)durationMs) {
+    // Clear orbit area
+    for (int r = 44; r <= 56; r++) {
+      for (float a = 0; a < 360; a += 3) {
+        float rad = a * PI / 180.0;
+        tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
+      }
+    }
+
+    // Clear spinner area
+    int spinY = 198;
+    for (int r = 10; r <= 14; r++) {
+      for (float a = 0; a < 360; a += 4) {
+        float rad = a * PI / 180.0;
+        tft.drawPixel(160 + (int)(r * cos(rad)), spinY + (int)(r * sin(rad)), BG_COLOR);
+      }
+    }
+
+    // Draw orbiting dots
+    drawSplashOrbitRing(160, 80, 48, orbitAngle, tft.color565(10, 15, 25), BLUE_ACCENT);
+    drawSplashOrbitRing(160, 80, 54, orbit2Angle, tft.color565(8, 12, 20), SPLASH_PURPLE);
+
+    // Draw spinner
+    drawSplashSpinner(160, spinY, 12, spinAngle);
+
+    // Status text
+    tft.fillRect(60, spinY + 16, 200, 18, BG_COLOR);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString(statusText, 160, spinY + 24);
+
+    orbitAngle += 4;
+    orbit2Angle -= 3;
+    spinAngle += 8;
+    if (orbitAngle >= 360) orbitAngle -= 360;
+    if (orbit2Angle < 0) orbit2Angle += 360;
+    if (spinAngle >= 360) spinAngle -= 360;
+
+    delay(40);
+  }
 }
 
 void drawStatusMessage(const char* msg, uint16_t color = TEXT_DIM) {
-  tft.fillRect(0, 148, 320, 30, BG_COLOR);
+  tft.fillRect(40, 210, 240, 22, BG_COLOR);
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(color, BG_COLOR);
-  tft.drawString(msg, 160, 160);
+  tft.drawString(msg, 160, 220);
 }
 
 // ============================================================
@@ -745,16 +910,45 @@ void setup() {
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH);
 
+  // Animated splash screen
   drawSplashScreen();
+  animateSplash("Starting up...", 1500);
 
-  // Connect WiFi
-  drawStatusMessage("Connecting WiFi...");
+  // Connect WiFi with animated splash
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 30) {
-    delay(500);
+  unsigned long wifiStart = millis();
+  float wAngle = 0, w2Angle = 180, wSpin = 0;
+  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
+    // Keep animating during WiFi connect
+    for (int r = 44; r <= 56; r++) {
+      for (float a = 0; a < 360; a += 3) {
+        float rad = a * PI / 180.0;
+        tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
+      }
+    }
+    int spinY = 198;
+    for (int r = 10; r <= 14; r++) {
+      for (float a = 0; a < 360; a += 4) {
+        float rad = a * PI / 180.0;
+        tft.drawPixel(160 + (int)(r * cos(rad)), spinY + (int)(r * sin(rad)), BG_COLOR);
+      }
+    }
+    drawSplashOrbitRing(160, 80, 48, wAngle, tft.color565(10, 15, 25), BLUE_ACCENT);
+    drawSplashOrbitRing(160, 80, 54, w2Angle, tft.color565(8, 12, 20), SPLASH_PURPLE);
+    drawSplashSpinner(160, spinY, 12, wSpin);
+
+    tft.fillRect(60, spinY + 16, 200, 18, BG_COLOR);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("Connecting WiFi...", 160, spinY + 24);
+
+    wAngle += 4; w2Angle -= 3; wSpin += 8;
+    if (wAngle >= 360) wAngle -= 360;
+    if (w2Angle < 0) w2Angle += 360;
+    if (wSpin >= 360) wSpin -= 360;
+    delay(40);
     Serial.print(".");
-    attempts++;
   }
 
   if (WiFi.status() != WL_CONNECTED) {
@@ -764,23 +958,27 @@ void setup() {
   }
 
   Serial.printf("\n[WiFi] Connected: %s\n", WiFi.localIP().toString().c_str());
-  drawStatusMessage("WiFi connected");
-  delay(500);
+  animateSplash("WiFi connected", 800);
 
   // Fetch session data via HTTPS
+  animateSplash("Loading session...", 500);
   if (!fetchSession()) {
     drawStatusMessage("Session load failed", RED_ACCENT);
     delay(3000);
     return;
   }
+  animateSplash("Session loaded", 600);
 
   // Connect WebSocket for live updates
+  animateSplash("Connecting live feed...", 500);
   if (!connectWebSocket()) {
     drawStatusMessage("WebSocket failed", RED_ACCENT);
     delay(2000);
+  } else {
+    animateSplash("Connected!", 800);
   }
 
-  // Draw initial page
+  // Transition to gauge display
   drawCurrentPage();
   lastPageSwitch = millis();
 }
