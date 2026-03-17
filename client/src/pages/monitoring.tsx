@@ -238,6 +238,37 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       coolingSplit = returnS.numValue - supplyS.numValue;
     }
 
+    let lowSplitDetail: string | null = null;
+    if (state === "low_split_running" && supplyS?.numValue != null && returnS?.numValue != null) {
+      const split = Math.abs(supplyS.numValue - returnS.numValue);
+      const supplyWarmer = supplyS.numValue > returnS.numValue;
+      const issues: string[] = [];
+      if (supplyWarmer) {
+        if (split < 8) {
+          issues.push("Compressor may not be running or has failed mechanically");
+          issues.push("Possible critically low refrigerant charge");
+          issues.push("Check contactor, capacitor, and compressor windings");
+        } else {
+          issues.push("Low refrigerant charge — verify with gauge readings");
+          issues.push("Dirty condenser coil reducing system capacity");
+          issues.push("Compressor not running at full capacity");
+          issues.push("Blower speed set too high for cooling mode");
+        }
+      } else {
+        if (split < 8) {
+          issues.push("Heat source may not be firing — check igniter/flame sensor");
+          issues.push("Gas valve not opening — check voltage to gas valve");
+          issues.push("Defective heat exchanger or heat strips");
+        } else {
+          issues.push("Weak flame or partially clogged burner");
+          issues.push("Dirty air filter restricting airflow over heat exchanger");
+          issues.push("Blower running too fast for heating mode");
+          issues.push("Check gas pressure at manifold");
+        }
+      }
+      lowSplitDetail = issues.join(" • ");
+    }
+
     const devAiState = dev.aiState ?? null;
     if (devAiState) {
       const aiS = devAiState.state;
@@ -266,6 +297,7 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       coolingSplit,
       aiState: devAiState,
       ctClamp: dev.ctClamp ?? null,
+      lowSplitDetail,
     });
   }
 
@@ -419,6 +451,18 @@ function DeviceSection({ group, customerId, tonnage, ratedSeer, onToggleActive }
         <p className="text-[10px] text-muted-foreground italic mb-2 px-0.5 leading-tight" data-testid={`ai-insight-${group.deviceId}`}>
           {group.aiState.insight}
         </p>
+      )}
+
+      {group.state === "low_split_running" && group.lowSplitDetail && (
+        <div className="mb-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30" data-testid={`low-split-alert-${group.deviceId}`}>
+          <div className="flex items-center gap-1.5 mb-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+            <span className="text-[11px] font-semibold text-amber-500">Low Temperature Split — System Drawing Power</span>
+          </div>
+          <p className="text-[10px] text-amber-400/80 leading-relaxed">
+            {group.lowSplitDetail}
+          </p>
+        </div>
       )}
 
       {group.sensors.length > 0 && (

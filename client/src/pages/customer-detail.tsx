@@ -2736,17 +2736,41 @@ export default function CustomerDetail() {
                           const hasRoles = Object.keys(sensorByRole).length > 0;
 
                           let inferredState: string | null = null;
+                          const isArduinoDev = (device.deviceType || "").toLowerCase().includes("arduino");
+                          const devPower = isArduinoDev ? ((status as any)?.ctClamp?.watts ?? status?.apower) : status?.apower;
                           if (supplyTemp != null && returnTemp != null) {
                             const cs = returnTemp - supplyTemp;
                             const hs = supplyTemp - returnTemp;
-                            if (Math.abs(supplyTemp - returnTemp) < 3) inferredState = "off_or_fan_only";
+                            const absSplit = Math.abs(supplyTemp - returnTemp);
+                            if (absSplit < 3) inferredState = "off_or_fan_only";
                             else if (cs >= 15) inferredState = "cooling";
                             else if (hs >= 15) inferredState = "heating";
                             else if (suctionTemp != null && suctionTemp < (returnTemp - 8) && cs >= 8) inferredState = "cooling";
+                            else if (devPower != null && devPower > 200 && absSplit < 15) inferredState = "low_split_running";
                             else inferredState = "off_or_fan_only";
                           }
 
                           const diagnostics: { label: string; value: string; status: "ok" | "warn" | "critical" | "info"; detail: string }[] = [];
+                          if (inferredState === "low_split_running" && supplyTemp != null && returnTemp != null) {
+                            const split = Math.abs(supplyTemp - returnTemp);
+                            const supplyWarmer = supplyTemp > returnTemp;
+                            let lowSplitIssues: string;
+                            if (supplyWarmer) {
+                              lowSplitIssues = split < 8
+                                ? "Compressor may not be running or has failed mechanically. Possible critically low refrigerant charge. Check contactor, capacitor, and compressor windings."
+                                : "Low refrigerant charge — verify with gauge readings. Dirty condenser coil reducing system capacity. Compressor not running at full capacity. Blower speed set too high for cooling mode.";
+                            } else {
+                              lowSplitIssues = split < 8
+                                ? "Heat source may not be firing — check igniter/flame sensor. Gas valve not opening — check voltage to gas valve. Defective heat exchanger or heat strips."
+                                : "Weak flame or partially clogged burner. Dirty air filter restricting airflow over heat exchanger. Blower running too fast for heating mode. Check gas pressure at manifold.";
+                            }
+                            diagnostics.push({
+                              label: "Low Split Alert",
+                              value: `${split.toFixed(1)}°F @ ${devPower?.toFixed(0) ?? "?"}W`,
+                              status: "critical",
+                              detail: lowSplitIssues,
+                            });
+                          }
                           if (deltaT != null) {
                             if (inferredState === "cooling") {
                               const cs = deltaT;
@@ -2843,11 +2867,13 @@ export default function CustomerDetail() {
 
                           const stateLabel: Record<string, string> = {
                             off_or_fan_only: "Off / Fan Only", cooling: "Cooling", heating: "Heating", unknown: "Unknown",
+                            low_split_running: "Low Split",
                           };
                           const stateColor: Record<string, string> = {
                             cooling: "bg-blue-500/10 text-blue-600 border-blue-500/30",
                             heating: "bg-orange-500/10 text-orange-600 border-orange-500/30",
                             off_or_fan_only: "bg-muted/50 text-muted-foreground border-muted",
+                            low_split_running: "bg-amber-500/10 text-amber-600 border-amber-500/30",
                           };
 
                           return (
