@@ -698,13 +698,19 @@ void connectWiFiWithStatus() {
   }
 
   if (WiFi.status() != WL_CONNECTED) {
-    tft.fillRect(0, 115, 320, 50, BG_COLOR);
+    tft.fillRect(0, 70, 320, 120, BG_COLOR);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(RED_ACCENT, BG_COLOR);
-    tft.drawString("WiFi Failed!", 160, 130);
+    tft.drawString("WiFi Failed!", 160, 120);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    String ssidShow = "SSID: " + String(savedSSID);
+    tft.drawString(ssidShow, 160, 142);
+    String passLen = "Pass: " + String(strlen(savedPass)) + " chars";
+    tft.drawString(passLen, 160, 160);
     tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("Tap to retry", 160, 155);
+    tft.drawString("Tap to retry", 160, 185);
+    Serial.printf("[WiFi] FAILED - SSID='%s' Pass='%s' (len=%d)\n", savedSSID, savedPass, strlen(savedPass));
 
     while (true) {
       int tx, ty;
