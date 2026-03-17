@@ -216,12 +216,7 @@ function AuthenticatedApp() {
 
   return (
     <AuthContext.Provider value={{ user, logout }}>
-      <Suspense fallback={<PageLoader />}>
-        <Switch>
-          <Route path="/live/:token" component={LiveView} />
-          <Route>{() => <AppLayout />}</Route>
-        </Switch>
-      </Suspense>
+      <AppLayout />
     </AuthContext.Provider>
   );
 }
@@ -232,7 +227,12 @@ function App() {
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <AuthenticatedApp />
+            <Suspense fallback={<PageLoader />}>
+              <Switch>
+                <Route path="/live/:token" component={LiveView} />
+                <Route>{() => <AuthenticatedApp />}</Route>
+              </Switch>
+            </Suspense>
             <Toaster />
           </TooltipProvider>
         </QueryClientProvider>
