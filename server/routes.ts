@@ -1296,6 +1296,66 @@ Example response:
     }
   });
 
+  app.get("/api/esp32/customers", async (req, res) => {
+    try {
+      const q = ((req.query.q as string) || "").toLowerCase().trim();
+      const allCustomers = await storage.getCustomers();
+      const filtered = q.length > 0
+        ? allCustomers.filter(c => c.name.toLowerCase().includes(q))
+        : allCustomers;
+      const results = filtered.slice(0, 8).map(c => ({
+        id: c.id,
+        name: c.name,
+        address: c.address || "",
+      }));
+      res.json(results);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/esp32/setup", async (req, res) => {
+    try {
+      const { customerId } = req.body;
+      if (!customerId) return res.status(400).json({ message: "customerId required" });
+
+      const customer = await storage.getCustomer(customerId);
+      if (!customer) return res.status(404).json({ message: "Customer not found" });
+
+      const sessions = await storage.getSessionsByCustomer(customerId);
+      let session = sessions.find(s => s.shareToken && s.status === "active");
+
+      if (!session) {
+        session = sessions.find(s => s.status === "active");
+      }
+
+      if (!session) {
+        session = await storage.createSession({
+          name: `${customer.name} Monitor`,
+          status: "active",
+          systemType: "",
+          refrigerantType: "",
+          customerId,
+        });
+      }
+
+      let token = session.shareToken;
+      if (!token) {
+        token = crypto.randomBytes(16).toString("hex");
+        await storage.updateSession(session.id, { shareToken: token });
+        authorizeSession(session.id);
+      }
+
+      res.json({
+        shareToken: token,
+        sessionId: session.id,
+        customerName: customer.name,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/customers", async (_req, res) => {
     const custs = await storage.getCustomers();
     res.json(custs);

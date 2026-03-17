@@ -2,14 +2,14 @@
  * AI IAQ - ESP32 CYD Customer Home Monitor
  * 
  * Customer-facing live HVAC status display organized by monitor/system.
- * Each Shelly/Arduino monitor gets its own screen section.
- * Pulls live sensor data via share token from hvacpro.replit.app.
- * Filter ordering per system when AI flags a filter change needed.
+ * On-screen setup: WiFi keyboard entry + customer search/select.
+ * Credentials saved to flash — no need to reflash for new installs.
  *
- * Hardware: ESP32-2432S028 (CYD) or any ESP32 + ILI9341 TFT
+ * Hardware: ESP32-2432S028 (CYD) — ILI9341 + XPT2046
  * 
  * Libraries required:
  *   - TFT_eSPI by Bodmer
+ *   - XPT2046_Touchscreen by Paul Stoffregen
  *   - ArduinoWebsockets by Gil Maimon
  *   - ArduinoJson by Benoit Blanchon
  *
@@ -31,18 +31,26 @@
 #include <ArduinoWebsockets.h>
 #include <ArduinoJson.h>
 #include <TFT_eSPI.h>
+#include <XPT2046_Touchscreen.h>
+#include <Preferences.h>
+#include <SPI.h>
 
-const char* WIFI_SSID     = "YOUR_WIFI_SSID";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* SHARE_TOKEN   = "YOUR_SHARE_TOKEN";
+const char* SERVER_HOST = "hvacpro.replit.app";
+const char* WS_URL      = "wss://hvacpro.replit.app/ws";
 
-const char* SERVER_HOST   = "hvacpro.replit.app";
-const char* WS_URL        = "wss://hvacpro.replit.app/ws";
-
-// Set to true to simulate filter alert for demo/testing
-bool DEMO_FILTER_ALERT    = true;
+bool DEMO_FILTER_ALERT   = true;
 
 TFT_eSPI tft = TFT_eSPI();
+Preferences prefs;
+
+#define TOUCH_SPI_CLK   25
+#define TOUCH_SPI_MISO  39
+#define TOUCH_SPI_MOSI  32
+#define TOUCH_CS_PIN    33
+#define TOUCH_IRQ_PIN   36
+
+SPIClass touchSPI(VSPI);
+XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 
 #define BG_COLOR      0x0861
 #define CARD_BG       0x1082
@@ -55,35 +63,61 @@ TFT_eSPI tft = TFT_eSPI();
 #define GREEN_OK      0x07E0
 #define AMBER_WARN    0xFD20
 #define CYAN_ACCENT   0x07FF
+#define KEY_BG        0x2945
+#define KEY_PRESSED   0x4A69
+#define INPUT_BG      0x18E3
 #define SPLASH_PURPLE      0xA01F
 #define SPLASH_RING_BLUE   0x5ADF
 #define SPLASH_RING_GREEN  0x3E6C
 
-#define TOUCH_IRQ 36
 #define MAX_DEVICES 6
+#define MAX_INPUT   64
+#define MAX_RESULTS  8
 
+// ============================================================
+//  Touch calibration for CYD in landscape rotation(1)
+// ============================================================
+#define TS_MINX 280
+#define TS_MAXX 3750
+#define TS_MINY 350
+#define TS_MAXY 3850
+
+int getTouchX() {
+  if (!ts.touched()) return -1;
+  TS_Point p = ts.getPoint();
+  int x = map(p.x, TS_MINX, TS_MAXX, 0, 320);
+  return constrain(x, 0, 319);
+}
+
+int getTouchY() {
+  if (!ts.touched()) return -1;
+  TS_Point p = ts.getPoint();
+  int y = map(p.y, TS_MINY, TS_MAXY, 240, 0);
+  return constrain(y, 0, 239);
+}
+
+bool getTouchPoint(int &tx, int &ty) {
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  if (p.z < 400) return false;
+  tx = map(p.x, TS_MINX, TS_MAXX, 0, 320);
+  ty = map(p.y, TS_MINY, TS_MAXY, 240, 0);
+  tx = constrain(tx, 0, 319);
+  ty = constrain(ty, 0, 239);
+  return true;
+}
+
+// ============================================================
+//  Data structures
+// ============================================================
 struct DeviceData {
   String name;
   String deviceType;
   bool online;
-  float supplyTemp;
-  float returnTemp;
-  float suctionLineTemp;
-  float liquidLineTemp;
-  float humidity;
-  float outdoorTemp;
-  float voltage;
-  float power;
-  float tempSplit;
-  bool hasSupply;
-  bool hasReturn;
-  bool hasSuction;
-  bool hasLiquid;
-  bool hasHumidity;
-  bool hasOutdoor;
-  bool hasVoltage;
-  bool hasPower;
-  bool hasTempSplit;
+  float supplyTemp, returnTemp, suctionLineTemp, liquidLineTemp;
+  float humidity, outdoorTemp, voltage, power, tempSplit;
+  bool hasSupply, hasReturn, hasSuction, hasLiquid;
+  bool hasHumidity, hasOutdoor, hasVoltage, hasPower, hasTempSplit;
 };
 
 struct MonitorState {
@@ -94,6 +128,12 @@ struct MonitorState {
   bool filterOrdered;
   DeviceData devices[MAX_DEVICES];
   int deviceCount;
+};
+
+struct SearchResult {
+  String id;
+  String name;
+  String address;
 };
 
 MonitorState monitor;
@@ -115,6 +155,681 @@ const unsigned long PAGE_SWITCH_INTERVAL = 8000;
 bool showingFilterPrompt = false;
 bool filterOrderSent = false;
 
+char savedSSID[64]  = "";
+char savedPass[64]  = "";
+char savedToken[64] = "";
+char savedCustName[64] = "";
+
+// ============================================================
+//  Setup mode state
+// ============================================================
+enum SetupStep { SETUP_WIFI_SSID, SETUP_WIFI_PASS, SETUP_CUSTOMER, SETUP_DONE };
+SetupStep setupStep = SETUP_DONE;
+char inputBuf[MAX_INPUT + 1] = "";
+int inputLen = 0;
+bool kbShift = false;
+bool kbShowNum = false;
+
+SearchResult searchResults[MAX_RESULTS];
+int searchCount = 0;
+int searchScroll = 0;
+
+// ============================================================
+//  Keyboard layout
+// ============================================================
+const char* kbRow1  = "qwertyuiop";
+const char* kbRow2  = "asdfghjkl";
+const char* kbRow3  = "zxcvbnm";
+const char* kbNum1  = "1234567890";
+const char* kbNum2  = "!@#$%^&*()";
+const char* kbNum3  = "-_=+[]{}";
+const char* kbSym   = ".,;:'\"/?\\|`~<>";
+
+#define KB_Y      128
+#define KB_KEY_W   28
+#define KB_KEY_H   25
+#define KB_GAP      2
+#define KB_ROW_H   (KB_KEY_H + KB_GAP)
+
+void drawInputField(const char* label) {
+  tft.fillRect(0, 35, 320, 90, BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString(label, 10, 50);
+
+  tft.fillRoundRect(8, 62, 304, 32, 6, INPUT_BG);
+  tft.drawRoundRect(8, 62, 304, 32, 6, BLUE_ACCENT);
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_WHITE, INPUT_BG);
+
+  String display = String(inputBuf);
+  if (setupStep == SETUP_WIFI_PASS && inputLen > 0) {
+    display = "";
+    for (int i = 0; i < inputLen - 1; i++) display += "*";
+    if (inputLen > 0) display += inputBuf[inputLen - 1];
+  }
+  if (display.length() > 28) display = display.substring(display.length() - 28);
+  display += "_";
+  tft.drawString(display, 16, 78);
+
+  tft.setFreeFont(NULL);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.setTextDatum(ML_DATUM);
+  if (setupStep == SETUP_WIFI_SSID) {
+    tft.drawString("Enter your WiFi network name", 10, 104);
+  } else if (setupStep == SETUP_WIFI_PASS) {
+    tft.drawString("Enter WiFi password", 10, 104);
+  }
+
+  char countBuf[12];
+  snprintf(countBuf, sizeof(countBuf), "%d/%d", inputLen, MAX_INPUT - 1);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.drawString(countBuf, 310, 104);
+}
+
+void drawKeyboard() {
+  tft.fillRect(0, KB_Y, 320, 240 - KB_Y, BG_COLOR);
+
+  const char* r1 = kbShowNum ? kbNum1 : kbRow1;
+  const char* r2 = kbShowNum ? kbNum2 : kbRow2;
+  const char* r3 = kbShowNum ? kbNum3 : kbRow3;
+  int r1Len = strlen(r1);
+  int r2Len = strlen(r2);
+  int r3Len = strlen(r3);
+
+  int row1X = (320 - r1Len * (KB_KEY_W + KB_GAP)) / 2;
+  int row2X = (320 - r2Len * (KB_KEY_W + KB_GAP)) / 2;
+  int row3X = (320 - r3Len * (KB_KEY_W + KB_GAP)) / 2;
+  if (!kbShowNum) row3X = 40;
+
+  for (int i = 0; i < r1Len; i++) {
+    int kx = row1X + i * (KB_KEY_W + KB_GAP);
+    tft.fillRoundRect(kx, KB_Y, KB_KEY_W, KB_KEY_H, 3, KEY_BG);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_WHITE, KEY_BG);
+    tft.setFreeFont(NULL);
+    char c = r1[i];
+    if (kbShift && !kbShowNum) c = toupper(c);
+    char s[2] = {c, 0};
+    tft.drawString(s, kx + KB_KEY_W / 2, KB_Y + KB_KEY_H / 2);
+  }
+
+  int y2 = KB_Y + KB_ROW_H;
+  for (int i = 0; i < r2Len; i++) {
+    int kx = row2X + i * (KB_KEY_W + KB_GAP);
+    tft.fillRoundRect(kx, y2, KB_KEY_W, KB_KEY_H, 3, KEY_BG);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_WHITE, KEY_BG);
+    tft.setFreeFont(NULL);
+    char c = r2[i];
+    if (kbShift && !kbShowNum) c = toupper(c);
+    char s[2] = {c, 0};
+    tft.drawString(s, kx + KB_KEY_W / 2, y2 + KB_KEY_H / 2);
+  }
+
+  int y3 = KB_Y + 2 * KB_ROW_H;
+
+  if (!kbShowNum) {
+    tft.fillRoundRect(4, y3, 32, KB_KEY_H, 3, kbShift ? BLUE_ACCENT : KEY_BG);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_WHITE, kbShift ? BLUE_ACCENT : KEY_BG);
+    tft.setFreeFont(NULL);
+    tft.drawString("Sh", 20, y3 + KB_KEY_H / 2);
+  }
+
+  for (int i = 0; i < r3Len; i++) {
+    int kx = row3X + i * (KB_KEY_W + KB_GAP);
+    tft.fillRoundRect(kx, y3, KB_KEY_W, KB_KEY_H, 3, KEY_BG);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_WHITE, KEY_BG);
+    tft.setFreeFont(NULL);
+    char c = r3[i];
+    if (kbShift && !kbShowNum) c = toupper(c);
+    char s[2] = {c, 0};
+    tft.drawString(s, kx + KB_KEY_W / 2, y3 + KB_KEY_H / 2);
+  }
+
+  int bkspX = row3X + r3Len * (KB_KEY_W + KB_GAP) + 4;
+  tft.fillRoundRect(bkspX, y3, 44, KB_KEY_H, 3, RED_ACCENT);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, RED_ACCENT);
+  tft.setFreeFont(NULL);
+  tft.drawString("DEL", bkspX + 22, y3 + KB_KEY_H / 2);
+
+  int y4 = KB_Y + 3 * KB_ROW_H;
+
+  tft.fillRoundRect(4, y4, 44, KB_KEY_H, 3, KEY_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(CYAN_ACCENT, KEY_BG);
+  tft.setFreeFont(NULL);
+  tft.drawString(kbShowNum ? "abc" : "123", 26, y4 + KB_KEY_H / 2);
+
+  tft.fillRoundRect(52, y4, 28, KB_KEY_H, 3, KEY_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, KEY_BG);
+  tft.drawString(".", 66, y4 + KB_KEY_H / 2);
+
+  tft.fillRoundRect(84, y4, 140, KB_KEY_H, 3, KEY_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_DIM, KEY_BG);
+  tft.drawString("SPACE", 154, y4 + KB_KEY_H / 2);
+
+  tft.fillRoundRect(228, y4, 88, KB_KEY_H, 3, GREEN_OK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(BG_COLOR, GREEN_OK);
+  tft.setFreeFont(NULL);
+  tft.drawString(setupStep == SETUP_WIFI_SSID ? "NEXT" : "GO", 272, y4 + KB_KEY_H / 2);
+}
+
+char getKeyAt(int tx, int ty) {
+  const char* r1 = kbShowNum ? kbNum1 : kbRow1;
+  const char* r2 = kbShowNum ? kbNum2 : kbRow2;
+  const char* r3 = kbShowNum ? kbNum3 : kbRow3;
+  int r1Len = strlen(r1);
+  int r2Len = strlen(r2);
+  int r3Len = strlen(r3);
+
+  int row1X = (320 - r1Len * (KB_KEY_W + KB_GAP)) / 2;
+  int row2X = (320 - r2Len * (KB_KEY_W + KB_GAP)) / 2;
+  int row3X = kbShowNum ? (320 - r3Len * (KB_KEY_W + KB_GAP)) / 2 : 40;
+
+  int y1 = KB_Y;
+  int y2 = KB_Y + KB_ROW_H;
+  int y3 = KB_Y + 2 * KB_ROW_H;
+  int y4 = KB_Y + 3 * KB_ROW_H;
+
+  if (ty >= y1 && ty < y1 + KB_KEY_H) {
+    for (int i = 0; i < r1Len; i++) {
+      int kx = row1X + i * (KB_KEY_W + KB_GAP);
+      if (tx >= kx && tx < kx + KB_KEY_W) {
+        char c = r1[i];
+        if (kbShift && !kbShowNum) c = toupper(c);
+        return c;
+      }
+    }
+  }
+
+  if (ty >= y2 && ty < y2 + KB_KEY_H) {
+    for (int i = 0; i < r2Len; i++) {
+      int kx = row2X + i * (KB_KEY_W + KB_GAP);
+      if (tx >= kx && tx < kx + KB_KEY_W) {
+        char c = r2[i];
+        if (kbShift && !kbShowNum) c = toupper(c);
+        return c;
+      }
+    }
+  }
+
+  if (ty >= y3 && ty < y3 + KB_KEY_H) {
+    if (!kbShowNum && tx >= 4 && tx < 36) return '\x01';
+
+    for (int i = 0; i < r3Len; i++) {
+      int kx = row3X + i * (KB_KEY_W + KB_GAP);
+      if (tx >= kx && tx < kx + KB_KEY_W) {
+        char c = r3[i];
+        if (kbShift && !kbShowNum) c = toupper(c);
+        return c;
+      }
+    }
+
+    int bkspX = row3X + r3Len * (KB_KEY_W + KB_GAP) + 4;
+    if (tx >= bkspX && tx < bkspX + 44) return '\b';
+  }
+
+  if (ty >= y4 && ty < y4 + KB_KEY_H) {
+    if (tx >= 4 && tx < 48) return '\x02';
+    if (tx >= 52 && tx < 80) return '.';
+    if (tx >= 84 && tx < 224) return ' ';
+    if (tx >= 228 && tx < 316) return '\n';
+  }
+
+  return 0;
+}
+
+void handleKeyPress(char key) {
+  if (key == 0) return;
+
+  if (key == '\x01') {
+    kbShift = !kbShift;
+    drawKeyboard();
+    return;
+  }
+  if (key == '\x02') {
+    kbShowNum = !kbShowNum;
+    kbShift = false;
+    drawKeyboard();
+    return;
+  }
+  if (key == '\b') {
+    if (inputLen > 0) {
+      inputLen--;
+      inputBuf[inputLen] = 0;
+      if (setupStep == SETUP_WIFI_SSID) drawInputField("WiFi Network Name (SSID)");
+      else if (setupStep == SETUP_WIFI_PASS) drawInputField("WiFi Password");
+    }
+    return;
+  }
+  if (key == '\n') {
+    if (setupStep == SETUP_WIFI_SSID && inputLen > 0) {
+      strncpy(savedSSID, inputBuf, sizeof(savedSSID) - 1);
+      inputBuf[0] = 0;
+      inputLen = 0;
+      kbShift = false;
+      kbShowNum = false;
+      setupStep = SETUP_WIFI_PASS;
+      tft.fillScreen(BG_COLOR);
+      drawSetupHeader();
+      drawInputField("WiFi Password");
+      drawKeyboard();
+    } else if (setupStep == SETUP_WIFI_PASS) {
+      strncpy(savedPass, inputBuf, sizeof(savedPass) - 1);
+      inputBuf[0] = 0;
+      inputLen = 0;
+      setupStep = SETUP_CUSTOMER;
+      connectWiFiWithStatus();
+    }
+    return;
+  }
+
+  if (inputLen < MAX_INPUT - 1) {
+    inputBuf[inputLen] = key;
+    inputLen++;
+    inputBuf[inputLen] = 0;
+    if (kbShift && !kbShowNum) {
+      kbShift = false;
+      drawKeyboard();
+    }
+    if (setupStep == SETUP_WIFI_SSID) drawInputField("WiFi Network Name (SSID)");
+    else if (setupStep == SETUP_WIFI_PASS) drawInputField("WiFi Password");
+  }
+}
+
+// ============================================================
+//  Setup header
+// ============================================================
+void drawSetupHeader() {
+  tft.fillRect(0, 0, 320, 34, BG_COLOR);
+  tft.setFreeFont(&FreeSansBold9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString("AI IAQ Setup", 10, 17);
+
+  String stepText = "";
+  if (setupStep == SETUP_WIFI_SSID) stepText = "Step 1/3";
+  else if (setupStep == SETUP_WIFI_PASS) stepText = "Step 2/3";
+  else if (setupStep == SETUP_CUSTOMER) stepText = "Step 3/3";
+
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString(stepText, 310, 17);
+  tft.drawFastHLine(0, 34, 320, CARD_BORDER);
+}
+
+// ============================================================
+//  Customer search screen
+// ============================================================
+void drawCustomerSearch() {
+  tft.fillRect(0, 35, 320, 205, BG_COLOR);
+  drawSetupHeader();
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("Select Customer", 10, 50);
+
+  tft.fillRoundRect(8, 62, 254, 28, 6, INPUT_BG);
+  tft.drawRoundRect(8, 62, 254, 28, 6, BLUE_ACCENT);
+  tft.setFreeFont(NULL);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_WHITE, INPUT_BG);
+  String disp = String(inputBuf);
+  if (disp.length() > 26) disp = disp.substring(disp.length() - 26);
+  disp += "_";
+  tft.drawString(disp, 14, 76);
+
+  tft.fillRoundRect(266, 62, 48, 28, 6, BLUE_ACCENT);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, BLUE_ACCENT);
+  tft.setFreeFont(NULL);
+  tft.drawString("FIND", 290, 76);
+
+  int listY = 96;
+  if (searchCount == 0 && inputLen > 0) {
+    tft.setFreeFont(NULL);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("No customers found", 160, listY + 30);
+  }
+
+  for (int i = searchScroll; i < searchCount && (i - searchScroll) < 5; i++) {
+    int ry = listY + (i - searchScroll) * 28;
+    tft.fillRoundRect(8, ry, 304, 26, 4, CARD_BG);
+    tft.drawRoundRect(8, ry, 304, 26, 4, CARD_BORDER);
+
+    tft.setFreeFont(NULL);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TEXT_WHITE, CARD_BG);
+    String n = searchResults[i].name;
+    if (n.length() > 24) n = n.substring(0, 24) + "..";
+    tft.drawString(n, 14, ry + 10);
+
+    if (searchResults[i].address.length() > 0) {
+      tft.setTextColor(TEXT_DIM, CARD_BG);
+      String a = searchResults[i].address;
+      if (a.length() > 20) a = a.substring(0, 20) + "..";
+      tft.drawString(a, 14, ry + 20);
+    }
+  }
+}
+
+void drawCustomerSearchWithKeyboard() {
+  tft.fillScreen(BG_COLOR);
+  drawSetupHeader();
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("Search Customer", 10, 50);
+
+  tft.fillRoundRect(8, 62, 304, 28, 6, INPUT_BG);
+  tft.drawRoundRect(8, 62, 304, 28, 6, BLUE_ACCENT);
+  tft.setFreeFont(NULL);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_WHITE, INPUT_BG);
+  String disp = String(inputBuf);
+  if (disp.length() > 30) disp = disp.substring(disp.length() - 30);
+  disp += "_";
+  tft.drawString(disp, 14, 76);
+
+  tft.setFreeFont(NULL);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.setTextDatum(ML_DATUM);
+  tft.drawString("Type name then tap GO to search", 10, 100);
+  tft.drawString("Or tap GO with empty field for all", 10, 112);
+
+  drawKeyboard();
+}
+
+void refreshSearchInput() {
+  tft.fillRoundRect(9, 63, 302, 26, 5, INPUT_BG);
+  tft.setFreeFont(NULL);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TEXT_WHITE, INPUT_BG);
+  String disp = String(inputBuf);
+  if (disp.length() > 30) disp = disp.substring(disp.length() - 30);
+  disp += "_";
+  tft.drawString(disp, 14, 76);
+}
+
+bool doCustomerSearch() {
+  httpsClient.setInsecure();
+  httpsClient.setTimeout(10);
+  if (!httpsClient.connect(SERVER_HOST, 443)) return false;
+
+  String path = "/api/esp32/customers";
+  if (inputLen > 0) {
+    path += "?q=";
+    for (int i = 0; i < inputLen; i++) {
+      char c = inputBuf[i];
+      if (c == ' ') path += "%20";
+      else path += c;
+    }
+  }
+
+  httpsClient.print(String("GET ") + path + " HTTP/1.1\r\n" +
+                     "Host: " + SERVER_HOST + "\r\n" +
+                     "Connection: close\r\n\r\n");
+
+  while (httpsClient.connected()) {
+    String line = httpsClient.readStringUntil('\n');
+    if (line == "\r") break;
+  }
+
+  String body = "";
+  while (httpsClient.available()) body += (char)httpsClient.read();
+  httpsClient.stop();
+
+  int jsonStart = body.indexOf('[');
+  if (jsonStart > 0) body = body.substring(jsonStart);
+  int jsonEnd = body.lastIndexOf(']');
+  if (jsonEnd > 0) body = body.substring(0, jsonEnd + 1);
+
+  DynamicJsonDocument doc(4096);
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) {
+    Serial.printf("[Search] JSON error: %s\n", err.c_str());
+    return false;
+  }
+
+  JsonArray arr = doc.as<JsonArray>();
+  searchCount = min((int)arr.size(), MAX_RESULTS);
+  for (int i = 0; i < searchCount; i++) {
+    searchResults[i].id = arr[i]["id"].as<String>();
+    searchResults[i].name = arr[i]["name"].as<String>();
+    searchResults[i].address = arr[i]["address"].as<String>();
+  }
+  searchScroll = 0;
+  Serial.printf("[Search] Found %d customers\n", searchCount);
+  return true;
+}
+
+bool doCustomerSetup(const String& customerId) {
+  httpsClient.setInsecure();
+  httpsClient.setTimeout(10);
+  if (!httpsClient.connect(SERVER_HOST, 443)) return false;
+
+  String payload = "{\"customerId\":\"" + customerId + "\"}";
+  httpsClient.print(String("POST /api/esp32/setup HTTP/1.1\r\n") +
+                     "Host: " + SERVER_HOST + "\r\n" +
+                     "Content-Type: application/json\r\n" +
+                     "Content-Length: " + String(payload.length()) + "\r\n" +
+                     "Connection: close\r\n\r\n" + payload);
+
+  while (httpsClient.connected()) {
+    String line = httpsClient.readStringUntil('\n');
+    if (line == "\r") break;
+  }
+
+  String body = "";
+  while (httpsClient.available()) body += (char)httpsClient.read();
+  httpsClient.stop();
+
+  int jsonStart = body.indexOf('{');
+  if (jsonStart > 0) body = body.substring(jsonStart);
+
+  DynamicJsonDocument doc(1024);
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) return false;
+
+  String token = doc["shareToken"].as<String>();
+  String name = doc["customerName"].as<String>();
+
+  if (token.length() < 8) return false;
+
+  strncpy(savedToken, token.c_str(), sizeof(savedToken) - 1);
+  strncpy(savedCustName, name.c_str(), sizeof(savedCustName) - 1);
+
+  prefs.begin("aiiaq", false);
+  prefs.putString("ssid", savedSSID);
+  prefs.putString("pass", savedPass);
+  prefs.putString("token", savedToken);
+  prefs.putString("cust", savedCustName);
+  prefs.end();
+
+  Serial.printf("[Setup] Saved: SSID=%s, Token=%s, Customer=%s\n", savedSSID, savedToken, savedCustName);
+  return true;
+}
+
+// ============================================================
+//  WiFi connection with visual status
+// ============================================================
+void connectWiFiWithStatus() {
+  tft.fillScreen(BG_COLOR);
+  drawSetupHeader();
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString("Connecting to WiFi...", 160, 80);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString(String(savedSSID), 160, 105);
+
+  WiFi.begin(savedSSID, savedPass);
+  unsigned long start = millis();
+  int dots = 0;
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
+    delay(500);
+    dots++;
+    String dotStr = "";
+    for (int i = 0; i < (dots % 4); i++) dotStr += ".";
+    tft.fillRect(120, 120, 80, 20, BG_COLOR);
+    tft.setFreeFont(NULL);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString(dotStr, 160, 130);
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    tft.fillRect(0, 115, 320, 50, BG_COLOR);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(RED_ACCENT, BG_COLOR);
+    tft.drawString("WiFi Failed!", 160, 130);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("Tap to retry", 160, 155);
+
+    while (true) {
+      int tx, ty;
+      if (getTouchPoint(tx, ty)) {
+        delay(300);
+        setupStep = SETUP_WIFI_SSID;
+        inputBuf[0] = 0;
+        inputLen = 0;
+        tft.fillScreen(BG_COLOR);
+        drawSetupHeader();
+        drawInputField("WiFi Network Name (SSID)");
+        drawKeyboard();
+        return;
+      }
+      delay(50);
+    }
+  }
+
+  tft.fillRect(0, 115, 320, 50, BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(GREEN_OK, BG_COLOR);
+  tft.drawString("Connected!", 160, 130);
+  delay(800);
+
+  inputBuf[0] = 0;
+  inputLen = 0;
+  kbShift = false;
+  kbShowNum = false;
+  drawCustomerSearchWithKeyboard();
+}
+
+// ============================================================
+//  Customer search touch handling
+// ============================================================
+void handleCustomerSearchTouch(int tx, int ty) {
+  if (searchCount > 0 && ty >= 96 && ty < 96 + 5 * 28) {
+    int idx = searchScroll + (ty - 96) / 28;
+    if (idx < searchCount) {
+      tft.fillScreen(BG_COLOR);
+      drawSetupHeader();
+      tft.setFreeFont(&FreeSans9pt7b);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(TEXT_WHITE, BG_COLOR);
+      tft.drawString("Setting up...", 160, 80);
+      tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+      tft.drawString(searchResults[idx].name, 160, 105);
+
+      if (doCustomerSetup(searchResults[idx].id)) {
+        tft.setTextColor(GREEN_OK, BG_COLOR);
+        tft.drawString("Ready!", 160, 140);
+        delay(1200);
+        setupStep = SETUP_DONE;
+      } else {
+        tft.setTextColor(RED_ACCENT, BG_COLOR);
+        tft.drawString("Setup failed. Tap to retry.", 160, 140);
+        while (true) {
+          int rx, ry;
+          if (getTouchPoint(rx, ry)) { delay(300); break; }
+          delay(50);
+        }
+        drawCustomerSearch();
+      }
+    }
+  }
+}
+
+// ============================================================
+//  Customer search mode with keyboard
+// ============================================================
+bool customerSearchMode = true;
+
+void handleCustomerSearchKeyPress(char key) {
+  if (key == 0) return;
+
+  if (key == '\x01') {
+    kbShift = !kbShift;
+    drawKeyboard();
+    return;
+  }
+  if (key == '\x02') {
+    kbShowNum = !kbShowNum;
+    kbShift = false;
+    drawKeyboard();
+    return;
+  }
+  if (key == '\b') {
+    if (inputLen > 0) {
+      inputLen--;
+      inputBuf[inputLen] = 0;
+      refreshSearchInput();
+    }
+    return;
+  }
+  if (key == '\n') {
+    tft.fillScreen(BG_COLOR);
+    drawSetupHeader();
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_WHITE, BG_COLOR);
+    tft.drawString("Searching...", 160, 120);
+
+    if (doCustomerSearch()) {
+      customerSearchMode = false;
+      drawCustomerSearch();
+    } else {
+      tft.setTextColor(RED_ACCENT, BG_COLOR);
+      tft.drawString("Search failed", 160, 145);
+      delay(1500);
+      drawCustomerSearchWithKeyboard();
+    }
+    return;
+  }
+
+  if (inputLen < MAX_INPUT - 1) {
+    inputBuf[inputLen] = key;
+    inputLen++;
+    inputBuf[inputLen] = 0;
+    if (kbShift && !kbShowNum) {
+      kbShift = false;
+      drawKeyboard();
+    }
+    refreshSearchInput();
+  }
+}
+
+// ============================================================
+//  Normal monitor drawing functions
+// ============================================================
 uint16_t statusToColor(const String& status) {
   if (status == "fail") return RED_ACCENT;
   if (status == "warning") return AMBER_WARN;
@@ -123,7 +838,6 @@ uint16_t statusToColor(const String& status) {
 
 void drawHeader() {
   tft.fillRect(0, 0, 320, 34, BG_COLOR);
-
   tft.fillCircle(10, 17, 4, wsConnected ? GREEN_OK : (dataLoaded ? AMBER_WARN : RED_ACCENT));
 
   tft.setFreeFont(&FreeSansBold9pt7b);
@@ -141,7 +855,6 @@ void drawHeader() {
   int badgeW = tft.textWidth(statusText) + 16;
   int badgeX = 314 - badgeW;
   tft.fillRoundRect(badgeX, 4, badgeW, 24, 4, statusColor);
-  tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(BG_COLOR, statusColor);
   tft.drawString(statusText, badgeX + badgeW / 2, 16);
@@ -158,11 +871,8 @@ void drawPageDots() {
   tft.fillRect(0, 224, 320, 16, BG_COLOR);
   for (int i = 0; i < totalPages; i++) {
     int dx = startX + i * spacing + spacing / 2;
-    if (i == currentPage) {
-      tft.fillCircle(dx, dotY, 4, BLUE_ACCENT);
-    } else {
-      tft.fillCircle(dx, dotY, 3, CARD_BORDER);
-    }
+    if (i == currentPage) tft.fillCircle(dx, dotY, 4, BLUE_ACCENT);
+    else tft.fillCircle(dx, dotY, 3, CARD_BORDER);
   }
 }
 
@@ -182,38 +892,24 @@ void drawHomeOverview() {
     return;
   }
 
-  int onlineCount = 0;
-  int offlineCount = 0;
-  float avgReturn = 0;
-  int returnCount = 0;
-  float avgHumidity = 0;
-  int humidityCount = 0;
+  int onlineCount = 0, offlineCount = 0;
+  float avgReturn = 0, avgHumidity = 0;
+  int returnCount = 0, humidityCount = 0;
   bool anyIssues = false;
 
   for (int i = 0; i < monitor.deviceCount; i++) {
     if (monitor.devices[i].online) {
       onlineCount++;
-      if (monitor.devices[i].hasReturn) {
-        avgReturn += monitor.devices[i].returnTemp;
-        returnCount++;
-      }
-      if (monitor.devices[i].hasHumidity) {
-        avgHumidity += monitor.devices[i].humidity;
-        humidityCount++;
-      }
-      if (monitor.devices[i].hasTempSplit && (monitor.devices[i].tempSplit < 10 || monitor.devices[i].tempSplit > 30)) {
-        anyIssues = true;
-      }
-    } else {
-      offlineCount++;
-    }
+      if (monitor.devices[i].hasReturn) { avgReturn += monitor.devices[i].returnTemp; returnCount++; }
+      if (monitor.devices[i].hasHumidity) { avgHumidity += monitor.devices[i].humidity; humidityCount++; }
+      if (monitor.devices[i].hasTempSplit && (monitor.devices[i].tempSplit < 10 || monitor.devices[i].tempSplit > 30)) anyIssues = true;
+    } else { offlineCount++; }
   }
   if (returnCount > 0) avgReturn /= returnCount;
   if (humidityCount > 0) avgHumidity /= humidityCount;
 
   int cardY = 60;
-  int boxW = 148;
-  int boxH = 48;
+  int boxW = 148, boxH = 48;
 
   tft.fillRoundRect(6, cardY, boxW, boxH, 6, CARD_BG);
   tft.drawRoundRect(6, cardY, boxW, boxH, 6, CARD_BORDER);
@@ -224,14 +920,9 @@ void drawHomeOverview() {
   tft.setFreeFont(&FreeSansBold12pt7b);
   if (returnCount > 0) {
     tft.setTextColor(GREEN_OK, CARD_BG);
-    char buf[10];
-    dtostrf(avgReturn, 0, 1, buf);
-    strcat(buf, "\xB0""F");
+    char buf[10]; dtostrf(avgReturn, 0, 1, buf); strcat(buf, "\xB0""F");
     tft.drawString(buf, 14, cardY + 34);
-  } else {
-    tft.setTextColor(TEXT_DIM, CARD_BG);
-    tft.drawString("--", 14, cardY + 34);
-  }
+  } else { tft.setTextColor(TEXT_DIM, CARD_BG); tft.drawString("--", 14, cardY + 34); }
 
   tft.fillRoundRect(166, cardY, boxW, boxH, 6, CARD_BG);
   tft.drawRoundRect(166, cardY, boxW, boxH, 6, CARD_BORDER);
@@ -245,14 +936,9 @@ void drawHomeOverview() {
     if (avgHumidity > 60 || avgHumidity < 30) rhColor = AMBER_WARN;
     if (avgHumidity > 70 || avgHumidity < 20) rhColor = RED_ACCENT;
     tft.setTextColor(rhColor, CARD_BG);
-    char buf[10];
-    dtostrf(avgHumidity, 0, 0, buf);
-    strcat(buf, "%");
+    char buf[10]; dtostrf(avgHumidity, 0, 0, buf); strcat(buf, "%");
     tft.drawString(buf, 174, cardY + 34);
-  } else {
-    tft.setTextColor(TEXT_DIM, CARD_BG);
-    tft.drawString("--", 174, cardY + 34);
-  }
+  } else { tft.setTextColor(TEXT_DIM, CARD_BG); tft.drawString("--", 174, cardY + 34); }
 
   int statY = cardY + boxH + 8;
   tft.fillRoundRect(6, statY, 308, 30, 6, CARD_BG);
@@ -302,9 +988,7 @@ void drawDevicePage(int deviceIndex) {
   title.toUpperCase();
   if (title.length() > 20) title = title.substring(0, 20);
 
-  uint16_t onlineDotColor = dev.online ? GREEN_OK : RED_ACCENT;
-  tft.fillCircle(14, 48, 4, onlineDotColor);
-
+  tft.fillCircle(14, 48, 4, dev.online ? GREEN_OK : RED_ACCENT);
   tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(CYAN_ACCENT, BG_COLOR);
@@ -315,10 +999,8 @@ void drawDevicePage(int deviceIndex) {
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(RED_ACCENT, BG_COLOR);
     tft.drawString("OFFLINE", 310, 48);
-
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.setFreeFont(&FreeSans9pt7b);
     tft.drawString("This monitor is currently offline.", 160, 120);
     tft.drawString("Data will appear when it reconnects.", 160, 142);
     drawPageDots();
@@ -330,33 +1012,23 @@ void drawDevicePage(int deviceIndex) {
   tft.setTextColor(GREEN_OK, BG_COLOR);
   tft.drawString("LIVE", 310, 48);
 
-  int col1 = 6;
-  int col2 = 163;
-  int boxW = 151;
-  int boxH = 42;
-  int row1Y = 62;
-  int row2Y = 110;
-  int infoY = 158;
+  int col1 = 6, col2 = 163, boxW = 151, boxH = 42;
+  int row1Y = 62, row2Y = 110, infoY = 158;
 
   auto drawSensorBox = [&](int x, int y, const char* label, float value, bool hasVal, const char* unit, uint16_t valColor = TEXT_WHITE) {
     tft.fillRoundRect(x, y, boxW, boxH, 4, CARD_BG);
     tft.drawRoundRect(x, y, boxW, boxH, 4, CARD_BORDER);
-
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(TEXT_LABEL, CARD_BG);
     tft.drawString(label, x + 8, y + 13);
-
     tft.setFreeFont(&FreeSansBold12pt7b);
     tft.setTextDatum(ML_DATUM);
     if (hasVal) {
       tft.setTextColor(valColor, CARD_BG);
       char buf[16];
-      if (strcmp(unit, "%") == 0) {
-        dtostrf(value, 0, 0, buf);
-      } else {
-        dtostrf(value, 0, 1, buf);
-      }
+      if (strcmp(unit, "%") == 0) dtostrf(value, 0, 0, buf);
+      else dtostrf(value, 0, 1, buf);
       strcat(buf, unit);
       tft.drawString(buf, x + 8, y + 32);
     } else {
@@ -392,7 +1064,6 @@ void drawDevicePage(int deviceIndex) {
     tft.drawRoundRect(col1, infoY, 308, 28, 4, CARD_BORDER);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(ML_DATUM);
-
     int infoX = 14;
 
     if (dev.hasTempSplit) {
@@ -402,9 +1073,7 @@ void drawDevicePage(int deviceIndex) {
       if (dev.tempSplit < 14 || dev.tempSplit > 22) splitColor = AMBER_WARN;
       if (dev.tempSplit < 10 || dev.tempSplit > 30) splitColor = RED_ACCENT;
       tft.setTextColor(splitColor, CARD_BG);
-      char spBuf[12];
-      dtostrf(dev.tempSplit, 0, 1, spBuf);
-      strcat(spBuf, "\xB0""F");
+      char spBuf[12]; dtostrf(dev.tempSplit, 0, 1, spBuf); strcat(spBuf, "\xB0""F");
       tft.drawString(spBuf, infoX + 52, infoY + 14);
       infoX = 140;
     }
@@ -413,8 +1082,7 @@ void drawDevicePage(int deviceIndex) {
       tft.setTextColor(TEXT_LABEL, CARD_BG);
       tft.drawString("Volts:", infoX, infoY + 14);
       tft.setTextColor(TEXT_WHITE, CARD_BG);
-      char vBuf[10];
-      dtostrf(dev.voltage, 0, 1, vBuf);
+      char vBuf[10]; dtostrf(dev.voltage, 0, 1, vBuf);
       tft.drawString(vBuf, infoX + 52, infoY + 14);
       infoX = 240;
     }
@@ -423,9 +1091,7 @@ void drawDevicePage(int deviceIndex) {
       tft.setTextColor(TEXT_LABEL, CARD_BG);
       tft.drawString("Pwr:", infoX, infoY + 14);
       tft.setTextColor(TEXT_WHITE, CARD_BG);
-      char pBuf[12];
-      dtostrf(dev.power, 0, 0, pBuf);
-      strcat(pBuf, "W");
+      char pBuf[12]; dtostrf(dev.power, 0, 0, pBuf); strcat(pBuf, "W");
       tft.drawString(pBuf, infoX + 40, infoY + 14);
     }
   }
@@ -502,7 +1168,6 @@ void drawFilterPage() {
 
       tft.fillRoundRect(bx, by, boxW, 76, 6, tft.color565(0, 20, 0));
       tft.drawRoundRect(bx, by, boxW, 76, 6, GREEN_OK);
-
       tft.fillCircle(bx + boxW / 2, by + 28, 14, tft.color565(0, 30, 0));
       tft.drawCircle(bx + boxW / 2, by + 28, 14, GREEN_OK);
       tft.setFreeFont(&FreeSansBold9pt7b);
@@ -516,7 +1181,6 @@ void drawFilterPage() {
       String devName = monitor.devices[i].name;
       if (devName.length() > (boxW / 7)) devName = devName.substring(0, boxW / 7);
       tft.drawString(devName, bx + boxW / 2, by + 64);
-
       drawn++;
     }
 
@@ -535,7 +1199,6 @@ void drawFilterPage() {
     tft.drawString("All filters performing normally", 160, bottomY);
     tft.setTextColor(TEXT_DIM, BG_COLOR);
     tft.drawString("Monitored by Absolute Best Air", 160, bottomY + 18);
-
     showingFilterPrompt = false;
   }
 
@@ -543,13 +1206,9 @@ void drawFilterPage() {
 }
 
 void drawCurrentPage() {
-  if (currentPage == 0) {
-    drawHomeOverview();
-  } else if (currentPage <= monitor.deviceCount) {
-    drawDevicePage(currentPage - 1);
-  } else {
-    drawFilterPage();
-  }
+  if (currentPage == 0) drawHomeOverview();
+  else if (currentPage <= monitor.deviceCount) drawDevicePage(currentPage - 1);
+  else drawFilterPage();
 }
 
 void recalcTotalPages() {
@@ -557,127 +1216,7 @@ void recalcTotalPages() {
 }
 
 // ============================================================
-//  Splash Screen
-// ============================================================
-void drawSplashGlowBackground() {
-  tft.fillScreen(BG_COLOR);
-  int cx = 160, cy = 80;
-  for (int r = 80; r > 0; r -= 2) {
-    uint8_t alpha = map(r, 0, 80, 20, 0);
-    tft.drawCircle(cx, cy, r, tft.color565(alpha / 2, alpha / 2, alpha));
-  }
-}
-
-void drawSplashOrbitRing(int cx, int cy, int radius, float angle, uint16_t ringColor, uint16_t dotColor) {
-  for (float a = 0; a < 360; a += 6) {
-    float rad = a * PI / 180.0;
-    if ((int)a % 12 < 6)
-      tft.drawPixel(cx + (int)(radius * cos(rad)), cy + (int)(radius * sin(rad)), ringColor);
-  }
-  float rad = angle * PI / 180.0;
-  int dx = cx + (int)(radius * cos(rad));
-  int dy = cy + (int)(radius * sin(rad));
-  tft.fillCircle(dx, dy, 3, dotColor);
-  tft.drawCircle(dx, dy, 5, tft.color565(
-    (dotColor >> 11) * 4, ((dotColor >> 5) & 0x3F) * 2, (dotColor & 0x1F) * 4
-  ));
-}
-
-void drawSplashLogoCircle(int cx, int cy, int radius) {
-  for (int r = radius; r > radius - 3; r--) tft.drawCircle(cx, cy, r, SPLASH_RING_BLUE);
-  tft.fillCircle(cx, cy, radius - 4, BG_COLOR);
-  tft.setTextDatum(MC_DATUM);
-  tft.setFreeFont(&FreeSansBold12pt7b);
-  tft.setTextColor(BLUE_ACCENT, BG_COLOR);
-  tft.drawString("AI", cx - 16, cy - 4);
-  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
-  tft.drawString("IAQ", cx + 18, cy - 4);
-  for (int i = -20; i <= 20; i++) {
-    float wave = sin(i * 0.15) * 3;
-    uint16_t wc = (i < 0) ? BLUE_ACCENT : CYAN_ACCENT;
-    tft.drawPixel(cx + i, cy + 14 + (int)wave, wc);
-    tft.drawPixel(cx + i, cy + 15 + (int)wave, wc);
-  }
-}
-
-void drawSplashBrandText() {
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("Welcome to", 160, 128);
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  tft.setTextColor(SPLASH_PURPLE, BG_COLOR);
-  tft.drawString("AI", 128, 156);
-  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
-  tft.drawString("IAQ", 192, 156);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("Home Comfort Monitor", 160, 182);
-  tft.setTextColor(tft.color565(30, 40, 50), BG_COLOR);
-  tft.drawString("Absolute Best Air", 160, 226);
-}
-
-void drawSplashSpinner(int cx, int cy, int radius, float angle) {
-  for (float a = angle; a < angle + 120; a += 2) {
-    float progress = (a - angle) / 120.0;
-    if (progress > 0.3) {
-      float rad = a * PI / 180.0;
-      tft.drawPixel(cx + (int)(radius * cos(rad)), cy + (int)(radius * sin(rad)), BLUE_ACCENT);
-      float rad2 = (a + 180) * PI / 180.0;
-      tft.drawPixel(cx + (int)(radius * cos(rad2)), cy + (int)(radius * sin(rad2)), SPLASH_RING_GREEN);
-    }
-  }
-}
-
-void drawSplashScreen() {
-  drawSplashGlowBackground();
-  drawSplashLogoCircle(160, 80, 42);
-  drawSplashBrandText();
-}
-
-void animateSplash(const char* statusText, int durationMs) {
-  unsigned long start = millis();
-  float o1 = 0, o2 = 180, sp = 0;
-  while (millis() - start < (unsigned long)durationMs) {
-    for (int r = 44; r <= 56; r++) {
-      for (float a = 0; a < 360; a += 3) {
-        float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
-      }
-    }
-    int sy = 198;
-    for (int r = 10; r <= 14; r++) {
-      for (float a = 0; a < 360; a += 4) {
-        float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), sy + (int)(r * sin(rad)), BG_COLOR);
-      }
-    }
-    drawSplashOrbitRing(160, 80, 48, o1, tft.color565(10, 15, 25), BLUE_ACCENT);
-    drawSplashOrbitRing(160, 80, 54, o2, tft.color565(8, 12, 20), SPLASH_PURPLE);
-    drawSplashSpinner(160, sy, 12, sp);
-    tft.fillRect(60, sy + 16, 200, 18, BG_COLOR);
-    tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString(statusText, 160, sy + 24);
-    o1 += 4; o2 -= 3; sp += 8;
-    if (o1 >= 360) o1 -= 360;
-    if (o2 < 0) o2 += 360;
-    if (sp >= 360) sp -= 360;
-    delay(40);
-  }
-}
-
-void drawStatusMessage(const char* msg, uint16_t color = TEXT_DIM) {
-  tft.fillRect(40, 210, 240, 22, BG_COLOR);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(color, BG_COLOR);
-  tft.drawString(msg, 160, 220);
-}
-
-// ============================================================
-//  Data Fetching - Monitoring endpoint
+//  Data Fetching
 // ============================================================
 bool fetchMonitoringData() {
   httpsClient.setInsecure();
@@ -687,7 +1226,7 @@ bool fetchMonitoringData() {
     return false;
   }
 
-  String path = String("/api/shared/") + String(SHARE_TOKEN) + "/monitoring";
+  String path = String("/api/shared/") + String(savedToken) + "/monitoring";
   if (DEMO_FILTER_ALERT) path += "?demo=filter";
   httpsClient.print(String("GET ") + path + " HTTP/1.1\r\n" +
                      "Host: " + SERVER_HOST + "\r\n" +
@@ -699,9 +1238,7 @@ bool fetchMonitoringData() {
   }
 
   String body = "";
-  while (httpsClient.available()) {
-    body += (char)httpsClient.read();
-  }
+  while (httpsClient.available()) body += (char)httpsClient.read();
   httpsClient.stop();
 
   if (body.length() < 10) return false;
@@ -733,9 +1270,7 @@ bool fetchMonitoringData() {
   }
 
   JsonObject customer = doc["customer"];
-  if (!customer.isNull()) {
-    monitor.customerName = customer["name"].as<String>();
-  }
+  if (!customer.isNull()) monitor.customerName = customer["name"].as<String>();
   monitor.sessionId = doc["sessionId"].as<String>();
   monitor.overallStatus = doc["overallStatus"].as<String>();
   monitor.filterNeeded = doc["filterNeeded"] | false;
@@ -752,38 +1287,28 @@ bool fetchMonitoringData() {
 
     monitor.devices[i].hasSupply = !d["supplyTemp"].isNull();
     if (monitor.devices[i].hasSupply) monitor.devices[i].supplyTemp = d["supplyTemp"].as<float>();
-
     monitor.devices[i].hasReturn = !d["returnTemp"].isNull();
     if (monitor.devices[i].hasReturn) monitor.devices[i].returnTemp = d["returnTemp"].as<float>();
-
     monitor.devices[i].hasSuction = !d["suctionLineTemp"].isNull();
     if (monitor.devices[i].hasSuction) monitor.devices[i].suctionLineTemp = d["suctionLineTemp"].as<float>();
-
     monitor.devices[i].hasLiquid = !d["liquidLineTemp"].isNull();
     if (monitor.devices[i].hasLiquid) monitor.devices[i].liquidLineTemp = d["liquidLineTemp"].as<float>();
-
     monitor.devices[i].hasHumidity = !d["humidity"].isNull();
     if (monitor.devices[i].hasHumidity) monitor.devices[i].humidity = d["humidity"].as<float>();
-
     monitor.devices[i].hasOutdoor = !d["outdoorTemp"].isNull();
     if (monitor.devices[i].hasOutdoor) monitor.devices[i].outdoorTemp = d["outdoorTemp"].as<float>();
-
     monitor.devices[i].hasVoltage = !d["voltage"].isNull();
     if (monitor.devices[i].hasVoltage) monitor.devices[i].voltage = d["voltage"].as<float>();
-
     monitor.devices[i].hasPower = !d["power"].isNull();
     if (monitor.devices[i].hasPower) monitor.devices[i].power = d["power"].as<float>();
-
     monitor.devices[i].hasTempSplit = !d["tempSplit"].isNull();
     if (monitor.devices[i].hasTempSplit) monitor.devices[i].tempSplit = d["tempSplit"].as<float>();
   }
 
   recalcTotalPages();
   dataLoaded = true;
-
   Serial.printf("[HTTP] Loaded: %s, %d devices, status=%s\n",
     monitor.customerName.c_str(), monitor.deviceCount, monitor.overallStatus.c_str());
-
   return true;
 }
 
@@ -796,7 +1321,7 @@ void submitFilterOrder() {
   httpsClient.setTimeout(10);
   if (!httpsClient.connect(SERVER_HOST, 443)) return;
 
-  String path = String("/api/shared/") + String(SHARE_TOKEN) + "/filter-order";
+  String path = String("/api/shared/") + String(savedToken) + "/filter-order";
   String payload = "{}";
   httpsClient.print(String("POST ") + path + " HTTP/1.1\r\n" +
                      "Host: " + SERVER_HOST + "\r\n" +
@@ -818,7 +1343,7 @@ void submitFilterOrder() {
 }
 
 // ============================================================
-//  WebSocket - live updates from Shelly polling
+//  WebSocket
 // ============================================================
 void onWsMessage(WebsocketsMessage msg) {
   DynamicJsonDocument doc(8192);
@@ -828,22 +1353,15 @@ void onWsMessage(WebsocketsMessage msg) {
   const char* type = doc["type"];
   if (!type) return;
 
-  if (strcmp(type, "subscribed") == 0) {
-    wsConnected = true;
-    drawCurrentPage();
-  }
+  if (strcmp(type, "subscribed") == 0) { wsConnected = true; drawCurrentPage(); }
   else if (strcmp(type, "shelly_update") == 0 || strcmp(type, "reading_update") == 0) {
-    fetchMonitoringData();
-    drawCurrentPage();
+    fetchMonitoringData(); drawCurrentPage();
   }
   else if (strcmp(type, "filter_order") == 0) {
     monitor.filterOrdered = true;
     if (currentPage == totalPages - 1) drawFilterPage();
   }
-  else if (strcmp(type, "error") == 0) {
-    wsConnected = false;
-    drawHeader();
-  }
+  else if (strcmp(type, "error") == 0) { wsConnected = false; drawHeader(); }
 }
 
 void onWsEvent(WebsocketsEvent event, String data) {
@@ -859,10 +1377,7 @@ void onWsEvent(WebsocketsEvent event, String data) {
       wsClient.send(payload);
     }
   }
-  else if (event == WebsocketsEvent::ConnectionClosed) {
-    wsConnected = false;
-    drawHeader();
-  }
+  else if (event == WebsocketsEvent::ConnectionClosed) { wsConnected = false; drawHeader(); }
 }
 
 bool connectWebSocket() {
@@ -873,24 +1388,45 @@ bool connectWebSocket() {
 }
 
 // ============================================================
-//  Touch
+//  Touch handling - normal mode
 // ============================================================
 void checkTouch() {
-  if (digitalRead(TOUCH_IRQ) == LOW) {
-    if (showingFilterPrompt && currentPage == totalPages - 1) {
+  int tx, ty;
+  if (!getTouchPoint(tx, ty)) return;
+
+  if (showingFilterPrompt && currentPage == totalPages - 1) {
+    if (ty >= 150 && ty <= 198 && tx >= 50 && tx <= 270) {
       showingFilterPrompt = false;
-      drawStatusMessage("Ordering filter...", BLUE_ACCENT);
       submitFilterOrder();
       drawFilterPage();
       delay(600);
       return;
     }
-
-    currentPage = (currentPage + 1) % totalPages;
-    lastPageSwitch = millis();
-    drawCurrentPage();
-    delay(400);
   }
+
+  currentPage = (currentPage + 1) % totalPages;
+  lastPageSwitch = millis();
+  drawCurrentPage();
+  delay(400);
+}
+
+// ============================================================
+//  Splash screen (simplified)
+// ============================================================
+void drawSplashScreen() {
+  tft.fillScreen(BG_COLOR);
+  tft.setTextDatum(MC_DATUM);
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextColor(BLUE_ACCENT, BG_COLOR);
+  tft.drawString("AI", 128, 80);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("IAQ", 192, 80);
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Home Comfort Monitor", 160, 115);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.drawString("Absolute Best Air", 160, 200);
 }
 
 // ============================================================
@@ -906,76 +1442,131 @@ void setup() {
 
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH);
-  pinMode(TOUCH_IRQ, INPUT);
+
+  touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
+  ts.begin(touchSPI);
+  ts.setRotation(1);
 
   monitor.deviceCount = 0;
   monitor.overallStatus = "pass";
 
-  drawSplashScreen();
-  animateSplash("Starting up...", 1500);
+  prefs.begin("aiiaq", true);
+  String storedSSID = prefs.getString("ssid", "");
+  String storedPass = prefs.getString("pass", "");
+  String storedToken = prefs.getString("token", "");
+  String storedCust = prefs.getString("cust", "");
+  prefs.end();
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  strncpy(savedSSID, storedSSID.c_str(), sizeof(savedSSID) - 1);
+  strncpy(savedPass, storedPass.c_str(), sizeof(savedPass) - 1);
+  strncpy(savedToken, storedToken.c_str(), sizeof(savedToken) - 1);
+  strncpy(savedCustName, storedCust.c_str(), sizeof(savedCustName) - 1);
+
+  bool needsSetup = (strlen(savedSSID) == 0 || strlen(savedToken) == 0);
+
+  if (needsSetup) {
+    Serial.println("[Setup] No saved config — entering setup mode");
+    setupStep = SETUP_WIFI_SSID;
+    customerSearchMode = true;
+    inputBuf[0] = 0;
+    inputLen = 0;
+    drawSetupHeader();
+    drawInputField("WiFi Network Name (SSID)");
+    drawKeyboard();
+    return;
+  }
+
+  Serial.printf("[Setup] Loaded: SSID=%s Token=%s Customer=%s\n", savedSSID, savedToken, savedCustName);
+  drawSplashScreen();
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.drawString("Connecting...", 160, 145);
+
+  WiFi.begin(savedSSID, savedPass);
   unsigned long wifiStart = millis();
-  float wA = 0, w2A = 180, wS = 0;
   while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
-    for (int r = 44; r <= 56; r++) {
-      for (float a = 0; a < 360; a += 3) {
-        float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), 80 + (int)(r * sin(rad)), BG_COLOR);
-      }
-    }
-    int sy = 198;
-    for (int r = 10; r <= 14; r++) {
-      for (float a = 0; a < 360; a += 4) {
-        float rad = a * PI / 180.0;
-        tft.drawPixel(160 + (int)(r * cos(rad)), sy + (int)(r * sin(rad)), BG_COLOR);
-      }
-    }
-    drawSplashOrbitRing(160, 80, 48, wA, tft.color565(10, 15, 25), BLUE_ACCENT);
-    drawSplashOrbitRing(160, 80, 54, w2A, tft.color565(8, 12, 20), SPLASH_PURPLE);
-    drawSplashSpinner(160, sy, 12, wS);
-    tft.fillRect(60, sy + 16, 200, 18, BG_COLOR);
-    tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("Connecting WiFi...", 160, sy + 24);
-    wA += 4; w2A -= 3; wS += 8;
-    if (wA >= 360) wA -= 360;
-    if (w2A < 0) w2A += 360;
-    if (wS >= 360) wS -= 360;
-    delay(40);
+    delay(500);
   }
 
   if (WiFi.status() != WL_CONNECTED) {
-    drawStatusMessage("WiFi Failed!", RED_ACCENT);
-    return;
+    tft.fillRect(60, 130, 200, 30, BG_COLOR);
+    tft.setTextColor(RED_ACCENT, BG_COLOR);
+    tft.drawString("WiFi Failed - Tap to setup", 160, 145);
+    while (true) {
+      int tx, ty;
+      if (getTouchPoint(tx, ty)) {
+        delay(300);
+        setupStep = SETUP_WIFI_SSID;
+        customerSearchMode = true;
+        inputBuf[0] = 0;
+        inputLen = 0;
+        tft.fillScreen(BG_COLOR);
+        drawSetupHeader();
+        drawInputField("WiFi Network Name (SSID)");
+        drawKeyboard();
+        return;
+      }
+      delay(50);
+    }
   }
 
-  Serial.printf("\n[WiFi] Connected: %s\n", WiFi.localIP().toString().c_str());
-  animateSplash("WiFi connected", 800);
+  tft.fillRect(60, 130, 200, 30, BG_COLOR);
+  tft.setTextColor(GREEN_OK, BG_COLOR);
+  tft.drawString("Loading monitors...", 160, 145);
 
-  animateSplash("Loading monitors...", 500);
   if (!fetchMonitoringData()) {
-    drawStatusMessage("Load failed", RED_ACCENT);
+    tft.fillRect(60, 130, 200, 30, BG_COLOR);
+    tft.setTextColor(RED_ACCENT, BG_COLOR);
+    tft.drawString("Load failed", 160, 145);
     delay(3000);
-    return;
   }
-  animateSplash("Monitors loaded", 600);
 
-  animateSplash("Connecting live feed...", 500);
-  if (!connectWebSocket()) {
-    drawStatusMessage("WebSocket failed", RED_ACCENT);
-    delay(2000);
-  } else {
-    animateSplash("Connected!", 800);
-  }
+  tft.fillRect(60, 130, 200, 30, BG_COLOR);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.drawString("Connecting live feed...", 160, 145);
+  connectWebSocket();
+  delay(500);
 
   drawCurrentPage();
   lastPageSwitch = millis();
   lastDataRefresh = millis();
+  setupStep = SETUP_DONE;
 }
 
 void loop() {
+  if (setupStep != SETUP_DONE) {
+    int tx, ty;
+    if (getTouchPoint(tx, ty)) {
+      delay(150);
+
+      if (setupStep == SETUP_WIFI_SSID || setupStep == SETUP_WIFI_PASS) {
+        char key = getKeyAt(tx, ty);
+        handleKeyPress(key);
+      }
+      else if (setupStep == SETUP_CUSTOMER) {
+        if (customerSearchMode) {
+          char key = getKeyAt(tx, ty);
+          handleCustomerSearchKeyPress(key);
+        } else {
+          if (ty >= 62 && ty < 90) {
+            customerSearchMode = true;
+            inputBuf[0] = 0;
+            inputLen = 0;
+            drawCustomerSearchWithKeyboard();
+          } else {
+            handleCustomerSearchTouch(tx, ty);
+          }
+        }
+      }
+
+      while (ts.touched()) delay(10);
+    }
+    delay(30);
+    return;
+  }
+
   if (wsClient.available()) wsClient.poll();
 
   if (!wsConnected && dataLoaded && millis() - lastReconnect > 10000) {
@@ -998,7 +1589,6 @@ void loop() {
   checkTouch();
 
   if (WiFi.status() != WL_CONNECTED) {
-    drawStatusMessage("WiFi lost...", AMBER_WARN);
     WiFi.reconnect();
     delay(5000);
   }
