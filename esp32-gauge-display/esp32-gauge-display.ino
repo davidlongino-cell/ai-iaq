@@ -38,7 +38,7 @@
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
 
-bool DEMO_FILTER_ALERT   = true;
+bool DEMO_FILTER_ALERT   = false;
 
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
