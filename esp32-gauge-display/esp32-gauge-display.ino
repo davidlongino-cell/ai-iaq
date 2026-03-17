@@ -88,9 +88,9 @@ bool getTouchPoint(int &tx, int &ty) {
   TS_Point p = ts.getPoint();
   if (p.z < 300) return false;
 
-  // CYD landscape rotation(1): no swap, X normal, Y inverted
+  // CYD landscape rotation(1): no swap, both normal direction
   tx = map(p.x, TS_MINX, TS_MAXX, 0, 320);
-  ty = map(p.y, TS_MINY, TS_MAXY, 240, 0);
+  ty = map(p.y, TS_MINY, TS_MAXY, 0, 240);
   tx = constrain(tx, 0, 319);
   ty = constrain(ty, 0, 239);
 
