@@ -140,7 +140,7 @@ function AppLayout() {
       <div className="flex h-screen w-full">
         <AppSidebar />
         <div className="flex flex-col flex-1 min-w-0">
-          <header className="flex items-center gap-2 p-2 border-b shrink-0">
+          <header className="flex items-center gap-2 p-2 border-b shrink-0" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
             <HomeButton />
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             <MasterSearch />
