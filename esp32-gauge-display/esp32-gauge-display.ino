@@ -112,6 +112,17 @@ struct DeviceData {
   bool hasHumidity, hasOutdoor, hasVoltage, hasPower, hasTempSplit;
 };
 
+struct WeatherData {
+  float temperature;
+  float feelsLike;
+  int humidity;
+  float windSpeed;
+  int weatherCode;
+  float high;
+  float low;
+  bool hasData;
+};
+
 struct MonitorState {
   String customerName;
   String sessionId;
@@ -120,6 +131,7 @@ struct MonitorState {
   bool filterOrdered;
   DeviceData devices[MAX_DEVICES];
   int deviceCount;
+  WeatherData weather;
 };
 
 struct SearchResult {
@@ -1221,14 +1233,118 @@ void drawFilterPage() {
   drawPageDots();
 }
 
+const char* weatherDescription(int code) {
+  if (code == 0) return "Clear Sky";
+  if (code <= 3) return "Partly Cloudy";
+  if (code <= 48) return "Foggy";
+  if (code <= 55) return "Light Drizzle";
+  if (code <= 57) return "Freezing Drizzle";
+  if (code <= 61) return "Light Rain";
+  if (code <= 65) return "Rain";
+  if (code <= 67) return "Freezing Rain";
+  if (code <= 71) return "Light Snow";
+  if (code <= 75) return "Snow";
+  if (code <= 77) return "Snow Grains";
+  if (code <= 82) return "Rain Showers";
+  if (code <= 86) return "Snow Showers";
+  if (code <= 95) return "Thunderstorm";
+  if (code <= 99) return "Severe Storm";
+  return "Unknown";
+}
+
+uint16_t weatherColor(int code) {
+  if (code == 0) return 0xFE60;
+  if (code <= 3) return CYAN_ACCENT;
+  if (code <= 48) return TEXT_DIM;
+  if (code <= 67) return BLUE_ACCENT;
+  if (code <= 77) return TEXT_WHITE;
+  if (code <= 86) return BLUE_ACCENT;
+  return RED_ACCENT;
+}
+
+void drawWeatherPage() {
+  tft.fillRect(0, 35, 320, 189, BG_COLOR);
+  drawHeader();
+
+  if (!monitor.weather.hasData) {
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("Weather data unavailable", 160, 120);
+    drawPageDots();
+    return;
+  }
+
+  tft.setFreeFont(&FreeSansBold9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("LOCAL WEATHER", 160, 48);
+
+  uint16_t wColor = weatherColor(monitor.weather.weatherCode);
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  String tempStr = String((int)round(monitor.weather.temperature)) + "F";
+  tft.drawString(tempStr, 100, 84);
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextColor(wColor, BG_COLOR);
+  tft.drawString(weatherDescription(monitor.weather.weatherCode), 100, 110);
+
+  int col2x = 210;
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Feels Like", col2x, 70);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString(String((int)round(monitor.weather.feelsLike)) + "F", col2x, 88);
+
+  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  tft.drawString("Humidity", col2x, 108);
+  tft.setTextColor(TEXT_WHITE, BG_COLOR);
+  tft.drawString(String(monitor.weather.humidity) + "%", col2x, 126);
+
+  int boxY = 144;
+  int boxW = 92, boxH = 62, gap = 10;
+  int startX = (320 - 3 * boxW - 2 * gap) / 2;
+
+  tft.fillRoundRect(startX, boxY, boxW, boxH, 6, CARD_BG);
+  tft.drawRoundRect(startX, boxY, boxW, boxH, 6, CARD_BORDER);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Wind", startX + boxW / 2, boxY + 18);
+  tft.setTextColor(TEXT_WHITE, CARD_BG);
+  tft.drawString(String((int)round(monitor.weather.windSpeed)) + " mph", startX + boxW / 2, boxY + 42);
+
+  int bx2 = startX + boxW + gap;
+  tft.fillRoundRect(bx2, boxY, boxW, boxH, 6, CARD_BG);
+  tft.drawRoundRect(bx2, boxY, boxW, boxH, 6, CARD_BORDER);
+  tft.setTextColor(RED_ACCENT, CARD_BG);
+  tft.drawString("High", bx2 + boxW / 2, boxY + 18);
+  tft.setTextColor(TEXT_WHITE, CARD_BG);
+  tft.drawString(String((int)round(monitor.weather.high)) + "F", bx2 + boxW / 2, boxY + 42);
+
+  int bx3 = bx2 + boxW + gap;
+  tft.fillRoundRect(bx3, boxY, boxW, boxH, 6, CARD_BG);
+  tft.drawRoundRect(bx3, boxY, boxW, boxH, 6, CARD_BORDER);
+  tft.setTextColor(BLUE_ACCENT, CARD_BG);
+  tft.drawString("Low", bx3 + boxW / 2, boxY + 18);
+  tft.setTextColor(TEXT_WHITE, CARD_BG);
+  tft.drawString(String((int)round(monitor.weather.low)) + "F", bx3 + boxW / 2, boxY + 42);
+
+  drawPageDots();
+}
+
 void drawCurrentPage() {
   if (currentPage == 0) drawHomeOverview();
   else if (currentPage <= monitor.deviceCount) drawDevicePage(currentPage - 1);
+  else if (currentPage == monitor.deviceCount + 1) drawWeatherPage();
   else drawFilterPage();
 }
 
 void recalcTotalPages() {
-  totalPages = 1 + monitor.deviceCount + 1;
+  totalPages = 1 + monitor.deviceCount + 1 + 1;
 }
 
 // ============================================================
@@ -1321,10 +1437,25 @@ bool fetchMonitoringData() {
     if (monitor.devices[i].hasTempSplit) monitor.devices[i].tempSplit = d["tempSplit"].as<float>();
   }
 
+  JsonObject weather = doc["weather"];
+  if (!weather.isNull()) {
+    monitor.weather.hasData = true;
+    monitor.weather.temperature = weather["temperature"] | 0.0f;
+    monitor.weather.feelsLike = weather["feelsLike"] | 0.0f;
+    monitor.weather.humidity = weather["humidity"] | 0;
+    monitor.weather.windSpeed = weather["windSpeed"] | 0.0f;
+    monitor.weather.weatherCode = weather["weatherCode"] | 0;
+    monitor.weather.high = weather["high"] | 0.0f;
+    monitor.weather.low = weather["low"] | 0.0f;
+  } else {
+    monitor.weather.hasData = false;
+  }
+
   recalcTotalPages();
   dataLoaded = true;
-  Serial.printf("[HTTP] Loaded: %s, %d devices, status=%s\n",
-    monitor.customerName.c_str(), monitor.deviceCount, monitor.overallStatus.c_str());
+  Serial.printf("[HTTP] Loaded: %s, %d devices, status=%s, weather=%s\n",
+    monitor.customerName.c_str(), monitor.deviceCount, monitor.overallStatus.c_str(),
+    monitor.weather.hasData ? "yes" : "no");
   return true;
 }
 

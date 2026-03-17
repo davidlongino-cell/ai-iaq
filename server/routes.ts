@@ -914,6 +914,28 @@ Example response:
         return false;
       });
 
+      let weather = null;
+      if (customer && customer.latitude && customer.longitude) {
+        try {
+          const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${customer.latitude}&longitude=${customer.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=1`;
+          const weatherRes = await fetch(weatherUrl);
+          if (weatherRes.ok) {
+            const wd = await weatherRes.json() as any;
+            weather = {
+              temperature: wd.current?.temperature_2m ?? null,
+              feelsLike: wd.current?.apparent_temperature ?? null,
+              humidity: wd.current?.relative_humidity_2m ?? null,
+              windSpeed: wd.current?.wind_speed_10m ?? null,
+              weatherCode: wd.current?.weather_code ?? 0,
+              high: wd.daily?.temperature_2m_max?.[0] ?? null,
+              low: wd.daily?.temperature_2m_min?.[0] ?? null,
+            };
+          }
+        } catch (e) {
+          console.log("[Weather] Failed to fetch:", (e as Error).message);
+        }
+      }
+
       res.json({
         customer: customer ? { name: customer.name, address: customer.address } : null,
         sessionId: session.id,
@@ -921,6 +943,7 @@ Example response:
         overallStatus: hasIssues || (demoMode === "filter") ? "warning" : "pass",
         filterNeeded,
         filterAlreadyOrdered: !!pendingFilterOrder,
+        weather,
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
