@@ -119,9 +119,11 @@ function inferStateFromTemps(supplyF: number, returnF: number, suctionF?: number
   const coolingSplit = returnF - supplyF;
   const heatingSplit = supplyF - returnF;
   if (Math.abs(supplyF - returnF) < 3) return "off_or_fan_only";
+  if (coolingSplit >= 14) return "cooling";
+  if (heatingSplit >= 20) return "heating";
   if (coolingSplit >= 8) return "cooling";
-  if (heatingSplit >= 15) return "heating";
   if (suctionF != null && suctionF < (returnF - 8)) return "cooling";
+  if (heatingSplit >= 3 && heatingSplit < 20) return "off_or_fan_only";
   return "unknown";
 }
 
@@ -235,7 +237,16 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
 
     const devAiState = dev.aiState ?? null;
     if (devAiState) {
-      state = devAiState.state;
+      const aiS = devAiState.state;
+      if (aiS === "heating" && supplyS?.numValue != null && returnS?.numValue != null) {
+        const hs = supplyS.numValue - returnS.numValue;
+        if (hs >= 20) state = aiS;
+      } else if (aiS === "cooling" && supplyS?.numValue != null && returnS?.numValue != null) {
+        const cs = returnS.numValue - supplyS.numValue;
+        if (cs >= 8) state = aiS;
+      } else {
+        state = aiS;
+      }
     }
 
     if (!state && dev.online) {

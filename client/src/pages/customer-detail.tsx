@@ -2740,9 +2740,11 @@ export default function CustomerDetail() {
                             const cs = returnTemp - supplyTemp;
                             const hs = supplyTemp - returnTemp;
                             if (Math.abs(supplyTemp - returnTemp) < 3) inferredState = "off_or_fan_only";
+                            else if (cs >= 14) inferredState = "cooling";
+                            else if (hs >= 20) inferredState = "heating";
                             else if (cs >= 8) inferredState = "cooling";
-                            else if (hs >= 15) inferredState = "heating";
                             else if (suctionTemp != null && suctionTemp < (returnTemp - 8)) inferredState = "cooling";
+                            else if (hs >= 3 && hs < 20) inferredState = "off_or_fan_only";
                             else inferredState = "unknown";
                           }
 
