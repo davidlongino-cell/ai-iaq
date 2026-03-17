@@ -186,6 +186,22 @@ TstatScreen tstatScreen = TSTAT_MAIN;
 bool onThermostatPage   = false;
 unsigned long lastTstatTempRead = 0;
 
+// Screensaver state
+#define SCREENSAVER_TIMEOUT 120000
+bool screensaverActive = false;
+unsigned long lastTouchTime = 0;
+float ssWavePhase = 0;
+uint8_t ssPulse = 0;
+bool ssPulseUp = true;
+
+struct SSParticle {
+  float x, y, vx, vy;
+  uint16_t color;
+  uint8_t size;
+};
+#define SS_NUM_PARTICLES 12
+SSParticle ssParticles[SS_NUM_PARTICLES];
+
 float readRoomTemp() {
   // TODO: Replace with DHT22/SHT31 reading
   static float simTemp = 72.0;
@@ -1560,13 +1576,40 @@ void drawStatusDot3D(int cx, int cy, int r, uint16_t color) {
 //  Thermostat Page Drawing (3D styled)
 // ============================================================
 
-void drawThermostatPage() {
+bool tstatFrameDrawn = false;
+
+void drawTstatFrame() {
   tft.fillScreen(BG_COLOR);
   for (int i = 0; i < 240; i += 2) {
     uint16_t lineColor = (i < 120) ? TSTAT_BG_GRAD2 : BG_COLOR;
     tft.drawFastHLine(0, i, 320, lineColor);
   }
 
+  draw3DPanel(2, 2, 316, 26, 4);
+  draw3DPanel(4, 34, 170, 170, 8);
+  drawInsetWell(14, 44, 150, 100, 6);
+  draw3DPanel(180, 34, 136, 170, 8);
+
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  draw3DButton(192, 42, 112, 48, 8, ORANGE_HEAT, "+", NULL, true);
+  draw3DButton(192, 152, 112, 48, 8, TSTAT_BLUE, "-", NULL, true);
+
+  drawInsetWell(207, 96, 82, 50, 6);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
+  tft.drawString("SET", 248, 98);
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
+  tft.drawString("\xB0""F", 140, 78);
+
+  draw3DPanel(2, 208, 316, 30, 4);
+
+  tstatFrameDrawn = true;
+}
+
+void drawTstatDynamic() {
   const char* modeStr;
   uint16_t modeColor;
   switch (tstat.sysMode) {
@@ -1576,9 +1619,7 @@ void drawThermostatPage() {
     default:        modeStr = "OFF";  modeColor = TEXT_DIM; break;
   }
 
-  // Top status bar with 3D panel
-  draw3DPanel(2, 2, 316, 26, 4);
-
+  // Mode badge in top bar
   tft.fillRoundRect(6, 5, 60, 20, 4, modeColor);
   tft.drawRoundRect(6, 5, 60, 20, 4, lightenColor(modeColor, 4));
   tft.drawFastHLine(10, 6, 52, lightenColor(modeColor, 8));
@@ -1587,9 +1628,13 @@ void drawThermostatPage() {
   tft.setFreeFont(&FreeSans9pt7b);
   tft.drawString(modeStr, 36, 15);
 
+  // Fan status
+  tft.fillRect(80, 5, 80, 20, PANEL_BG);
   tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM, PANEL_BG);
   tft.drawString(tstat.fanMode == FAN_ON ? "FAN ON" : "FAN AUTO", 120, 15);
 
+  // Running state
+  tft.fillRect(210, 5, 90, 20, PANEL_BG);
   if (tstat.runState != STATE_IDLE) {
     const char* runStr;
     uint16_t runColor;
@@ -1606,10 +1651,9 @@ void drawThermostatPage() {
 
   drawStatusDot3D(308, 15, 4, (WiFi.status() == WL_CONNECTED) ? GREEN_OK : RED_ACCENT);
 
-  // === Left panel: current temp in recessed well ===
-  draw3DPanel(4, 34, 170, 170, 8);
-
-  drawInsetWell(14, 44, 150, 100, 6);
+  // Current temp — clear the well interior, then draw
+  uint16_t wellBg = darkenColor(BG_COLOR, 2);
+  tft.fillRoundRect(15, 55, 148, 85, 4, wellBg);
 
   tft.setTextDatum(MC_DATUM);
   if (tstat.sensorOk) {
@@ -1618,24 +1662,19 @@ void drawThermostatPage() {
     else if (tstat.runState == STATE_COOLING) tempColor = TSTAT_BLUE;
 
     tft.setFreeFont(&FreeSansBold24pt7b);
-    tft.setTextColor(tempColor, darkenColor(BG_COLOR, 2));
     char tempBuf[8];
     snprintf(tempBuf, sizeof(tempBuf), "%.0f", tstat.currentTemp);
-    tft.setTextColor(SHADOW_DARK, darkenColor(BG_COLOR, 2));
+    tft.setTextColor(SHADOW_DARK, wellBg);
     tft.drawString(tempBuf, 90, 97);
-    tft.setTextColor(tempColor, darkenColor(BG_COLOR, 2));
+    tft.setTextColor(tempColor, wellBg);
     tft.drawString(tempBuf, 89, 95);
-
-    tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
-    tft.drawString("\xB0""F", 140, 78);
   } else {
     tft.setFreeFont(&FreeSansBold18pt7b);
-    tft.setTextColor(RED_ACCENT, darkenColor(BG_COLOR, 2));
+    tft.setTextColor(RED_ACCENT, wellBg);
     tft.drawString("ERR", 89, 95);
   }
 
-  // Humidity in a small raised chip
+  // Humidity chip
   char humBuf[16];
   snprintf(humBuf, sizeof(humBuf), "%.0f%% RH", tstat.currentHumidity);
   int humW = 90, humH = 24;
@@ -1649,19 +1688,8 @@ void drawThermostatPage() {
   tft.setTextColor(CYAN_ACCENT, PANEL_BG);
   tft.drawString(humBuf, humX + humW/2, humY + humH/2);
 
-  // === Right panel: setpoint + 3D buttons ===
-  draw3DPanel(180, 34, 136, 170, 8);
-
-  // Up button (raised 3D)
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  draw3DButton(192, 42, 112, 48, 8, ORANGE_HEAT, "+", NULL, true);
-
-  // Setpoint display in inset well
-  drawInsetWell(207, 96, 82, 50, 6);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
-  tft.drawString("SET", 248, 98);
+  // Setpoint value — clear well interior, then draw
+  tft.fillRoundRect(208, 112, 80, 32, 4, wellBg);
 
   float displaySP;
   uint16_t spColor;
@@ -1671,20 +1699,14 @@ void drawThermostatPage() {
 
   tft.setFreeFont(&FreeSansBold18pt7b);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(SHADOW_DARK, darkenColor(BG_COLOR, 2));
   char spBuf[8];
   snprintf(spBuf, sizeof(spBuf), "%.0f", displaySP);
+  tft.setTextColor(SHADOW_DARK, wellBg);
   tft.drawString(spBuf, 249, 132);
-  tft.setTextColor(spColor, darkenColor(BG_COLOR, 2));
+  tft.setTextColor(spColor, wellBg);
   tft.drawString(spBuf, 248, 131);
 
-  // Down button (raised 3D)
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  draw3DButton(192, 152, 112, 48, 8, TSTAT_BLUE, "-", NULL, true);
-
-  // === Bottom bar: 3D buttons ===
-  draw3DPanel(2, 208, 316, 30, 4);
-
+  // Bottom bar buttons
   draw3DBottomButton(6, 212, 90, 22, 4, modeColor, "MODE");
   draw3DBottomButton(104, 212, 90, 22, 4, TEXT_DIM, "FAN");
 
@@ -1693,6 +1715,11 @@ void drawThermostatPage() {
   char monBuf[20];
   snprintf(monBuf, sizeof(monBuf), "MONITORS (%d)", onCnt);
   draw3DBottomButton(202, 212, 112, 22, 4, CYAN_ACCENT, monBuf);
+}
+
+void drawThermostatPage() {
+  if (!tstatFrameDrawn) drawTstatFrame();
+  drawTstatDynamic();
 }
 
 // ============================================================
@@ -1850,6 +1877,7 @@ bool handleThermostatTouch(int tx, int ty) {
   // Mode button — 3D bottom button at 6,212 size 90x22
   if (tx >= 6 && tx < 96 && ty >= 208 && ty < 240) {
     tstatScreen = TSTAT_MODE_SELECT;
+    tstatFrameDrawn = false;
     drawTstatModeSelect();
     return true;
   }
@@ -1857,12 +1885,14 @@ bool handleThermostatTouch(int tx, int ty) {
   // Fan button — 3D bottom button at 104,212 size 90x22
   if (tx >= 104 && tx < 194 && ty >= 208 && ty < 240) {
     tstatScreen = TSTAT_FAN_SELECT;
+    tstatFrameDrawn = false;
     drawTstatFanSelect();
     return true;
   }
 
   // Monitor button — 3D bottom button at 202,212 size 112x22
   if (tx >= 202 && tx < 314 && ty >= 208 && ty < 240) {
+    tstatFrameDrawn = false;
     onThermostatPage = false;
     currentPage = 0;
     recalcTotalPages();
@@ -2094,6 +2124,15 @@ void checkTouch() {
   int tx, ty;
   if (!getTouchPoint(tx, ty)) return;
 
+  lastTouchTime = millis();
+
+  // If screensaver is active, exit on any touch
+  if (screensaverActive) {
+    exitScreensaver();
+    delay(400);
+    return;
+  }
+
   // If on thermostat page, handle thermostat touches
   if (onThermostatPage) {
     handleThermostatTouch(tx, ty);
@@ -2134,6 +2173,133 @@ void checkTouch() {
     drawCurrentPage();
   }
   delay(400);
+}
+
+// ============================================================
+//  Screensaver — flowing waves + circuit particles + AI IAQ
+// ============================================================
+
+void initSSParticles() {
+  uint16_t colors[] = { CYAN_ACCENT, TSTAT_BLUE, BLUE_ACCENT, 0x2D7F, 0x07BF };
+  for (int i = 0; i < SS_NUM_PARTICLES; i++) {
+    ssParticles[i].x = random(0, 320);
+    ssParticles[i].y = random(0, 240);
+    ssParticles[i].vx = (random(-20, 21)) * 0.1;
+    ssParticles[i].vy = (random(-10, 11)) * 0.1;
+    ssParticles[i].color = colors[random(0, 5)];
+    ssParticles[i].size = random(1, 4);
+  }
+}
+
+void startScreensaver() {
+  screensaverActive = true;
+  ssWavePhase = 0;
+  ssPulse = 0;
+  ssPulseUp = true;
+  initSSParticles();
+  tft.fillScreen(0x0000);
+}
+
+void drawSSWaves(float phase) {
+  for (int wave = 0; wave < 3; wave++) {
+    float amp = 18 + wave * 8;
+    float freq = 0.02 + wave * 0.005;
+    float yBase = 95 + wave * 30;
+    float phaseOff = wave * 1.2;
+    uint16_t waveColor;
+    switch (wave) {
+      case 0: waveColor = TSTAT_BLUE; break;
+      case 1: waveColor = CYAN_ACCENT; break;
+      default: waveColor = 0x2D7F; break;
+    }
+    uint16_t dimColor = darkenColor(waveColor, 4);
+
+    for (int x = 0; x < 320; x++) {
+      float y1 = yBase + sin((x * freq) + phase + phaseOff) * amp;
+      float y2 = yBase + sin((x * freq) + phase + phaseOff + 0.3) * (amp - 4);
+      tft.drawPixel(x, (int)y1, waveColor);
+      tft.drawPixel(x, (int)y2, dimColor);
+    }
+  }
+}
+
+void drawSSParticles() {
+  for (int i = 0; i < SS_NUM_PARTICLES; i++) {
+    SSParticle &p = ssParticles[i];
+    tft.fillRect((int)p.x, (int)p.y, p.size, p.size, 0x0000);
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    if (p.x < -5) p.x = 324;
+    if (p.x > 324) p.x = -5;
+    if (p.y < -5) p.y = 244;
+    if (p.y > 244) p.y = -5;
+
+    tft.fillCircle((int)p.x, (int)p.y, p.size, p.color);
+    if (p.size >= 2) {
+      tft.drawPixel((int)p.x - 1, (int)p.y - 1, lightenColor(p.color, 6));
+    }
+
+    if (random(0, 40) == 0) {
+      int nx = (int)p.x + random(-15, 16);
+      int ny = (int)p.y + random(-15, 16);
+      if (nx >= 0 && nx < 320 && ny >= 0 && ny < 240) {
+        tft.drawLine((int)p.x, (int)p.y, nx, ny, darkenColor(p.color, 6));
+      }
+    }
+  }
+}
+
+void drawSSText(uint8_t pulse) {
+  uint8_t baseBright = 8;
+  uint8_t glow = baseBright + (pulse >> 2);
+  if (glow > 0x1F) glow = 0x1F;
+  uint16_t aiColor = (0 << 11) | ((glow * 2) << 5) | glow;
+  uint16_t iaqColor = (0 << 11) | ((glow * 2) << 5) | (glow > 0x10 ? 0x1F : glow + 0x0F);
+
+  tft.setTextDatum(MC_DATUM);
+  tft.setFreeFont(&FreeSansBold18pt7b);
+
+  tft.setTextColor(0x0000);
+  tft.drawString("AI", 133, 192);
+  tft.drawString("IAQ", 197, 192);
+
+  tft.setTextColor(darkenColor(BLUE_ACCENT, 4));
+  tft.drawString("AI", 132, 191);
+  tft.setTextColor(aiColor);
+  tft.drawString("AI", 131, 190);
+
+  tft.setTextColor(darkenColor(CYAN_ACCENT, 4));
+  tft.drawString("IAQ", 196, 191);
+  tft.setTextColor(iaqColor);
+  tft.drawString("IAQ", 195, 190);
+}
+
+void updateScreensaver() {
+  tft.fillScreen(0x0000);
+
+  drawSSWaves(ssWavePhase);
+  ssWavePhase += 0.08;
+
+  drawSSParticles();
+
+  if (ssPulseUp) {
+    ssPulse += 3;
+    if (ssPulse >= 250) ssPulseUp = false;
+  } else {
+    ssPulse -= 3;
+    if (ssPulse <= 10) ssPulseUp = true;
+  }
+  drawSSText(ssPulse);
+}
+
+void exitScreensaver() {
+  screensaverActive = false;
+  tstatFrameDrawn = false;
+  onThermostatPage = true;
+  tstatScreen = TSTAT_MAIN;
+  drawThermostatPage();
 }
 
 // ============================================================
@@ -2266,6 +2432,7 @@ void setup() {
   lastPageSwitch = millis();
   lastDataRefresh = millis();
   lastTstatTempRead = millis();
+  lastTouchTime = millis();
   setupStep = SETUP_DONE;
 }
 
@@ -2308,6 +2475,19 @@ void loop() {
     connectWebSocket();
   }
 
+  // Screensaver: activate after idle timeout
+  if (!screensaverActive && millis() - lastTouchTime > SCREENSAVER_TIMEOUT) {
+    startScreensaver();
+  }
+
+  // If screensaver is running, animate it and check for touch to exit
+  if (screensaverActive) {
+    updateScreensaver();
+    checkTouch();
+    delay(60);
+    return;
+  }
+
   if (millis() - lastDataRefresh > DATA_REFRESH_INTERVAL) {
     lastDataRefresh = millis();
     fetchMonitoringData();
@@ -2330,6 +2510,7 @@ void loop() {
     if (currentPage >= totalPages) {
       onThermostatPage = true;
       tstatScreen = TSTAT_MAIN;
+      tstatFrameDrawn = false;
       drawThermostatPage();
     } else {
       drawCurrentPage();
