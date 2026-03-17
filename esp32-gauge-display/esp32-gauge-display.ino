@@ -71,6 +71,15 @@ XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 #define SPLASH_RING_BLUE   0x5ADF
 #define SPLASH_RING_GREEN  0x3E6C
 
+#define SHADOW_DARK    0x0000
+#define SHADOW_MED     0x0841
+#define HIGHLIGHT_EDGE 0x2965
+#define PANEL_BG       0x1082
+#define PANEL_LIGHT    0x18C3
+#define BTN_SHADOW     0x0841
+#define TSTAT_BG_GRAD1 0x0861
+#define TSTAT_BG_GRAD2 0x10A2
+
 #define MAX_DEVICES 6
 #define MAX_INPUT   64
 #define MAX_RESULTS  8
@@ -1472,10 +1481,92 @@ void runThermostatLogic() {
   // TODO: digitalWrite relay pins when hardware connected
 }
 
+// ============================================================
+//  3D Drawing Helpers
+// ============================================================
+
+uint16_t darkenColor(uint16_t color, uint8_t amount) {
+  uint8_t r = (color >> 11) & 0x1F;
+  uint8_t g = (color >> 5)  & 0x3F;
+  uint8_t b = color & 0x1F;
+  r = r > amount ? r - amount : 0;
+  g = g > (amount * 2) ? g - (amount * 2) : 0;
+  b = b > amount ? b - amount : 0;
+  return (r << 11) | (g << 5) | b;
+}
+
+uint16_t lightenColor(uint16_t color, uint8_t amount) {
+  uint8_t r = (color >> 11) & 0x1F;
+  uint8_t g = (color >> 5)  & 0x3F;
+  uint8_t b = color & 0x1F;
+  r = (r + amount > 0x1F) ? 0x1F : r + amount;
+  g = (g + amount*2 > 0x3F) ? 0x3F : g + amount*2;
+  b = (b + amount > 0x1F) ? 0x1F : b + amount;
+  return (r << 11) | (g << 5) | b;
+}
+
+void draw3DButton(int x, int y, int w, int h, int r, uint16_t faceColor, const char* label, const TFT_eSPI* font_unused, bool raised) {
+  if (raised) {
+    tft.fillRoundRect(x + 2, y + 3, w, h, r, SHADOW_DARK);
+    tft.fillRoundRect(x + 1, y + 2, w, h, r, SHADOW_MED);
+  }
+  tft.fillRoundRect(x, y, w, h, r, faceColor);
+  uint16_t hiColor = lightenColor(faceColor, 4);
+  uint16_t loColor = darkenColor(faceColor, 6);
+  tft.drawFastHLine(x + r, y + 1, w - 2*r, hiColor);
+  tft.drawFastVLine(x + 1, y + r, h - 2*r, hiColor);
+  tft.drawFastHLine(x + r, y + h - 2, w - 2*r, loColor);
+  tft.drawFastVLine(x + w - 2, y + r, h - 2*r, loColor);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, faceColor);
+  tft.drawString(label, x + w/2, y + h/2);
+}
+
+void draw3DPanel(int x, int y, int w, int h, int r) {
+  tft.fillRoundRect(x + 2, y + 2, w, h, r, SHADOW_DARK);
+  tft.fillRoundRect(x, y, w, h, r, PANEL_BG);
+  tft.drawRoundRect(x, y, w, h, r, HIGHLIGHT_EDGE);
+  tft.drawFastHLine(x + r, y + 1, w - 2*r, PANEL_LIGHT);
+  tft.drawFastVLine(x + 1, y + r, h - 2*r, PANEL_LIGHT);
+}
+
+void draw3DBottomButton(int x, int y, int w, int h, int r, uint16_t borderColor, const char* label) {
+  tft.fillRoundRect(x + 1, y + 2, w, h, r, SHADOW_DARK);
+  tft.fillRoundRect(x, y, w, h, r, PANEL_BG);
+  tft.drawRoundRect(x, y, w, h, r, borderColor);
+  tft.drawFastHLine(x + r, y + 1, w - 2*r, lightenColor(PANEL_BG, 3));
+  tft.setFreeFont(NULL);
+  tft.setTextSize(1);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(borderColor, PANEL_BG);
+  tft.drawString(label, x + w/2, y + h/2);
+}
+
+void drawInsetWell(int x, int y, int w, int h, int r) {
+  tft.drawRoundRect(x - 1, y - 1, w + 2, h + 2, r, SHADOW_DARK);
+  tft.fillRoundRect(x, y, w, h, r, darkenColor(BG_COLOR, 2));
+  tft.drawFastHLine(x + r, y, w - 2*r, SHADOW_MED);
+  tft.drawFastVLine(x, y + r, h - 2*r, SHADOW_MED);
+  tft.drawFastHLine(x + r, y + h - 1, w - 2*r, HIGHLIGHT_EDGE);
+}
+
+void drawStatusDot3D(int cx, int cy, int r, uint16_t color) {
+  tft.fillCircle(cx + 1, cy + 1, r, SHADOW_DARK);
+  tft.fillCircle(cx, cy, r, color);
+  tft.fillCircle(cx - 1, cy - 1, r/2, lightenColor(color, 8));
+}
+
+// ============================================================
+//  Thermostat Page Drawing (3D styled)
+// ============================================================
+
 void drawThermostatPage() {
   tft.fillScreen(BG_COLOR);
+  for (int i = 0; i < 240; i += 2) {
+    uint16_t lineColor = (i < 120) ? TSTAT_BG_GRAD2 : BG_COLOR;
+    tft.drawFastHLine(0, i, 320, lineColor);
+  }
 
-  // Mode & status bar across top
   const char* modeStr;
   uint16_t modeColor;
   switch (tstat.sysMode) {
@@ -1485,18 +1576,20 @@ void drawThermostatPage() {
     default:        modeStr = "OFF";  modeColor = TEXT_DIM; break;
   }
 
-  tft.fillRoundRect(4, 4, 60, 22, 4, modeColor);
+  // Top status bar with 3D panel
+  draw3DPanel(2, 2, 316, 26, 4);
+
+  tft.fillRoundRect(6, 5, 60, 20, 4, modeColor);
+  tft.drawRoundRect(6, 5, 60, 20, 4, lightenColor(modeColor, 4));
+  tft.drawFastHLine(10, 6, 52, lightenColor(modeColor, 8));
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(BG_COLOR, modeColor);
   tft.setFreeFont(&FreeSans9pt7b);
-  tft.drawString(modeStr, 34, 15);
+  tft.drawString(modeStr, 36, 15);
 
-  // Fan indicator
-  tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM, BG_COLOR);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.drawString(tstat.fanMode == FAN_ON ? "FAN ON" : "FAN AUTO", 110, 15);
+  tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM, PANEL_BG);
+  tft.drawString(tstat.fanMode == FAN_ON ? "FAN ON" : "FAN AUTO", 120, 15);
 
-  // Running state
   if (tstat.runState != STATE_IDLE) {
     const char* runStr;
     uint16_t runColor;
@@ -1506,17 +1599,18 @@ void drawThermostatPage() {
       case STATE_FAN_ONLY: runStr = "FAN";      runColor = GREEN_OK; break;
       default:             runStr = "";          runColor = TEXT_DIM; break;
     }
-    tft.fillCircle(218, 15, 4, runColor);
-    tft.setTextColor(runColor, BG_COLOR);
-    tft.drawString(runStr, 268, 15);
+    drawStatusDot3D(222, 15, 4, runColor);
+    tft.setTextColor(runColor, PANEL_BG);
+    tft.drawString(runStr, 270, 15);
   }
 
-  // WiFi dot top right
-  tft.fillCircle(312, 10, 4, (WiFi.status() == WL_CONNECTED) ? GREEN_OK : RED_ACCENT);
+  drawStatusDot3D(308, 15, 4, (WiFi.status() == WL_CONNECTED) ? GREEN_OK : RED_ACCENT);
 
-  tft.drawFastHLine(0, 30, 320, CARD_BORDER);
+  // === Left panel: current temp in recessed well ===
+  draw3DPanel(4, 34, 170, 170, 8);
 
-  // === Left side: big current temp ===
+  drawInsetWell(14, 44, 150, 100, 6);
+
   tft.setTextDatum(MC_DATUM);
   if (tstat.sensorOk) {
     uint16_t tempColor = TEXT_WHITE;
@@ -1524,41 +1618,50 @@ void drawThermostatPage() {
     else if (tstat.runState == STATE_COOLING) tempColor = TSTAT_BLUE;
 
     tft.setFreeFont(&FreeSansBold24pt7b);
-    tft.setTextColor(tempColor, BG_COLOR);
+    tft.setTextColor(tempColor, darkenColor(BG_COLOR, 2));
     char tempBuf[8];
     snprintf(tempBuf, sizeof(tempBuf), "%.0f", tstat.currentTemp);
-    tft.drawString(tempBuf, 90, 95);
+    tft.setTextColor(SHADOW_DARK, darkenColor(BG_COLOR, 2));
+    tft.drawString(tempBuf, 90, 97);
+    tft.setTextColor(tempColor, darkenColor(BG_COLOR, 2));
+    tft.drawString(tempBuf, 89, 95);
 
     tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("\xB0""F", 145, 75);
+    tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
+    tft.drawString("\xB0""F", 140, 78);
   } else {
     tft.setFreeFont(&FreeSansBold18pt7b);
-    tft.setTextColor(RED_ACCENT, BG_COLOR);
-    tft.drawString("ERR", 90, 95);
+    tft.setTextColor(RED_ACCENT, darkenColor(BG_COLOR, 2));
+    tft.drawString("ERR", 89, 95);
   }
 
-  // Humidity below temp
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
+  // Humidity in a small raised chip
   char humBuf[16];
   snprintf(humBuf, sizeof(humBuf), "%.0f%% RH", tstat.currentHumidity);
-  tft.drawString(humBuf, 90, 140);
-
-  // === Right side: setpoint + buttons ===
-  tft.drawFastVLine(180, 31, 170, CARD_BORDER);
-
-  // Up button
-  tft.fillRoundRect(200, 38, 100, 50, 8, ORANGE_HEAT);
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  tft.setTextColor(TEXT_WHITE, ORANGE_HEAT);
-  tft.setTextDatum(MC_DATUM);
-  tft.drawString("+", 250, 63);
-
-  // Setpoint display
+  int humW = 90, humH = 24;
+  int humX = 89 - humW/2, humY = 155;
+  tft.fillRoundRect(humX + 1, humY + 2, humW, humH, 6, SHADOW_DARK);
+  tft.fillRoundRect(humX, humY, humW, humH, 6, PANEL_BG);
+  tft.drawRoundRect(humX, humY, humW, humH, 6, HIGHLIGHT_EDGE);
+  tft.drawFastHLine(humX + 6, humY + 1, humW - 12, PANEL_LIGHT);
   tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("SET", 250, 100);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(CYAN_ACCENT, PANEL_BG);
+  tft.drawString(humBuf, humX + humW/2, humY + humH/2);
+
+  // === Right panel: setpoint + 3D buttons ===
+  draw3DPanel(180, 34, 136, 170, 8);
+
+  // Up button (raised 3D)
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  draw3DButton(192, 42, 112, 48, 8, ORANGE_HEAT, "+", NULL, true);
+
+  // Setpoint display in inset well
+  drawInsetWell(207, 96, 82, 50, 6);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TEXT_DIM, darkenColor(BG_COLOR, 2));
+  tft.drawString("SET", 248, 98);
 
   float displaySP;
   uint16_t spColor;
@@ -1567,55 +1670,46 @@ void drawThermostatPage() {
   else { displaySP = tstat.setpoint; spColor = tstat.sysMode == MODE_AUTO ? GREEN_OK : TEXT_DIM; }
 
   tft.setFreeFont(&FreeSansBold18pt7b);
-  tft.setTextColor(spColor, BG_COLOR);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(SHADOW_DARK, darkenColor(BG_COLOR, 2));
   char spBuf[8];
   snprintf(spBuf, sizeof(spBuf), "%.0f", displaySP);
-  tft.drawString(spBuf, 250, 130);
+  tft.drawString(spBuf, 249, 132);
+  tft.setTextColor(spColor, darkenColor(BG_COLOR, 2));
+  tft.drawString(spBuf, 248, 131);
 
-  // Down button
-  tft.fillRoundRect(200, 152, 100, 50, 8, TSTAT_BLUE);
+  // Down button (raised 3D)
   tft.setFreeFont(&FreeSansBold18pt7b);
-  tft.setTextColor(TEXT_WHITE, TSTAT_BLUE);
-  tft.drawString("-", 250, 177);
+  draw3DButton(192, 152, 112, 48, 8, TSTAT_BLUE, "-", NULL, true);
 
-  // === Bottom bar: Mode / Fan / Monitor buttons ===
-  tft.drawFastHLine(0, 210, 320, CARD_BORDER);
+  // === Bottom bar: 3D buttons ===
+  draw3DPanel(2, 208, 316, 30, 4);
 
-  // Mode button
-  tft.fillRoundRect(6, 216, 90, 20, 4, CARD_BG);
-  tft.drawRoundRect(6, 216, 90, 20, 4, modeColor);
-  tft.setFreeFont(NULL);
-  tft.setTextSize(1);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(modeColor, CARD_BG);
-  tft.drawString("MODE", 51, 226);
+  draw3DBottomButton(6, 212, 90, 22, 4, modeColor, "MODE");
+  draw3DBottomButton(104, 212, 90, 22, 4, TEXT_DIM, "FAN");
 
-  // Fan button
-  tft.fillRoundRect(104, 216, 90, 20, 4, CARD_BG);
-  tft.drawRoundRect(104, 216, 90, 20, 4, CARD_BORDER);
-  tft.setTextColor(TEXT_DIM, CARD_BG);
-  tft.drawString("FAN", 149, 226);
-
-  // Monitor button
-  tft.fillRoundRect(202, 216, 112, 20, 4, CARD_BG);
-  tft.drawRoundRect(202, 216, 112, 20, 4, CYAN_ACCENT);
-  tft.setTextColor(CYAN_ACCENT, CARD_BG);
   int onCnt = 0;
   for (int i = 0; i < monitor.deviceCount; i++) if (monitor.devices[i].online) onCnt++;
   char monBuf[20];
   snprintf(monBuf, sizeof(monBuf), "MONITORS (%d)", onCnt);
-  tft.drawString(monBuf, 258, 226);
+  draw3DBottomButton(202, 212, 112, 22, 4, CYAN_ACCENT, monBuf);
 }
+
+// ============================================================
+//  Mode / Fan select screens (3D styled)
+// ============================================================
 
 void drawTstatModeSelect() {
   tft.fillScreen(BG_COLOR);
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TEXT_WHITE, BG_COLOR);
-  tft.drawString("System Mode", 160, 10);
 
-  int btnW = 140, btnH = 36, startX = 90, gap = 8;
-  int y = 40;
+  draw3DPanel(20, 4, 280, 30, 6);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_WHITE, PANEL_BG);
+  tft.drawString("System Mode", 160, 19);
+
+  int btnW = 160, btnH = 36, startX = 80, gap = 8;
+  int y = 42;
 
   uint16_t colors[] = { TSTAT_BLUE, ORANGE_HEAT, GREEN_OK, TEXT_DIM };
   const char* labels[] = { "COOL", "HEAT", "AUTO", "OFF" };
@@ -1623,60 +1717,71 @@ void drawTstatModeSelect() {
 
   for (int i = 0; i < 4; i++) {
     bool active = (tstat.sysMode == modes[i]);
-    tft.fillRoundRect(startX, y, btnW, btnH, 6, active ? colors[i] : CARD_BG);
-    tft.drawRoundRect(startX, y, btnW, btnH, 6, colors[i]);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(active ? BG_COLOR : colors[i], active ? colors[i] : CARD_BG);
-    tft.drawString(labels[i], startX + btnW/2, y + btnH/2);
+    tft.setFreeFont(&FreeSans9pt7b);
+    if (active) {
+      draw3DButton(startX, y, btnW, btnH, 8, colors[i], labels[i], NULL, true);
+    } else {
+      tft.fillRoundRect(startX + 1, y + 2, btnW, btnH, 8, SHADOW_DARK);
+      tft.fillRoundRect(startX, y, btnW, btnH, 8, PANEL_BG);
+      tft.drawRoundRect(startX, y, btnW, btnH, 8, colors[i]);
+      tft.drawFastHLine(startX + 8, y + 1, btnW - 16, PANEL_LIGHT);
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextColor(colors[i], PANEL_BG);
+      tft.drawString(labels[i], startX + btnW/2, y + btnH/2);
+    }
     y += btnH + gap;
   }
 
-  tft.fillRoundRect(120, 215, 80, 20, 4, CARD_BG);
-  tft.drawRoundRect(120, 215, 80, 20, 4, CARD_BORDER);
-  tft.setTextDatum(MC_DATUM);
-  tft.setFreeFont(NULL);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL, CARD_BG);
-  tft.drawString("Back", 160, 225);
+  draw3DBottomButton(120, 215, 80, 22, 4, TEXT_LABEL, "BACK");
 }
 
 void drawTstatFanSelect() {
   tft.fillScreen(BG_COLOR);
+
+  draw3DPanel(20, 10, 280, 30, 6);
   tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(TEXT_WHITE, BG_COLOR);
-  tft.drawString("Fan Mode", 160, 20);
-
-  int btnW = 140, btnH = 44, startX = 90, gap = 16;
-  int y = 60;
-
-  bool autoActive = (tstat.fanMode == FAN_AUTO);
-  tft.fillRoundRect(startX, y, btnW, btnH, 6, autoActive ? TSTAT_BLUE : CARD_BG);
-  tft.drawRoundRect(startX, y, btnW, btnH, 6, TSTAT_BLUE);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(autoActive ? BG_COLOR : TSTAT_BLUE, autoActive ? TSTAT_BLUE : CARD_BG);
-  tft.drawString("AUTO", startX + btnW/2, y + btnH/2);
+  tft.setTextColor(TEXT_WHITE, PANEL_BG);
+  tft.drawString("Fan Mode", 160, 25);
+
+  int btnW = 160, btnH = 50, startX = 80, gap = 16;
+  int y = 55;
+
+  tft.setFreeFont(&FreeSans9pt7b);
+  bool autoActive = (tstat.fanMode == FAN_AUTO);
+  if (autoActive) {
+    draw3DButton(startX, y, btnW, btnH, 8, TSTAT_BLUE, "AUTO", NULL, true);
+  } else {
+    tft.fillRoundRect(startX + 1, y + 2, btnW, btnH, 8, SHADOW_DARK);
+    tft.fillRoundRect(startX, y, btnW, btnH, 8, PANEL_BG);
+    tft.drawRoundRect(startX, y, btnW, btnH, 8, TSTAT_BLUE);
+    tft.drawFastHLine(startX + 8, y + 1, btnW - 16, PANEL_LIGHT);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TSTAT_BLUE, PANEL_BG);
+    tft.drawString("AUTO", startX + btnW/2, y + btnH/2);
+  }
 
   y += btnH + gap;
   bool onActive = (tstat.fanMode == FAN_ON);
-  tft.fillRoundRect(startX, y, btnW, btnH, 6, onActive ? GREEN_OK : CARD_BG);
-  tft.drawRoundRect(startX, y, btnW, btnH, 6, GREEN_OK);
-  tft.setTextColor(onActive ? BG_COLOR : GREEN_OK, onActive ? GREEN_OK : CARD_BG);
-  tft.drawString("ON", startX + btnW/2, y + btnH/2);
+  if (onActive) {
+    draw3DButton(startX, y, btnW, btnH, 8, GREEN_OK, "ON", NULL, true);
+  } else {
+    tft.fillRoundRect(startX + 1, y + 2, btnW, btnH, 8, SHADOW_DARK);
+    tft.fillRoundRect(startX, y, btnW, btnH, 8, PANEL_BG);
+    tft.drawRoundRect(startX, y, btnW, btnH, 8, GREEN_OK);
+    tft.drawFastHLine(startX + 8, y + 1, btnW - 16, PANEL_LIGHT);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(GREEN_OK, PANEL_BG);
+    tft.drawString("ON", startX + btnW/2, y + btnH/2);
+  }
 
-  tft.fillRoundRect(120, 215, 80, 20, 4, CARD_BG);
-  tft.drawRoundRect(120, 215, 80, 20, 4, CARD_BORDER);
-  tft.setTextDatum(MC_DATUM);
-  tft.setFreeFont(NULL);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL, CARD_BG);
-  tft.drawString("Back", 160, 225);
+  draw3DBottomButton(120, 215, 80, 22, 4, TEXT_LABEL, "BACK");
 }
 
 bool handleThermostatTouch(int tx, int ty) {
   if (tstatScreen == TSTAT_MODE_SELECT) {
-    int btnW = 140, btnH = 36, startX = 90, gap = 8;
-    int y = 40;
+    int btnW = 160, btnH = 36, startX = 80, gap = 8;
+    int y = 42;
     SystemMode modes[] = { MODE_COOL, MODE_HEAT, MODE_AUTO, MODE_OFF };
     for (int i = 0; i < 4; i++) {
       if (tx >= startX && tx < startX + btnW && ty >= y && ty < y + btnH) {
@@ -1689,7 +1794,7 @@ bool handleThermostatTouch(int tx, int ty) {
       }
       y += btnH + gap;
     }
-    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 235) {
+    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 237) {
       tstatScreen = TSTAT_MAIN;
       drawThermostatPage();
       return true;
@@ -1698,22 +1803,22 @@ bool handleThermostatTouch(int tx, int ty) {
   }
 
   if (tstatScreen == TSTAT_FAN_SELECT) {
-    int btnW = 140, btnH = 44, startX = 90, gap = 16;
-    if (tx >= startX && tx < startX + btnW && ty >= 60 && ty < 60 + btnH) {
+    int btnW = 160, btnH = 50, startX = 80, gap = 16;
+    if (tx >= startX && tx < startX + btnW && ty >= 55 && ty < 55 + btnH) {
       tstat.fanMode = FAN_AUTO;
       saveTstatSettings();
       tstatScreen = TSTAT_MAIN;
       drawThermostatPage();
       return true;
     }
-    if (tx >= startX && tx < startX + btnW && ty >= 60 + btnH + gap && ty < 60 + 2*btnH + gap) {
+    if (tx >= startX && tx < startX + btnW && ty >= 55 + btnH + gap && ty < 55 + 2*btnH + gap) {
       tstat.fanMode = FAN_ON;
       saveTstatSettings();
       tstatScreen = TSTAT_MAIN;
       drawThermostatPage();
       return true;
     }
-    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 235) {
+    if (tx >= 120 && tx < 200 && ty >= 215 && ty < 237) {
       tstatScreen = TSTAT_MAIN;
       drawThermostatPage();
       return true;
@@ -1722,8 +1827,8 @@ bool handleThermostatTouch(int tx, int ty) {
   }
 
   // Main thermostat screen touches
-  // Up button (+)
-  if (tx >= 200 && tx < 300 && ty >= 38 && ty < 88) {
+  // Up button (+) — 3D button at 192,42 size 112x48
+  if (tx >= 192 && tx < 304 && ty >= 42 && ty < 90) {
     if (tstat.sysMode == MODE_HEAT) tstat.setpointHeat = min(90.0f, tstat.setpointHeat + 1.0f);
     else if (tstat.sysMode == MODE_COOL) tstat.setpointCool = min(90.0f, tstat.setpointCool + 1.0f);
     else if (tstat.sysMode == MODE_AUTO) tstat.setpoint = min(90.0f, tstat.setpoint + 1.0f);
@@ -1732,8 +1837,8 @@ bool handleThermostatTouch(int tx, int ty) {
     return true;
   }
 
-  // Down button (-)
-  if (tx >= 200 && tx < 300 && ty >= 152 && ty < 202) {
+  // Down button (-) — 3D button at 192,152 size 112x48
+  if (tx >= 192 && tx < 304 && ty >= 152 && ty < 200) {
     if (tstat.sysMode == MODE_HEAT) tstat.setpointHeat = max(50.0f, tstat.setpointHeat - 1.0f);
     else if (tstat.sysMode == MODE_COOL) tstat.setpointCool = max(60.0f, tstat.setpointCool - 1.0f);
     else if (tstat.sysMode == MODE_AUTO) tstat.setpoint = max(60.0f, tstat.setpoint - 1.0f);
@@ -1742,22 +1847,22 @@ bool handleThermostatTouch(int tx, int ty) {
     return true;
   }
 
-  // Mode button
-  if (tx >= 6 && tx < 96 && ty >= 216 && ty < 236) {
+  // Mode button — 3D bottom button at 6,212 size 90x22
+  if (tx >= 6 && tx < 96 && ty >= 208 && ty < 240) {
     tstatScreen = TSTAT_MODE_SELECT;
     drawTstatModeSelect();
     return true;
   }
 
-  // Fan button
-  if (tx >= 104 && tx < 194 && ty >= 216 && ty < 236) {
+  // Fan button — 3D bottom button at 104,212 size 90x22
+  if (tx >= 104 && tx < 194 && ty >= 208 && ty < 240) {
     tstatScreen = TSTAT_FAN_SELECT;
     drawTstatFanSelect();
     return true;
   }
 
-  // Monitor button — exit thermostat, enter monitoring pages
-  if (tx >= 202 && tx < 314 && ty >= 216 && ty < 236) {
+  // Monitor button — 3D bottom button at 202,212 size 112x22
+  if (tx >= 202 && tx < 314 && ty >= 208 && ty < 240) {
     onThermostatPage = false;
     currentPage = 0;
     recalcTotalPages();
