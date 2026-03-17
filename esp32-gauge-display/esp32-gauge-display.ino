@@ -1345,7 +1345,7 @@ void submitFilterOrder() {
 // ============================================================
 //  WebSocket
 // ============================================================
-void onWsMessage(WebsocketsMessage msg) {
+void onWsMessage(websockets::WebsocketsMessage msg) {
   DynamicJsonDocument doc(8192);
   DeserializationError err = deserializeJson(doc, msg.data());
   if (err) return;
@@ -1364,8 +1364,8 @@ void onWsMessage(WebsocketsMessage msg) {
   else if (strcmp(type, "error") == 0) { wsConnected = false; drawHeader(); }
 }
 
-void onWsEvent(WebsocketsEvent event, String data) {
-  if (event == WebsocketsEvent::ConnectionOpened) {
+void onWsEvent(websockets::WebsocketsEvent event, String data) {
+  if (event == websockets::WebsocketsEvent::ConnectionOpened) {
     wsConnected = true;
     if (monitor.sessionId.length() > 0) {
       DynamicJsonDocument sub(256);
@@ -1377,7 +1377,7 @@ void onWsEvent(WebsocketsEvent event, String data) {
       wsClient.send(payload);
     }
   }
-  else if (event == WebsocketsEvent::ConnectionClosed) { wsConnected = false; drawHeader(); }
+  else if (event == websockets::WebsocketsEvent::ConnectionClosed) { wsConnected = false; drawHeader(); }
 }
 
 bool connectWebSocket() {

@@ -1,0 +1,29 @@
+/Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:1348:6: error: variable or field 'onWsMessage' declared void
+ 1348 | void onWsMessage(WebsocketsMessage msg) {
+      |      ^~~~~~~~~~~
+/Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:1348:18: error: 'WebsocketsMessage' was not declared in this scope; did you mean 'websockets::WebsocketsMessage'?
+ 1348 | void onWsMessage(WebsocketsMessage msg) {
+      |                  ^~~~~~~~~~~~~~~~~
+      |                  websockets::WebsocketsMessage
+In file included from /Users/davidlongino/Documents/Arduino/libraries/ArduinoWebsockets/src/ArduinoWebsockets.h:4,
+                 from /Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:31:
+/Users/davidlongino/Documents/Arduino/libraries/ArduinoWebsockets/src/tiny_websockets/message.hpp:21:12: note: 'websockets::WebsocketsMessage' declared here
+   21 |     struct WebsocketsMessage {
+      |            ^~~~~~~~~~~~~~~~~
+/Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:1367:6: error: variable or field 'onWsEvent' declared void
+ 1367 | void onWsEvent(WebsocketsEvent event, String data) {
+      |      ^~~~~~~~~
+/Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:1367:16: error: 'WebsocketsEvent' was not declared in this scope; did you mean 'websockets::WebsocketsEvent'?
+ 1367 | void onWsEvent(WebsocketsEvent event, String data) {
+      |                ^~~~~~~~~~~~~~~
+      |                websockets::WebsocketsEvent
+In file included from /Users/davidlongino/Documents/Arduino/libraries/ArduinoWebsockets/src/ArduinoWebsockets.h:5:
+/Users/davidlongino/Documents/Arduino/libraries/ArduinoWebsockets/src/tiny_websockets/client.hpp:13:14: note: 'websockets::WebsocketsEvent' declared here
+   13 |   enum class WebsocketsEvent {
+      |              ^~~~~~~~~~~~~~~
+/Users/davidlongino/Documents/Arduino/esp32_gauge_display__1/esp32_gauge_display__1.ino:1367:46: error: expected primary-expression before 'data'
+ 1367 | void onWsEvent(WebsocketsEvent event, String data) {
+      |                                              ^~~~
+exit status 1
+
+Compilation error: variable or field 'onWsMessage' declared void
