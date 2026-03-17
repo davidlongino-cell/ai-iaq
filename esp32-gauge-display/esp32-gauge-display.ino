@@ -682,6 +682,9 @@ void connectWiFiWithStatus() {
   tft.setTextColor(CYAN_ACCENT, BG_COLOR);
   tft.drawString(String(savedSSID), 160, 105);
 
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true);
+  delay(200);
   WiFi.begin(savedSSID, savedPass);
   unsigned long start = millis();
   int dots = 0;
@@ -1659,6 +1662,9 @@ void setup() {
   tft.setTextColor(TEXT_DIM, BG_COLOR);
   tft.drawString("Connecting...", 160, 145);
 
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true);
+  delay(200);
   WiFi.begin(savedSSID, savedPass);
   unsigned long wifiStart = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
