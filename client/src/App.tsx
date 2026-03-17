@@ -31,6 +31,7 @@ const Alerts = lazy(() => import("@/pages/alerts"));
 const ActiveJobs = lazy(() => import("@/pages/active-jobs"));
 const BrainPage = lazy(() => import("@/pages/brain"));
 const Readings = lazy(() => import("@/pages/readings"));
+const FilterOrders = lazy(() => import("@/pages/filter-orders"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 
 function PageLoader() {
@@ -96,6 +97,7 @@ function Router() {
         <Route path="/customers" component={Customers} />
         <Route path="/customers/:id" component={CustomerDetail} />
         <Route path="/readings" component={Readings} />
+        <Route path="/filter-orders" component={FilterOrders} />
         <Route path="/gauges" component={Gauges} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route path="/reports" component={Reports} />

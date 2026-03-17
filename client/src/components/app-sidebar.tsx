@@ -26,6 +26,7 @@ import {
   Wind,
   Radio,
   Brain,
+  Package,
 } from "lucide-react";
 
 const mainNavItems = [
@@ -33,6 +34,7 @@ const mainNavItems = [
   { title: "Active Jobs", url: "/active-jobs", icon: Radio },
   { title: "Monitoring", url: "/monitoring", icon: Monitor },
   { title: "Alerts", url: "/alerts", icon: Bell },
+  { title: "Filter Orders", url: "/filter-orders", icon: Package },
 ];
 
 const workNavItems = [
@@ -64,7 +66,13 @@ export function AppSidebar() {
     refetchInterval: 30000,
   });
 
+  const { data: filterOrders } = useQuery<{ id: string; status: string }[]>({
+    queryKey: ["/api/filter-orders"],
+    refetchInterval: 15000,
+  });
+
   const offlineCount = statusSummary?.offline ?? 0;
+  const pendingFilterCount = filterOrders?.filter(o => o.status === "pending").length ?? 0;
 
   const handleNavClick = () => {
     if (isMobile) {
@@ -80,6 +88,7 @@ export function AppSidebar() {
         ? location === "/"
         : location.startsWith(item.url);
     const showOfflineBadge = item.title === "Monitoring" && offlineCount > 0;
+    const showFilterBadge = item.title === "Filter Orders" && pendingFilterCount > 0;
     return (
       <SidebarMenuItem key={item.title}>
         <SidebarMenuButton
@@ -100,12 +109,23 @@ export function AppSidebar() {
                   {offlineCount}
                 </span>
               )}
+              {showFilterBadge && (
+                <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[14px] h-[14px] rounded-full bg-amber-500 text-[8px] font-bold text-white animate-pulse shadow-[0_0_6px_2px_rgba(245,158,11,0.5)]">
+                  {pendingFilterCount}
+                </span>
+              )}
             </div>
             <span className="text-[13px]">{item.title}</span>
             {showOfflineBadge && (
               <span className="ml-auto flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
                 <span className="text-[9px] text-red-400 font-semibold">{offlineCount} offline</span>
+              </span>
+            )}
+            {showFilterBadge && (
+              <span className="ml-auto flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                <span className="text-[9px] text-amber-500 font-semibold">{pendingFilterCount} pending</span>
               </span>
             )}
           </Link>
