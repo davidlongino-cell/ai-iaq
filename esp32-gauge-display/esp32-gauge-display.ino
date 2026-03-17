@@ -39,6 +39,9 @@ const char* SHARE_TOKEN   = "YOUR_SHARE_TOKEN";
 const char* SERVER_HOST   = "hvacpro.replit.app";
 const char* WS_URL        = "wss://hvacpro.replit.app/ws";
 
+// Set to true to simulate filter alert for demo/testing
+bool DEMO_FILTER_ALERT    = true;
+
 TFT_eSPI tft = TFT_eSPI();
 
 #define BG_COLOR      0x0861
@@ -668,6 +671,7 @@ bool fetchMonitoringData() {
   }
 
   String path = String("/api/shared/") + String(SHARE_TOKEN) + "/monitoring";
+  if (DEMO_FILTER_ALERT) path += "?demo=filter";
   httpsClient.print(String("GET ") + path + " HTTP/1.1\r\n" +
                      "Host: " + SERVER_HOST + "\r\n" +
                      "Connection: close\r\n\r\n");

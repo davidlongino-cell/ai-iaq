@@ -890,9 +890,12 @@ Example response:
 
       const filterAlertKeywords = ["dirty air filter", "air filter", "restricted airflow", "check filter"];
       const diagnostics = await storage.getDiagnosticsBySession(session.id);
-      const filterNeeded = diagnostics.some(d =>
+      let filterNeeded = diagnostics.some(d =>
         d.message && filterAlertKeywords.some(kw => d.message!.toLowerCase().includes(kw))
       );
+
+      const demoMode = req.query.demo as string;
+      if (demoMode === "filter") filterNeeded = true;
 
       const filterOrders = await storage.getFilterOrdersBySession(session.id);
       const pendingFilterOrder = filterOrders.find(o => o.status === "pending");
@@ -906,7 +909,7 @@ Example response:
         customer: customer ? { name: customer.name, address: customer.address } : null,
         sessionId: session.id,
         devices: monitoringData,
-        overallStatus: hasIssues ? "warning" : "pass",
+        overallStatus: hasIssues || (demoMode === "filter") ? "warning" : "pass",
         filterNeeded,
         filterAlreadyOrdered: !!pendingFilterOrder,
       });
