@@ -38,7 +38,8 @@
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
 
-bool DEMO_FILTER_ALERT   = false;
+bool DEMO_FILTER_ALERT   = true;
+int demoFilterStage      = 0;  // 0=alert, 1=submitted, 2=tech confirmed
 
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
@@ -1116,6 +1117,30 @@ void drawFilterPage() {
     tft.setTextColor(TEXT_DIM, BLUE_ACCENT);
     tft.drawString("NEW FILTER", 160, 188);
     showingFilterPrompt = true;
+  } else if (DEMO_FILTER_ALERT && demoFilterStage == 2) {
+    tft.setFreeFont(&FreeSansBold9pt7b);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(GREEN_OK, BG_COLOR);
+    tft.drawString("FILTER ORDERED", 160, 50);
+
+    tft.fillCircle(160, 96, 26, tft.color565(0, 20, 0));
+    tft.drawCircle(160, 96, 26, GREEN_OK);
+    tft.setFreeFont(&FreeSansBold18pt7b);
+    tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
+    tft.drawString("OK", 160, 100);
+
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Your technician has ordered", 160, 136);
+    tft.drawString("your new filter. It will be", 160, 154);
+    tft.drawString("delivered at your next visit.", 160, 172);
+
+    tft.fillRoundRect(90, 194, 140, 28, 6, tft.color565(40, 40, 40));
+    tft.setFreeFont(&FreeSansBold9pt7b);
+    tft.setTextColor(TEXT_DIM, tft.color565(40, 40, 40));
+    tft.drawString("RESET DEMO", 160, 206);
+    showingFilterPrompt = false;
+
   } else if (monitor.filterOrdered || filterOrderSent) {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
@@ -1350,7 +1375,18 @@ void onWsMessage(websockets::WebsocketsMessage msg) {
   }
   else if (strcmp(type, "filter_order") == 0) {
     monitor.filterOrdered = true;
+    if (DEMO_FILTER_ALERT) demoFilterStage = 1;
     if (currentPage == totalPages - 1) drawFilterPage();
+  }
+  else if (strcmp(type, "filter_order_status") == 0) {
+    const char* status = doc["status"];
+    if (status && (strcmp(status, "ordered") == 0 || strcmp(status, "completed") == 0)) {
+      if (DEMO_FILTER_ALERT) {
+        demoFilterStage = 2;
+      }
+      monitor.filterOrdered = true;
+      if (currentPage == totalPages - 1) drawFilterPage();
+    }
   }
   else if (strcmp(type, "error") == 0) { wsConnected = false; drawHeader(); }
 }
@@ -1385,10 +1421,21 @@ void checkTouch() {
   int tx, ty;
   if (!getTouchPoint(tx, ty)) return;
 
-  if (showingFilterPrompt && currentPage == totalPages - 1) {
-    if (ty >= 150 && ty <= 198 && tx >= 50 && tx <= 270) {
+  if (currentPage == totalPages - 1) {
+    if (showingFilterPrompt && ty >= 150 && ty <= 198 && tx >= 50 && tx <= 270) {
       showingFilterPrompt = false;
+      if (DEMO_FILTER_ALERT) demoFilterStage = 1;
       submitFilterOrder();
+      drawFilterPage();
+      delay(600);
+      return;
+    }
+    if (DEMO_FILTER_ALERT && demoFilterStage == 2 && ty >= 194 && ty <= 222 && tx >= 90 && tx <= 230) {
+      demoFilterStage = 0;
+      filterOrderSent = false;
+      monitor.filterOrdered = false;
+      monitor.filterNeeded = true;
+      Serial.println("[Demo] Filter demo reset");
       drawFilterPage();
       delay(600);
       return;

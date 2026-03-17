@@ -822,6 +822,15 @@ Example response:
   app.patch("/api/filter-orders/:id", async (req, res) => {
     const order = await storage.updateFilterOrder(req.params.id, req.body);
     if (!order) return res.status(404).json({ message: "Order not found" });
+
+    if (order.sessionId) {
+      broadcastToSession(order.sessionId, {
+        type: "filter_order_status",
+        status: order.status,
+        orderId: order.id,
+      });
+    }
+
     res.json(order);
   });
 
