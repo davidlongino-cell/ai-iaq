@@ -116,11 +116,11 @@ function HomeButton() {
     <Button
       variant="ghost"
       size="icon"
-      className="h-8 w-8 shrink-0"
+      className="h-10 w-10 shrink-0"
       onClick={() => navigate("/")}
       data-testid="button-home"
     >
-      <Home className="h-4 w-4" />
+      <Home className="h-5 w-5" />
     </Button>
   );
 }
