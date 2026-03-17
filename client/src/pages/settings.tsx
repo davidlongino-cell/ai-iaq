@@ -2,12 +2,129 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug, BookOpen, ChevronRight, X } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug, BookOpen, ChevronRight, X, UserPlus, Trash2, Users, Shield } from "lucide-react";
 import { useState, useEffect } from "react";
-import { resolveUrl } from "@/lib/queryClient";
+import { resolveUrl, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/App";
+import { useQuery } from "@tanstack/react-query";
 import { FadeIn, UpdateDot, useFeatureDot } from "@/components/ui-enhancements";
+
+function UserManagement() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+
+  const { data: allUsers = [], refetch } = useQuery<any[]>({
+    queryKey: ["/api/auth/users"],
+    enabled: user?.role === "admin",
+  });
+
+  if (user?.role !== "admin") return null;
+
+  const handleAddUser = async () => {
+    if (!newUsername.trim() || !newPassword) return;
+    setAdding(true);
+    try {
+      await apiRequest("POST", "/api/auth/users", {
+        username: newUsername.trim(),
+        password: newPassword,
+        displayName: newDisplayName.trim() || newUsername.trim(),
+        email: newEmail.trim() || undefined,
+        role: "technician",
+      });
+      toast({ title: "Technician Added", description: `${newDisplayName || newUsername} can now sign in.` });
+      setNewUsername("");
+      setNewPassword("");
+      setNewDisplayName("");
+      setNewEmail("");
+      setShowForm(false);
+      refetch();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    if (!confirm(`Remove ${name}? They will no longer be able to sign in.`)) return;
+    try {
+      await apiRequest("DELETE", `/api/auth/users/${id}`);
+      toast({ title: "User Removed", description: `${name} has been removed.` });
+      refetch();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
+
+  return (
+    <Card data-testid="card-user-management">
+      <CardHeader className="pb-3">
+        <div className="flex items-center gap-2">
+          <Users className="w-5 h-5 text-blue-500" />
+          <CardTitle className="text-base">Team Members</CardTitle>
+        </div>
+        <CardDescription className="text-xs">Manage who can access the app</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {allUsers.map((u: any) => (
+          <div key={u.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/30" data-testid={`user-row-${u.id}`}>
+            <div className="flex items-center gap-2">
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white ${u.role === "admin" ? "bg-gradient-to-br from-amber-500 to-orange-600" : "bg-gradient-to-br from-blue-500 to-cyan-600"}`}>
+                {(u.displayName || u.username).charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <div className="text-sm font-medium flex items-center gap-1.5">
+                  {u.displayName || u.username}
+                  {u.role === "admin" && (
+                    <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-500/50 text-amber-500">
+                      <Shield className="w-2.5 h-2.5 mr-0.5" />Admin
+                    </Badge>
+                  )}
+                </div>
+                <div className="text-[10px] text-muted-foreground">{u.username}{u.email ? ` • ${u.email}` : ""}</div>
+              </div>
+            </div>
+            {u.id !== user?.id && u.role !== "admin" && (
+              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-500" onClick={() => handleDelete(u.id, u.displayName || u.username)} data-testid={`button-delete-user-${u.id}`}>
+                <Trash2 className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        ))}
+
+        {showForm ? (
+          <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+            <Input placeholder="Username (for login)" value={newUsername} onChange={e => setNewUsername(e.target.value)} className="h-8 text-sm" data-testid="input-new-username" />
+            <Input placeholder="Display Name" value={newDisplayName} onChange={e => setNewDisplayName(e.target.value)} className="h-8 text-sm" data-testid="input-new-displayname" />
+            <Input placeholder="Email (optional)" value={newEmail} onChange={e => setNewEmail(e.target.value)} className="h-8 text-sm" data-testid="input-new-email" />
+            <Input type="password" placeholder="Password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="h-8 text-sm" data-testid="input-new-password" />
+            <div className="flex gap-2">
+              <Button size="sm" onClick={handleAddUser} disabled={adding || !newUsername.trim() || !newPassword} className="flex-1" data-testid="button-save-new-user">
+                {adding ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <UserPlus className="w-3 h-3 mr-1" />}
+                Add Technician
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setShowForm(false)} data-testid="button-cancel-new-user">Cancel</Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="outline" size="sm" className="w-full" onClick={() => setShowForm(true)} data-testid="button-add-technician">
+            <UserPlus className="w-3.5 h-3.5 mr-1.5" />
+            Add Technician
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
@@ -411,6 +528,8 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        <UserManagement />
       </div>
     </div>
   );

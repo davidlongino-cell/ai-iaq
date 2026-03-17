@@ -1,12 +1,14 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema, predictiveAlerts, predictiveBaselines, predictiveSnapshots, commissioningBaselines, customers, equipment } from "@shared/schema";
+import { insertTestSessionSchema, insertReadingSchema, insertCustomerSchema, insertEquipmentSchema, sessionImages, shellyDevices, shellyReadings, shellyCommands, insertShellyDeviceSchema, predictiveAlerts, predictiveBaselines, predictiveSnapshots, commissioningBaselines, customers, equipment, users } from "@shared/schema";
 import { execSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import bcrypt from "bcryptjs";
 import { setupWebSocket, broadcastToSession, authorizeSession, revokeSession } from "./websocket";
+import { requireAuth, requireAdmin } from "./auth";
 import { ai } from "./replit_integrations/image/client";
 import {
   getSatTemp, getSatPressure, calculateSuperheat, calculateSubcooling,
@@ -352,6 +354,72 @@ export async function registerRoutes(
 
   setupWebSocket(httpServer);
 
+  const publicPaths = ["/api/auth/", "/api/monitoring/", "/api/shelly/webhook", "/api/filter-orders"];
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    if (publicPaths.some(p => req.path.startsWith(p.replace("/api", "")))) return next();
+    if (req.path.startsWith("/live/")) return next();
+    requireAuth(req, res, next);
+  });
+
+  app.get("/api/auth/users", requireAdmin, async (_req: Request, res: Response) => {
+    const allUsers = await db.select({
+      id: users.id,
+      username: users.username,
+      email: users.email,
+      displayName: users.displayName,
+      role: users.role,
+      createdAt: users.createdAt,
+    }).from(users);
+    res.json(allUsers);
+  });
+
+  app.post("/api/auth/users", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { username, password, displayName, email, role } = req.body;
+      if (!username || !password) {
+        return res.status(400).json({ error: "Username and password required" });
+      }
+      const hashed = await bcrypt.hash(password, 10);
+      const [newUser] = await db.insert(users).values({
+        username: username.toLowerCase().trim(),
+        password: hashed,
+        displayName: displayName || username,
+        email: email || null,
+        role: role || "technician",
+      }).returning();
+      res.json({ id: newUser.id, username: newUser.username, displayName: newUser.displayName, role: newUser.role });
+    } catch (err: any) {
+      if (err.message?.includes("duplicate")) {
+        return res.status(400).json({ error: "Username already exists" });
+      }
+      res.status(500).json({ error: "Failed to create user" });
+    }
+  });
+
+  app.delete("/api/auth/users/:id", requireAdmin, async (req: Request, res: Response) => {
+    const { id } = req.params;
+    if (id === req.session.userId) {
+      return res.status(400).json({ error: "Cannot delete your own account" });
+    }
+    await db.delete(users).where(eq(users.id, id));
+    res.json({ ok: true });
+  });
+
+  app.patch("/api/auth/users/:id", requireAdmin, async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const { displayName, email, role, password } = req.body;
+    const updates: any = {};
+    if (displayName !== undefined) updates.displayName = displayName;
+    if (email !== undefined) updates.email = email;
+    if (role !== undefined) updates.role = role;
+    if (password) updates.password = await bcrypt.hash(password, 10);
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: "No fields to update" });
+    }
+    await db.update(users).set(updates).where(eq(users.id, id));
+    res.json({ ok: true });
+  });
+
   try {
     const arduinoDevices = await db.select().from(shellyDevices)
       .where(
@@ -544,7 +612,12 @@ export async function registerRoutes(
   app.post("/api/sessions", async (req, res) => {
     const parsed = insertTestSessionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const session = await storage.createSession(parsed.data);
+    const sessionData = { ...parsed.data };
+    if (req.session?.userId) {
+      sessionData.technicianName = req.session.displayName || req.session.username;
+      sessionData.technicianId = req.session.userId;
+    }
+    const session = await storage.createSession(sessionData);
     res.status(201).json(session);
   });
 

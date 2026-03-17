@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useAuth } from "@/App";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -119,6 +120,7 @@ export default function Sessions() {
   };
 
   const selectAllTypes = () => setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
+  const { user: authUser } = useAuth();
 
   const form = useForm<InsertTestSession>({
     resolver: zodResolver(insertTestSessionSchema),
@@ -134,7 +136,7 @@ export default function Sessions() {
       meteringDevice: "",
       customerName: "",
       customerAddress: "",
-      technicianName: "",
+      technicianName: authUser?.displayName || "",
       equipmentInfo: "",
       notes: "",
       status: "active",
@@ -614,6 +616,12 @@ export default function Sessions() {
                                 <>
                                   <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
                                   <span>{session.customerName}</span>
+                                </>
+                              )}
+                              {session.technicianName && (
+                                <>
+                                  <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                                  <span data-testid={`text-tech-${session.id}`}>{session.technicianName}</span>
                                 </>
                               )}
                             </div>

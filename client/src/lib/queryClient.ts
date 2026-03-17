@@ -31,6 +31,7 @@ export async function apiRequest(
       method,
       headers: data ? { "Content-Type": "application/json" } : {},
       body: data ? JSON.stringify(data) : undefined,
+      credentials: "include",
     });
 
     await throwIfResNotOk(res);
@@ -65,7 +66,7 @@ export const getQueryFn: <T>(options: {
     const url = resolveUrl(queryKey.join("/") as string);
 
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: "include" });
 
       if (unauthorizedBehavior === "returnNull" && res.status === 401) {
         return null;

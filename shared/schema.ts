@@ -7,11 +7,18 @@ export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
+  email: text("email"),
+  displayName: text("display_name"),
+  role: text("role").notNull().default("technician"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
+  email: true,
+  displayName: true,
+  role: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -73,6 +80,7 @@ export const testSessions = pgTable("test_sessions", {
   customerName: text("customer_name"),
   customerAddress: text("customer_address"),
   technicianName: text("technician_name"),
+  technicianId: varchar("technician_id"),
   equipmentInfo: text("equipment_info"),
   outdoorUnitMake: text("outdoor_unit_make"),
   outdoorUnitModel: text("outdoor_unit_model"),

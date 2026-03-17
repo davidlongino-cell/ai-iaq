@@ -1,17 +1,18 @@
 import { Switch, Route, useLocation } from "wouter";
-import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient, resolveUrl } from "./lib/queryClient";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, AlertTriangle, RefreshCw, Home, Loader2 } from "lucide-react";
+import { Moon, Sun, AlertTriangle, RefreshCw, Home, Loader2, LogOut } from "lucide-react";
 import { MasterSearch } from "@/components/master-search";
 import { OfflineIndicator } from "@/components/offline-indicator";
-import { Component, type ErrorInfo, type ReactNode, lazy, Suspense, useEffect } from "react";
+import { Component, type ErrorInfo, type ReactNode, lazy, Suspense, useEffect, createContext, useContext } from "react";
 import { startAutoSync } from "@/lib/offline-sync";
+import LoginPage from "@/pages/login";
 
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Sessions = lazy(() => import("@/pages/sessions"));
@@ -33,6 +34,16 @@ const BrainPage = lazy(() => import("@/pages/brain"));
 const Readings = lazy(() => import("@/pages/readings"));
 const FilterOrders = lazy(() => import("@/pages/filter-orders"));
 const NotFound = lazy(() => import("@/pages/not-found"));
+
+interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: string;
+}
+
+const AuthContext = createContext<{ user: AuthUser | null; logout: () => void }>({ user: null, logout: () => {} });
+export function useAuth() { return useContext(AuthContext); }
 
 function PageLoader() {
   return (
@@ -125,6 +136,22 @@ function HomeButton() {
   );
 }
 
+function LogoutButton() {
+  const { logout, user } = useAuth();
+  return (
+    <div className="flex items-center gap-1">
+      {user && (
+        <span className="text-[10px] text-muted-foreground hidden sm:inline" data-testid="text-logged-in-user">
+          {user.displayName}
+        </span>
+      )}
+      <Button variant="ghost" size="icon" onClick={logout} title="Sign Out" data-testid="button-logout">
+        <LogOut className="w-4 h-4" />
+      </Button>
+    </div>
+  );
+}
+
 function AppLayout() {
   const style = {
     "--sidebar-width": "16rem",
@@ -145,6 +172,7 @@ function AppLayout() {
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             <MasterSearch />
             <ThemeToggle />
+            <LogoutButton />
           </header>
           <OfflineIndicator />
           <main className="flex-1 overflow-auto">
@@ -156,18 +184,55 @@ function AppLayout() {
   );
 }
 
+function AuthenticatedApp() {
+  const { data: user, isLoading, refetch } = useQuery<AuthUser | null>({
+    queryKey: ["/api/auth/me"],
+    retry: false,
+    queryFn: async () => {
+      const res = await fetch(resolveUrl("/api/auth/me"), { credentials: "include" });
+      if (res.status === 401) return null;
+      if (!res.ok) return null;
+      return res.json();
+    },
+  });
+
+  const logout = async () => {
+    await fetch(resolveUrl("/api/auth/logout"), { method: "POST", credentials: "include" });
+    queryClient.clear();
+    refetch();
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!user || !user.id) {
+    return <LoginPage onLogin={() => refetch()} />;
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, logout }}>
+      <Suspense fallback={<PageLoader />}>
+        <Switch>
+          <Route path="/live/:token" component={LiveView} />
+          <Route>{() => <AppLayout />}</Route>
+        </Switch>
+      </Suspense>
+    </AuthContext.Provider>
+  );
+}
+
 function App() {
   return (
     <AppErrorBoundary>
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <Suspense fallback={<PageLoader />}>
-              <Switch>
-                <Route path="/live/:token" component={LiveView} />
-                <Route>{() => <AppLayout />}</Route>
-              </Switch>
-            </Suspense>
+            <AuthenticatedApp />
             <Toaster />
           </TooltipProvider>
         </QueryClientProvider>

@@ -5,6 +5,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { seedDatabase } from "./seed";
 import { startAutoCloudPolling } from "./shelly-cloud";
+import { setupAuth, ensureAdminExists } from "./auth";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -43,6 +44,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", corsOrigin);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Access-Control-Max-Age", "86400");
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);
@@ -96,10 +98,12 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  setupAuth(app);
   await registerRoutes(httpServer, app);
 
   try {
     await seedDatabase();
+    await ensureAdminExists();
   } catch (e) {
     console.error("Seed error:", e);
   }
