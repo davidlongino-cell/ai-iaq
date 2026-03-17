@@ -1692,15 +1692,6 @@ export default function Gauges() {
               <Button
                 variant="ghost"
                 size="icon"
-                className={`hover:bg-white/20 h-7 w-7 ${micMuted ? "text-red-400" : "text-white"}`}
-                onClick={toggleMic}
-                data-testid="button-toggle-mic"
-              >
-                {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
                 className="text-white hover:bg-white/20 h-7 w-7"
                 onClick={flipCamera}
                 data-testid="button-flip-camera"
@@ -1717,6 +1708,22 @@ export default function Gauges() {
                 <VideoOff className="w-3.5 h-3.5" />
               </Button>
             </div>
+          </div>
+        )}
+
+        {cameraOn && (
+          <div className="flex items-center justify-center gap-2 py-1.5">
+            <Button
+              variant={micMuted ? "outline" : "default"}
+              size="sm"
+              className={`h-7 text-[10px] gap-1.5 ${micMuted ? "text-muted-foreground" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}
+              onClick={toggleMic}
+              data-testid="button-toggle-mic"
+            >
+              {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              {micMuted ? "MIC OFF" : "MIC ON"}
+              {!micMuted && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+            </Button>
           </div>
         )}
 

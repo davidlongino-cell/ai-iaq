@@ -595,39 +595,6 @@ export default function LiveView() {
               >
                 {audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </Button>
-              {videoState === "connected" && !talkActive && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-white hover:bg-white/20 h-7 w-7"
-                  onClick={startTalk}
-                  data-testid="button-start-talk"
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                </Button>
-              )}
-              {talkActive && (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={`hover:bg-white/20 h-7 w-7 ${talkMuted ? "text-red-400" : "text-green-400"}`}
-                    onClick={toggleTalkMute}
-                    data-testid="button-toggle-talk-mute"
-                  >
-                    {talkMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-red-400 hover:bg-white/20 h-7 w-7"
-                    onClick={stopTalk}
-                    data-testid="button-stop-talk"
-                  >
-                    <MicOff className="w-3.5 h-3.5" />
-                  </Button>
-                </>
-              )}
               <Button
                 variant="ghost"
                 size="icon"
@@ -638,13 +605,46 @@ export default function LiveView() {
                 {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </Button>
             </div>
-            {talkActive && (
-              <div className="absolute bottom-2 left-2">
-                <Badge variant="secondary" className="gap-1 text-[10px] bg-green-600/80 text-white">
-                  <Mic className="w-2.5 h-2.5" />
+          </div>
+        )}
+
+        {videoState === "connected" && (
+          <div className="flex items-center justify-center gap-2 py-1.5">
+            {!talkActive ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-[10px] gap-1.5"
+                onClick={startTalk}
+                data-testid="button-start-talk"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                START MIC
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant={talkMuted ? "outline" : "default"}
+                  size="sm"
+                  className={`h-7 text-[10px] gap-1.5 ${talkMuted ? "text-muted-foreground" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}
+                  onClick={toggleTalkMute}
+                  data-testid="button-toggle-talk-mute"
+                >
+                  {talkMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                   {talkMuted ? "MIC MUTED" : "MIC ON"}
-                </Badge>
-              </div>
+                  {!talkMuted && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[10px] gap-1.5 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+                  onClick={stopTalk}
+                  data-testid="button-stop-talk"
+                >
+                  <MicOff className="w-3.5 h-3.5" />
+                  END MIC
+                </Button>
+              </>
             )}
           </div>
         )}
