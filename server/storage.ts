@@ -19,6 +19,8 @@ import {
   type InsertAirflowReading,
   type BrainMemory,
   type InsertBrainMemory,
+  type FilterOrder,
+  type InsertFilterOrder,
   users,
   testSessions,
   readings,
@@ -30,6 +32,7 @@ import {
   airflowReadings,
   brainMemories,
   commissioningBaselines,
+  filterOrders,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, sql, ilike, or } from "drizzle-orm";
@@ -81,6 +84,10 @@ export interface IStorage {
   searchBrainMemories(query: string, limit?: number): Promise<BrainMemory[]>;
   getBrainMemoryCount(): Promise<number>;
   deleteBrainMemory(id: string): Promise<void>;
+  createFilterOrder(data: InsertFilterOrder): Promise<FilterOrder>;
+  getFilterOrdersBySession(sessionId: string): Promise<FilterOrder[]>;
+  getFilterOrders(): Promise<FilterOrder[]>;
+  updateFilterOrder(id: string, data: Partial<InsertFilterOrder>): Promise<FilterOrder | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -335,6 +342,24 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBrainMemory(id: string): Promise<void> {
     await db.delete(brainMemories).where(eq(brainMemories.id, id));
+  }
+
+  async createFilterOrder(data: InsertFilterOrder): Promise<FilterOrder> {
+    const [order] = await db.insert(filterOrders).values(data).returning();
+    return order;
+  }
+
+  async getFilterOrdersBySession(sessionId: string): Promise<FilterOrder[]> {
+    return db.select().from(filterOrders).where(eq(filterOrders.sessionId, sessionId)).orderBy(desc(filterOrders.createdAt));
+  }
+
+  async getFilterOrders(): Promise<FilterOrder[]> {
+    return db.select().from(filterOrders).orderBy(desc(filterOrders.createdAt));
+  }
+
+  async updateFilterOrder(id: string, data: Partial<InsertFilterOrder>): Promise<FilterOrder | undefined> {
+    const [order] = await db.update(filterOrders).set(data).where(eq(filterOrders.id, id)).returning();
+    return order;
   }
 }
 

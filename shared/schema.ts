@@ -545,6 +545,29 @@ export const insertCommissioningBaselineSchema = createInsertSchema(commissionin
 export type InsertCommissioningBaseline = z.infer<typeof insertCommissioningBaselineSchema>;
 export type CommissioningBaseline = typeof commissioningBaselines.$inferSelect;
 
+export const filterOrders = pgTable("filter_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").notNull(),
+  customerId: varchar("customer_id"),
+  customerName: text("customer_name"),
+  customerAddress: text("customer_address"),
+  customerPhone: text("customer_phone"),
+  customerEmail: text("customer_email"),
+  filterSize: text("filter_size"),
+  status: text("status").notNull().default("pending"),
+  source: text("source").notNull().default("esp32_display"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertFilterOrderSchema = createInsertSchema(filterOrders).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFilterOrder = z.infer<typeof insertFilterOrderSchema>;
+export type FilterOrder = typeof filterOrders.$inferSelect;
+
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: jsonb("value"),

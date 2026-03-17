@@ -750,7 +750,79 @@ Example response:
     authorizeSession(session.id);
     const readings = await storage.getReadingsBySession(session.id);
     const diagnostics = await storage.getDiagnosticsBySession(session.id);
-    res.json({ session, readings, diagnostics });
+
+    const filterAlertKeywords = ["dirty air filter", "air filter", "restricted airflow", "check filter"];
+    const filterNeeded = diagnostics.some(d =>
+      d.message && filterAlertKeywords.some(kw => d.message!.toLowerCase().includes(kw))
+    );
+
+    const failCount = diagnostics.filter(d => d.status === "fail").length;
+    const warnCount = diagnostics.filter(d => d.status === "warning").length;
+    const overallStatus = failCount > 0 ? "fail" : warnCount > 0 ? "warning" : "pass";
+
+    let customer = null;
+    if (session.customerId) {
+      customer = await storage.getCustomer(session.customerId);
+    }
+
+    const filterOrders = await storage.getFilterOrdersBySession(session.id);
+    const pendingFilterOrder = filterOrders.find(o => o.status === "pending");
+
+    res.json({
+      session,
+      readings,
+      diagnostics,
+      filterNeeded,
+      filterAlreadyOrdered: !!pendingFilterOrder,
+      overallStatus,
+      failCount,
+      warnCount,
+      customer: customer ? { name: customer.name, address: customer.address, phone: customer.phone, email: customer.email } : null,
+    });
+  });
+
+  app.post("/api/shared/:token/filter-order", async (req, res) => {
+    const session = await storage.getSessionByShareToken(req.params.token);
+    if (!session) return res.status(404).json({ message: "Session not found" });
+
+    const existing = await storage.getFilterOrdersBySession(session.id);
+    const hasPending = existing.find(o => o.status === "pending");
+    if (hasPending) {
+      return res.json({ message: "Filter order already pending", order: hasPending });
+    }
+
+    let customer = null;
+    if (session.customerId) {
+      customer = await storage.getCustomer(session.customerId);
+    }
+
+    const order = await storage.createFilterOrder({
+      sessionId: session.id,
+      customerId: session.customerId || undefined,
+      customerName: customer?.name || session.customerName || undefined,
+      customerAddress: customer?.address || session.customerAddress || undefined,
+      customerPhone: customer?.phone || undefined,
+      customerEmail: customer?.email || undefined,
+      filterSize: req.body?.filterSize || undefined,
+      status: "pending",
+      source: "esp32_display",
+      notes: req.body?.notes || undefined,
+    });
+
+    broadcastToSession(session.id, { type: "filter_order", order });
+
+    res.json({ message: "Filter order submitted", order });
+  });
+
+  app.get("/api/filter-orders", async (req, res) => {
+    const orders = await storage.getFilterOrders();
+    res.json(orders);
+  });
+
+  app.patch("/api/filter-orders/:id", async (req, res) => {
+    const order = await storage.updateFilterOrder(req.params.id, req.body);
+    if (!order) return res.status(404).json({ message: "Order not found" });
+    res.json(order);
   });
 
   app.get("/api/sessions/:id/readings", async (req, res) => {
