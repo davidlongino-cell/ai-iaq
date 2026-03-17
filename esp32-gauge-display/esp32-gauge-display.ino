@@ -76,34 +76,26 @@ XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 
 // ============================================================
 //  Touch calibration for CYD in landscape rotation(1)
+//  XPT2046 raw ranges — adjust if touches land in wrong spots
 // ============================================================
-#define TS_MINX 280
-#define TS_MAXX 3750
-#define TS_MINY 350
-#define TS_MAXY 3850
-
-int getTouchX() {
-  if (!ts.touched()) return -1;
-  TS_Point p = ts.getPoint();
-  int x = map(p.x, TS_MINX, TS_MAXX, 0, 320);
-  return constrain(x, 0, 319);
-}
-
-int getTouchY() {
-  if (!ts.touched()) return -1;
-  TS_Point p = ts.getPoint();
-  int y = map(p.y, TS_MINY, TS_MAXY, 240, 0);
-  return constrain(y, 0, 239);
-}
+#define TS_MINX 200
+#define TS_MAXX 3800
+#define TS_MINY 200
+#define TS_MAXY 3800
 
 bool getTouchPoint(int &tx, int &ty) {
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  if (p.z < 400) return false;
-  tx = map(p.x, TS_MINX, TS_MAXX, 0, 320);
-  ty = map(p.y, TS_MINY, TS_MAXY, 240, 0);
+  if (p.z < 300) return false;
+
+  // CYD landscape rotation(1): raw X maps to screen Y inverted,
+  // raw Y maps to screen X
+  tx = map(p.y, TS_MINY, TS_MAXY, 0, 320);
+  ty = map(p.x, TS_MINX, TS_MAXX, 240, 0);
   tx = constrain(tx, 0, 319);
   ty = constrain(ty, 0, 239);
+
+  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
   return true;
 }
 
