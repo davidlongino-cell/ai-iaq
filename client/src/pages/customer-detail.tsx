@@ -2757,12 +2757,12 @@ export default function CustomerDetail() {
                             let lowSplitIssues: string;
                             if (supplyWarmer) {
                               lowSplitIssues = split < 8
-                                ? "Compressor may not be running or has failed mechanically. Possible critically low refrigerant charge. Check contactor, capacitor, and compressor windings."
-                                : "Low refrigerant charge — verify with gauge readings. Dirty condenser coil reducing system capacity. Compressor not running at full capacity. Blower speed set too high for cooling mode.";
+                                ? "Weak heating output — check igniter/flame sensor. Gas valve not opening — check voltage to gas valve. Defective heat exchanger or heat strips."
+                                : "Weak flame or partially clogged burner. Dirty air filter restricting airflow over heat exchanger. Blower running too fast for heating mode. Check gas pressure at manifold.";
                             } else {
                               lowSplitIssues = split < 8
-                                ? "Heat source may not be firing — check igniter/flame sensor. Gas valve not opening — check voltage to gas valve. Defective heat exchanger or heat strips."
-                                : "Weak flame or partially clogged burner. Dirty air filter restricting airflow over heat exchanger. Blower running too fast for heating mode. Check gas pressure at manifold.";
+                                ? "Compressor may not be running or has failed mechanically. Possible critically low refrigerant charge. Check contactor, capacitor, and compressor windings."
+                                : "Low refrigerant charge — verify with gauge readings. Dirty condenser coil reducing system capacity. Compressor not running at full capacity. Blower speed set too high for cooling mode.";
                             }
                             diagnostics.push({
                               label: "Low Split Alert",

@@ -245,6 +245,17 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
       const issues: string[] = [];
       if (supplyWarmer) {
         if (split < 8) {
+          issues.push("Weak heating output — check igniter/flame sensor");
+          issues.push("Gas valve not opening — check voltage to gas valve");
+          issues.push("Defective heat exchanger or heat strips");
+        } else {
+          issues.push("Weak flame or partially clogged burner");
+          issues.push("Dirty air filter restricting airflow over heat exchanger");
+          issues.push("Blower running too fast for heating mode");
+          issues.push("Check gas pressure at manifold");
+        }
+      } else {
+        if (split < 8) {
           issues.push("Compressor may not be running or has failed mechanically");
           issues.push("Possible critically low refrigerant charge");
           issues.push("Check contactor, capacitor, and compressor windings");
@@ -253,17 +264,6 @@ function extractDeviceGroups(devices: MonitoringEntry["shellyDevices"]): { group
           issues.push("Dirty condenser coil reducing system capacity");
           issues.push("Compressor not running at full capacity");
           issues.push("Blower speed set too high for cooling mode");
-        }
-      } else {
-        if (split < 8) {
-          issues.push("Heat source may not be firing — check igniter/flame sensor");
-          issues.push("Gas valve not opening — check voltage to gas valve");
-          issues.push("Defective heat exchanger or heat strips");
-        } else {
-          issues.push("Weak flame or partially clogged burner");
-          issues.push("Dirty air filter restricting airflow over heat exchanger");
-          issues.push("Blower running too fast for heating mode");
-          issues.push("Check gas pressure at manifold");
         }
       }
       lowSplitDetail = issues.join(" • ");
