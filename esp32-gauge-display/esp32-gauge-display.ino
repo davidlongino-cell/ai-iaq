@@ -122,55 +122,61 @@ uint16_t statusToColor(const String& status) {
 }
 
 void drawHeader() {
-  tft.fillRect(0, 0, 320, 36, BG_COLOR);
+  tft.fillRect(0, 0, 320, 34, BG_COLOR);
 
-  tft.fillCircle(10, 18, 5, wsConnected ? GREEN_OK : (dataLoaded ? AMBER_WARN : RED_ACCENT));
+  tft.fillCircle(10, 17, 4, wsConnected ? GREEN_OK : (dataLoaded ? AMBER_WARN : RED_ACCENT));
 
   tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(TEXT_WHITE, BG_COLOR);
   String dispName = monitor.customerName.length() > 0 ? monitor.customerName : "AI IAQ";
-  if (dispName.length() > 18) dispName = dispName.substring(0, 18) + "..";
-  tft.drawString(dispName, 22, 18);
+  if (dispName.length() > 16) dispName = dispName.substring(0, 16) + "..";
+  tft.drawString(dispName, 22, 17);
 
   uint16_t statusColor = statusToColor(monitor.overallStatus);
   String statusText = "GOOD";
   if (monitor.overallStatus == "fail") statusText = "ALERT";
   else if (monitor.overallStatus == "warning") statusText = "CHECK";
 
-  tft.fillRoundRect(254, 5, 60, 26, 4, statusColor);
+  int badgeW = tft.textWidth(statusText) + 16;
+  int badgeX = 314 - badgeW;
+  tft.fillRoundRect(badgeX, 4, badgeW, 24, 4, statusColor);
   tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(BG_COLOR, statusColor);
-  tft.drawString(statusText, 284, 18);
+  tft.drawString(statusText, badgeX + badgeW / 2, 16);
 
-  tft.drawFastHLine(0, 36, 320, CARD_BORDER);
+  tft.drawFastHLine(0, 34, 320, CARD_BORDER);
 }
 
 void drawPageDots() {
   if (totalPages <= 1) return;
-  int dotY = 234;
-  int totalWidth = totalPages * 12;
+  int dotY = 232;
+  int spacing = 16;
+  int totalWidth = totalPages * spacing;
   int startX = (320 - totalWidth) / 2;
-  tft.fillRect(0, 228, 320, 12, BG_COLOR);
+  tft.fillRect(0, 224, 320, 16, BG_COLOR);
   for (int i = 0; i < totalPages; i++) {
-    int dx = startX + i * 12 + 4;
-    if (i == currentPage) tft.fillCircle(dx, dotY, 3, BLUE_ACCENT);
-    else tft.drawCircle(dx, dotY, 3, CARD_BORDER);
+    int dx = startX + i * spacing + spacing / 2;
+    if (i == currentPage) {
+      tft.fillCircle(dx, dotY, 4, BLUE_ACCENT);
+    } else {
+      tft.fillCircle(dx, dotY, 3, CARD_BORDER);
+    }
   }
 }
 
 void drawHomeOverview() {
-  tft.fillRect(0, 37, 320, 190, CARD_BG);
+  tft.fillRect(0, 35, 320, 189, BG_COLOR);
   drawHeader();
 
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(CYAN_ACCENT, CARD_BG);
-  tft.drawString("HOME OVERVIEW", 160, 52);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString("HOME OVERVIEW", 160, 48);
 
   if (monitor.deviceCount == 0) {
-    tft.setTextColor(TEXT_DIM, CARD_BG);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
     tft.drawString("No monitors online", 160, 130);
     drawPageDots();
     return;
@@ -205,79 +211,81 @@ void drawHomeOverview() {
   if (returnCount > 0) avgReturn /= returnCount;
   if (humidityCount > 0) avgHumidity /= humidityCount;
 
-  int cardY = 64;
+  int cardY = 60;
+  int boxW = 148;
+  int boxH = 48;
 
-  tft.fillRoundRect(10, cardY, 145, 50, 6, BG_COLOR);
-  tft.drawRoundRect(10, cardY, 145, 50, 6, CARD_BORDER);
+  tft.fillRoundRect(6, cardY, boxW, boxH, 6, CARD_BG);
+  tft.drawRoundRect(6, cardY, boxW, boxH, 6, CARD_BORDER);
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("Indoor Temp", 18, cardY + 14);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Indoor Temp", 14, cardY + 14);
   tft.setFreeFont(&FreeSansBold12pt7b);
   if (returnCount > 0) {
-    tft.setTextColor(GREEN_OK, BG_COLOR);
+    tft.setTextColor(GREEN_OK, CARD_BG);
     char buf[10];
     dtostrf(avgReturn, 0, 1, buf);
     strcat(buf, "\xB0""F");
-    tft.drawString(buf, 18, cardY + 36);
+    tft.drawString(buf, 14, cardY + 34);
   } else {
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("--", 18, cardY + 36);
+    tft.setTextColor(TEXT_DIM, CARD_BG);
+    tft.drawString("--", 14, cardY + 34);
   }
 
-  tft.fillRoundRect(165, cardY, 145, 50, 6, BG_COLOR);
-  tft.drawRoundRect(165, cardY, 145, 50, 6, CARD_BORDER);
+  tft.fillRoundRect(166, cardY, boxW, boxH, 6, CARD_BG);
+  tft.drawRoundRect(166, cardY, boxW, boxH, 6, CARD_BORDER);
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("Humidity", 173, cardY + 14);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Humidity", 174, cardY + 14);
   tft.setFreeFont(&FreeSansBold12pt7b);
   if (humidityCount > 0) {
     uint16_t rhColor = GREEN_OK;
     if (avgHumidity > 60 || avgHumidity < 30) rhColor = AMBER_WARN;
     if (avgHumidity > 70 || avgHumidity < 20) rhColor = RED_ACCENT;
-    tft.setTextColor(rhColor, BG_COLOR);
+    tft.setTextColor(rhColor, CARD_BG);
     char buf[10];
     dtostrf(avgHumidity, 0, 0, buf);
     strcat(buf, "%");
-    tft.drawString(buf, 173, cardY + 36);
+    tft.drawString(buf, 174, cardY + 34);
   } else {
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    tft.drawString("--", 173, cardY + 36);
+    tft.setTextColor(TEXT_DIM, CARD_BG);
+    tft.drawString("--", 174, cardY + 34);
   }
 
-  int statY = cardY + 60;
-  tft.fillRoundRect(10, statY, 300, 34, 6, BG_COLOR);
-  tft.drawRoundRect(10, statY, 300, 34, 6, CARD_BORDER);
+  int statY = cardY + boxH + 8;
+  tft.fillRoundRect(6, statY, 308, 30, 6, CARD_BG);
+  tft.drawRoundRect(6, statY, 308, 30, 6, CARD_BORDER);
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TEXT_LABEL, BG_COLOR);
-  tft.drawString("Systems:", 18, statY + 17);
-  tft.setTextColor(GREEN_OK, BG_COLOR);
+  tft.setTextColor(TEXT_LABEL, CARD_BG);
+  tft.drawString("Systems:", 14, statY + 15);
+  tft.setTextColor(GREEN_OK, CARD_BG);
   char sysBuf[32];
   snprintf(sysBuf, sizeof(sysBuf), "%d online", onlineCount);
-  tft.drawString(sysBuf, 90, statY + 17);
+  tft.drawString(sysBuf, 90, statY + 15);
   if (offlineCount > 0) {
-    tft.setTextColor(TEXT_DIM, BG_COLOR);
-    snprintf(sysBuf, sizeof(sysBuf), " / %d offline", offlineCount);
-    tft.drawString(sysBuf, 170, statY + 17);
+    tft.setTextColor(TEXT_DIM, CARD_BG);
+    snprintf(sysBuf, sizeof(sysBuf), "/ %d offline", offlineCount);
+    tft.drawString(sysBuf, 170, statY + 15);
   }
 
-  int bannerY = statY + 44;
+  int bannerY = statY + 40;
   if (monitor.overallStatus == "pass" && !anyIssues) {
-    tft.fillRoundRect(30, bannerY, 260, 34, 6, tft.color565(0, 20, 0));
-    tft.drawRoundRect(30, bannerY, 260, 34, 6, GREEN_OK);
+    tft.fillRoundRect(20, bannerY, 280, 32, 6, tft.color565(0, 20, 0));
+    tft.drawRoundRect(20, bannerY, 280, 32, 6, GREEN_OK);
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-    tft.drawString("All Systems Normal", 160, bannerY + 17);
+    tft.drawString("All Systems Normal", 160, bannerY + 16);
   } else {
-    tft.fillRoundRect(30, bannerY, 260, 34, 6, tft.color565(30, 20, 0));
-    tft.drawRoundRect(30, bannerY, 260, 34, 6, AMBER_WARN);
+    tft.fillRoundRect(20, bannerY, 280, 32, 6, tft.color565(30, 20, 0));
+    tft.drawRoundRect(20, bannerY, 280, 32, 6, AMBER_WARN);
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(AMBER_WARN, tft.color565(30, 20, 0));
-    tft.drawString("Service Recommended", 160, bannerY + 17);
+    tft.drawString("Service Recommended", 160, bannerY + 16);
   }
 
   drawPageDots();
@@ -287,29 +295,29 @@ void drawDevicePage(int deviceIndex) {
   if (deviceIndex < 0 || deviceIndex >= monitor.deviceCount) return;
   DeviceData& dev = monitor.devices[deviceIndex];
 
-  tft.fillRect(0, 37, 320, 190, CARD_BG);
+  tft.fillRect(0, 35, 320, 189, BG_COLOR);
   drawHeader();
 
   String title = dev.name;
   title.toUpperCase();
-  if (title.length() > 24) title = title.substring(0, 24);
+  if (title.length() > 20) title = title.substring(0, 20);
 
   uint16_t onlineDotColor = dev.online ? GREEN_OK : RED_ACCENT;
-  tft.fillCircle(20, 52, 4, onlineDotColor);
+  tft.fillCircle(14, 48, 4, onlineDotColor);
 
   tft.setFreeFont(&FreeSansBold9pt7b);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(CYAN_ACCENT, CARD_BG);
-  tft.drawString(title, 30, 52);
+  tft.setTextColor(CYAN_ACCENT, BG_COLOR);
+  tft.drawString(title, 24, 48);
 
   if (!dev.online) {
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(MR_DATUM);
-    tft.setTextColor(RED_ACCENT, CARD_BG);
-    tft.drawString("OFFLINE", 310, 52);
+    tft.setTextColor(RED_ACCENT, BG_COLOR);
+    tft.drawString("OFFLINE", 310, 48);
 
     tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TEXT_DIM, CARD_BG);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.drawString("This monitor is currently offline.", 160, 120);
     tft.drawString("Data will appear when it reconnects.", 160, 142);
@@ -319,30 +327,30 @@ void drawDevicePage(int deviceIndex) {
 
   tft.setFreeFont(&FreeSans9pt7b);
   tft.setTextDatum(MR_DATUM);
-  tft.setTextColor(GREEN_OK, CARD_BG);
-  tft.drawString("LIVE", 310, 52);
+  tft.setTextColor(GREEN_OK, BG_COLOR);
+  tft.drawString("LIVE", 310, 48);
 
-  int col1 = 8;
-  int col2 = 164;
-  int boxW = 148;
-  int boxH = 44;
-  int row1Y = 66;
-  int row2Y = 116;
-  int row3Y = 166;
+  int col1 = 6;
+  int col2 = 163;
+  int boxW = 151;
+  int boxH = 42;
+  int row1Y = 62;
+  int row2Y = 110;
+  int infoY = 158;
 
   auto drawSensorBox = [&](int x, int y, const char* label, float value, bool hasVal, const char* unit, uint16_t valColor = TEXT_WHITE) {
-    tft.fillRoundRect(x, y, boxW, boxH, 4, BG_COLOR);
+    tft.fillRoundRect(x, y, boxW, boxH, 4, CARD_BG);
     tft.drawRoundRect(x, y, boxW, boxH, 4, CARD_BORDER);
 
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(TEXT_LABEL, BG_COLOR);
-    tft.drawString(label, x + 8, y + 14);
+    tft.setTextColor(TEXT_LABEL, CARD_BG);
+    tft.drawString(label, x + 8, y + 13);
 
     tft.setFreeFont(&FreeSansBold12pt7b);
     tft.setTextDatum(ML_DATUM);
     if (hasVal) {
-      tft.setTextColor(valColor, BG_COLOR);
+      tft.setTextColor(valColor, CARD_BG);
       char buf[16];
       if (strcmp(unit, "%") == 0) {
         dtostrf(value, 0, 0, buf);
@@ -350,10 +358,10 @@ void drawDevicePage(int deviceIndex) {
         dtostrf(value, 0, 1, buf);
       }
       strcat(buf, unit);
-      tft.drawString(buf, x + 8, y + 34);
+      tft.drawString(buf, x + 8, y + 32);
     } else {
-      tft.setTextColor(TEXT_DIM, BG_COLOR);
-      tft.drawString("--", x + 8, y + 34);
+      tft.setTextColor(TEXT_DIM, CARD_BG);
+      tft.drawString("--", x + 8, y + 32);
     }
   };
 
@@ -378,102 +386,111 @@ void drawDevicePage(int deviceIndex) {
     drawSensorBox(col2, row2Y, "VOLTAGE", dev.voltage, dev.hasVoltage, "V");
   }
 
-  int infoY = row3Y;
-  tft.fillRoundRect(col1, infoY, 304, 28, 4, BG_COLOR);
-  tft.drawRoundRect(col1, infoY, 304, 28, 4, CARD_BORDER);
+  bool hasAnyInfo = dev.hasTempSplit || dev.hasVoltage || dev.hasPower;
+  if (hasAnyInfo) {
+    tft.fillRoundRect(col1, infoY, 308, 28, 4, CARD_BG);
+    tft.drawRoundRect(col1, infoY, 308, 28, 4, CARD_BORDER);
+    tft.setFreeFont(&FreeSans9pt7b);
+    tft.setTextDatum(ML_DATUM);
 
-  tft.setFreeFont(&FreeSans9pt7b);
-  tft.setTextDatum(ML_DATUM);
+    int infoX = 14;
 
-  if (dev.hasTempSplit) {
-    tft.setTextColor(TEXT_LABEL, BG_COLOR);
-    tft.drawString("Split:", 16, infoY + 14);
-    uint16_t splitColor = GREEN_OK;
-    if (dev.tempSplit < 14 || dev.tempSplit > 22) splitColor = AMBER_WARN;
-    if (dev.tempSplit < 10 || dev.tempSplit > 30) splitColor = RED_ACCENT;
-    tft.setTextColor(splitColor, BG_COLOR);
-    char spBuf[12];
-    dtostrf(dev.tempSplit, 0, 1, spBuf);
-    strcat(spBuf, "\xB0""F");
-    tft.drawString(spBuf, 68, infoY + 14);
-  }
+    if (dev.hasTempSplit) {
+      tft.setTextColor(TEXT_LABEL, CARD_BG);
+      tft.drawString("Split:", infoX, infoY + 14);
+      uint16_t splitColor = GREEN_OK;
+      if (dev.tempSplit < 14 || dev.tempSplit > 22) splitColor = AMBER_WARN;
+      if (dev.tempSplit < 10 || dev.tempSplit > 30) splitColor = RED_ACCENT;
+      tft.setTextColor(splitColor, CARD_BG);
+      char spBuf[12];
+      dtostrf(dev.tempSplit, 0, 1, spBuf);
+      strcat(spBuf, "\xB0""F");
+      tft.drawString(spBuf, infoX + 52, infoY + 14);
+      infoX = 140;
+    }
 
-  if (dev.hasVoltage && (dev.hasSuction || dev.hasLiquid)) {
-    tft.setTextColor(TEXT_LABEL, BG_COLOR);
-    tft.drawString("Volts:", 130, infoY + 14);
-    tft.setTextColor(TEXT_WHITE, BG_COLOR);
-    char vBuf[10];
-    dtostrf(dev.voltage, 0, 1, vBuf);
-    tft.drawString(vBuf, 182, infoY + 14);
-  }
+    if (dev.hasVoltage) {
+      tft.setTextColor(TEXT_LABEL, CARD_BG);
+      tft.drawString("Volts:", infoX, infoY + 14);
+      tft.setTextColor(TEXT_WHITE, CARD_BG);
+      char vBuf[10];
+      dtostrf(dev.voltage, 0, 1, vBuf);
+      tft.drawString(vBuf, infoX + 52, infoY + 14);
+      infoX = 240;
+    }
 
-  if (dev.hasPower) {
-    tft.setTextColor(TEXT_LABEL, BG_COLOR);
-    tft.drawString("Power:", 230, infoY + 14);
-    tft.setTextColor(TEXT_WHITE, BG_COLOR);
-    char pBuf[12];
-    dtostrf(dev.power, 0, 0, pBuf);
-    strcat(pBuf, "W");
-    tft.drawString(pBuf, 282, infoY + 14);
+    if (dev.hasPower) {
+      tft.setTextColor(TEXT_LABEL, CARD_BG);
+      tft.drawString("Pwr:", infoX, infoY + 14);
+      tft.setTextColor(TEXT_WHITE, CARD_BG);
+      char pBuf[12];
+      dtostrf(dev.power, 0, 0, pBuf);
+      strcat(pBuf, "W");
+      tft.drawString(pBuf, infoX + 40, infoY + 14);
+    }
   }
 
   drawPageDots();
 }
 
 void drawFilterPage() {
-  tft.fillRect(0, 37, 320, 190, CARD_BG);
+  tft.fillRect(0, 35, 320, 189, BG_COLOR);
   drawHeader();
 
   if (monitor.filterNeeded && !monitor.filterOrdered && !filterOrderSent) {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(AMBER_WARN, CARD_BG);
-    tft.drawString("FILTER CHANGE NEEDED", 160, 56);
+    tft.setTextColor(AMBER_WARN, BG_COLOR);
+    tft.drawString("FILTER CHANGE NEEDED", 160, 52);
 
     tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString("Your system's diagnostics indicate", 160, 82);
-    tft.drawString("it's time for a new air filter.", 160, 100);
-    tft.drawString("A clean filter improves air quality,", 160, 122);
-    tft.drawString("efficiency, and system life.", 160, 140);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Your system's diagnostics indicate", 160, 76);
+    tft.drawString("it's time for a new air filter.", 160, 94);
+    tft.drawString("A clean filter improves air quality,", 160, 114);
+    tft.drawString("efficiency, and system life.", 160, 132);
 
-    tft.fillRoundRect(50, 160, 220, 50, 8, BLUE_ACCENT);
+    tft.fillRoundRect(50, 150, 220, 48, 8, BLUE_ACCENT);
     tft.setFreeFont(&FreeSansBold12pt7b);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(TEXT_WHITE, BLUE_ACCENT);
-    tft.drawString("TAP TO ORDER", 160, 180);
+    tft.drawString("TAP TO ORDER", 160, 168);
     tft.setFreeFont(&FreeSans9pt7b);
     tft.setTextColor(TEXT_DIM, BLUE_ACCENT);
-    tft.drawString("NEW FILTER", 160, 198);
+    tft.drawString("NEW FILTER", 160, 188);
     showingFilterPrompt = true;
   } else if (monitor.filterOrdered || filterOrderSent) {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(GREEN_OK, CARD_BG);
-    tft.drawString("FILTER ORDER SUBMITTED", 160, 70);
+    tft.setTextColor(GREEN_OK, BG_COLOR);
+    tft.drawString("FILTER ORDER SUBMITTED", 160, 60);
 
-    tft.fillCircle(160, 120, 24, tft.color565(0, 20, 0));
-    tft.drawCircle(160, 120, 24, GREEN_OK);
+    tft.fillCircle(160, 108, 22, tft.color565(0, 20, 0));
+    tft.drawCircle(160, 108, 22, GREEN_OK);
     tft.setFreeFont(&FreeSansBold12pt7b);
     tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-    tft.drawString("OK", 160, 122);
+    tft.drawString("OK", 160, 110);
 
     tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
-    tft.drawString("Your technician has been notified.", 160, 160);
-    tft.drawString("A new filter will be delivered", 160, 180);
-    tft.drawString("at your next service visit.", 160, 200);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
+    tft.drawString("Your technician has been notified.", 160, 148);
+    tft.drawString("A new filter will be delivered", 160, 168);
+    tft.drawString("at your next service visit.", 160, 188);
     showingFilterPrompt = false;
   } else {
     tft.setFreeFont(&FreeSansBold9pt7b);
     tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(GREEN_OK, CARD_BG);
-    tft.drawString("AIR FILTER STATUS", 160, 56);
+    tft.setTextColor(GREEN_OK, BG_COLOR);
+    tft.drawString("AIR FILTER STATUS", 160, 50);
 
-    int filterY = 72;
-    int perRow = min(monitor.deviceCount, 3);
-    int boxW = (perRow > 0) ? min(140, (300 / max(perRow, 1))) : 140;
-    int gap = 8;
+    int filterY = 66;
+    int onlineCount = 0;
+    for (int i = 0; i < monitor.deviceCount; i++) {
+      if (monitor.devices[i].online) onlineCount++;
+    }
+    int perRow = min(onlineCount, 3);
+    int boxW = (perRow > 0) ? min(130, (300 / max(perRow, 1))) : 130;
+    int gap = 10;
     int totalW = perRow * boxW + (perRow - 1) * gap;
     int startX = (320 - totalW) / 2;
 
@@ -483,41 +500,41 @@ void drawFilterPage() {
       int bx = startX + drawn * (boxW + gap);
       int by = filterY;
 
-      tft.fillRoundRect(bx, by, boxW, 80, 6, tft.color565(0, 20, 0));
-      tft.drawRoundRect(bx, by, boxW, 80, 6, GREEN_OK);
+      tft.fillRoundRect(bx, by, boxW, 76, 6, tft.color565(0, 20, 0));
+      tft.drawRoundRect(bx, by, boxW, 76, 6, GREEN_OK);
 
-      tft.fillCircle(bx + boxW / 2, by + 30, 14, tft.color565(0, 30, 0));
-      tft.drawCircle(bx + boxW / 2, by + 30, 14, GREEN_OK);
+      tft.fillCircle(bx + boxW / 2, by + 28, 14, tft.color565(0, 30, 0));
+      tft.drawCircle(bx + boxW / 2, by + 28, 14, GREEN_OK);
       tft.setFreeFont(&FreeSansBold9pt7b);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(GREEN_OK, tft.color565(0, 30, 0));
-      tft.drawString("OK", bx + boxW / 2, by + 32);
+      tft.drawString("OK", bx + boxW / 2, by + 30);
 
       tft.setFreeFont(&FreeSans9pt7b);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(TEXT_LABEL, tft.color565(0, 20, 0));
       String devName = monitor.devices[i].name;
       if (devName.length() > (boxW / 7)) devName = devName.substring(0, boxW / 7);
-      tft.drawString(devName, bx + boxW / 2, by + 68);
+      tft.drawString(devName, bx + boxW / 2, by + 64);
 
       drawn++;
     }
 
     if (drawn == 0) {
-      tft.fillCircle(160, 110, 30, tft.color565(0, 20, 0));
-      tft.drawCircle(160, 110, 30, GREEN_OK);
+      tft.fillCircle(160, 108, 26, tft.color565(0, 20, 0));
+      tft.drawCircle(160, 108, 26, GREEN_OK);
       tft.setFreeFont(&FreeSansBold18pt7b);
       tft.setTextColor(GREEN_OK, tft.color565(0, 20, 0));
-      tft.drawString("OK", 160, 114);
+      tft.drawString("OK", 160, 112);
     }
 
-    int bottomY = (drawn > 0) ? filterY + 90 : 158;
+    int bottomY = (drawn > 0) ? filterY + 84 : 148;
     tft.setFreeFont(&FreeSans9pt7b);
-    tft.setTextColor(TEXT_LABEL, CARD_BG);
+    tft.setTextColor(TEXT_LABEL, BG_COLOR);
     tft.setTextDatum(MC_DATUM);
     tft.drawString("All filters performing normally", 160, bottomY);
-    tft.setTextColor(TEXT_DIM, CARD_BG);
-    tft.drawString("Monitored by Absolute Best Air", 160, bottomY + 20);
+    tft.setTextColor(TEXT_DIM, BG_COLOR);
+    tft.drawString("Monitored by Absolute Best Air", 160, bottomY + 18);
 
     showingFilterPrompt = false;
   }
