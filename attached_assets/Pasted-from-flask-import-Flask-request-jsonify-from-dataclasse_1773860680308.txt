@@ -1,0 +1,385 @@
+from flask import Flask, request, jsonify
+from dataclasses import dataclass, asdict, field
+from typing import List, Optional, Dict
+import datetime
+
+app = Flask(__name__)
+
+# In-memory storage (for development only)
+SYSTEMS: Dict[str, Dict] = {}
+
+LIVE_HISTORY_MAX = 1000
+
+# ========================================
+# REFRIGERANT PROFILES + PT LOOKUP TABLES
+# ========================================
+REFRIGERANT_PROFILES = {
+    "R-410A": {
+        "pt_table": {  # °F → psig (approximate standard values)
+            -40: 11.6, -35: 14.9, -30: 18.5, -25: 22.5, -20: 26.9,
+            -15: 31.7, -10: 36.8, -5: 42.5, 0: 48.6, 5: 55.2,
+            10: 62.3, 15: 70.0, 20: 78.3, 25: 87.3, 30: 96.8,
+            35: 107.0, 40: 118.0, 45: 130.0, 50: 142.0, 55: 155.0,
+            60: 170.0, 65: 185.0, 70: 201.0, 75: 217.0, 80: 235.0,
+            85: 254.0, 90: 274.0, 95: 295.0, 100: 317.0, 105: 340.0,
+            110: 365.0, 115: 391.0, 120: 418.0, 125: 446.0, 130: 476.0,
+            135: 507.0, 140: 539.0, 145: 573.0, 150: 608.0
+        },
+        "typical_superheat": 10,
+        "typical_subcool": 10,
+        "high_discharge_threshold_f": 220
+    },
+    "R-22": {
+        "pt_table": {
+            -40: 0.5, -20: 21.6, 0: 43.0, 20: 84.4, 40: 121.0,
+            60: 170.0, 80: 235.0, 100: 317.0, 120: 419.0
+        },
+        "typical_superheat": 15,
+        "typical_subcool": 10,
+        "high_discharge_threshold_f": 210
+    },
+    "R-32": {
+        "pt_table": {  # Approximate
+            -40: 12.8, -30: 18.3, -20: 26.9, -10: 36.8, 0: 48.6,
+            20: 78.3, 40: 118.0, 60: 170.0, 80: 235.0, 100: 317.0,
+            120: 418.0, 140: 539.0
+        },
+        "typical_superheat": 10,
+        "typical_subcool": 10,
+        "high_discharge_threshold_f": 225
+    },
+    "R-454B": {
+        "pt_table": {  # Very similar to R-410A – approximate
+            -40: 11.6, -30: 18.5, -20: 26.9, -10: 36.8, 0: 48.6,
+            20: 78.3, 40: 118.0, 60: 170.0, 80: 235.0, 100: 317.0
+        },
+        "typical_superheat": 10,
+        "typical_subcool": 10,
+        "high_discharge_threshold_f": 220
+    },
+    "R-407C": {
+        "pt_table": {  # Approximate
+            -40: 2.5, -20: 18.0, 0: 41.0, 20: 78.0, 40: 118.0,
+            60: 168.0, 80: 230.0, 100: 310.0, 120: 410.0
+        },
+        "typical_superheat": 12,
+        "typical_subcool": 10,
+        "high_discharge_threshold_f": 215
+    },
+    "R-134A": {
+        "pt_table": {
+            -40: 11.8, -20: 18.4, 0: 35.7, 20: 57.7, 40: 93.3,
+            60: 138.8, 80: 197.3, 100: 271.0
+        },
+        "typical_superheat": 8,
+        "typical_subcool": 8,
+        "high_discharge_threshold_f": 200
+    }
+}
+
+# ========================================
+# DATA MODELS (simplified – expand as needed)
+# ========================================
+@dataclass
+class LiveReading:
+    system_id: str
+    timestamp: str
+    call_for_cooling: bool = True
+    outdoor_unit_running: bool = True
+    inferred_indoor_running: bool = True
+    outdoor_total_amps: Optional[float] = None
+    compressor_amps_est: Optional[float] = None
+    condenser_fan_amps_est: Optional[float] = None
+    supply_air_f: Optional[float] = None
+    return_air_f: Optional[float] = None
+    delta_t_f: Optional[float] = None
+    return_static_inwc: Optional[float] = None
+    supply_static_inwc: Optional[float] = None
+    total_static_inwc: Optional[float] = None
+    suction_line_temp_f: Optional[float] = None
+    liquid_line_temp_f: Optional[float] = None
+    compressor_discharge_temp_f: Optional[float] = None
+    return_rh: Optional[float] = None
+    outdoor_db_f: Optional[float] = None
+    thermostat_setpoint_f: Optional[float] = None
+    cycle_count_today: Optional[int] = None
+    runtime_minutes_last_cycle: Optional[int] = None
+    runtime_minutes_today: Optional[int] = None
+    
+    # Derived / estimated fields (added by code)
+    estimated_superheat_f: Optional[float] = None
+    approach_f: Optional[float] = None
+    amp_deviation_pct: Optional[float] = None
+
+@dataclass
+class BaselineCommissioning:
+    system_id: str
+    created_at: str
+    equipment_type: str
+    brand: str
+    model: str
+    serial_number: str
+    refrigerant_type: str = "R-410A"
+    tonnage: float = 3.0
+    seer_rating: float = 16.0
+    outdoor_db_f: float = 82.0
+    indoor_return_db_f: float = 75.0
+    indoor_return_rh: float = 50.0
+    thermostat_setpoint_f: float = 72.0
+    mode: str = "cooling"
+    outdoor_total_amps: float = 0.0
+    compressor_amps: float = 0.0
+    supply_air_f: float = 0.0
+    return_air_f: float = 0.0
+    delta_t_f: float = 0.0
+    total_static_inwc: float = 0.0
+    suction_line_temp_f: float = 0.0
+    liquid_line_temp_f: float = 0.0
+    suction_pressure_psig: float = 0.0
+    liquid_pressure_psig: float = 0.0
+    superheat_f: float = 0.0
+    subcooling_f: float = 0.0
+    compressor_discharge_temp_f: float = 0.0
+
+@dataclass
+class TechVisit:
+    system_id: str
+    visit_date: str
+    tech_name: str
+    visit_type: str
+    # ... (add fields as needed from your original)
+
+# ========================================
+# HELPERS
+# ========================================
+def get_or_create_system(system_id: str) -> dict:
+    if system_id not in SYSTEMS:
+        SYSTEMS[system_id] = {
+            "baseline": None,
+            "tech_visits": [],
+            "live_history": []
+        }
+    return SYSTEMS[system_id]
+
+def append_to_live_history(system_id: str, reading_dict: dict):
+    system = get_or_create_system(system_id)
+    system["live_history"].append(reading_dict)
+    system["live_history"] = system["live_history"][-LIVE_HISTORY_MAX:]
+
+def success_response(data=None, status=200):
+    payload = {"success": True}
+    if data:
+        payload.update(data)
+    return jsonify(payload), status
+
+def error_response(msg, status=400):
+    return jsonify({"success": False, "error": msg}), status
+
+# ========================================
+# ROUTES
+# ========================================
+@app.route("/live-reading", methods=["POST"])
+def add_live_reading():
+    if not request.is_json:
+        return error_response("JSON payload required")
+
+    try:
+        data = request.get_json()
+        reading = LiveReading(**data)
+    except Exception as e:
+        return error_response(f"Invalid reading data: {str(e)}")
+
+    # Auto-calculate derived values
+    if reading.delta_t_f is None and reading.return_air_f is not None and reading.supply_air_f is not None:
+        reading.delta_t_f = reading.return_air_f - reading.supply_air_f
+
+    if reading.total_static_inwc is None and reading.return_static_inwc is not None and reading.supply_static_inwc is not None:
+        reading.total_static_inwc = abs(reading.return_static_inwc) + abs(reading.supply_static_inwc)
+
+    # Get refrigerant profile
+    system = get_or_create_system(reading.system_id)
+    baseline = system.get("baseline")
+    ref_type = baseline.refrigerant_type if baseline else "R-410A"
+    profile = REFRIGERANT_PROFILES.get(ref_type, REFRIGERANT_PROFILES["R-410A"])
+
+    # Derived fields
+    if reading.liquid_line_temp_f is not None and reading.outdoor_db_f is not None:
+        reading.approach_f = reading.liquid_line_temp_f - reading.outdoor_db_f
+
+    if reading.suction_line_temp_f is not None and reading.return_air_f is not None:
+        reading.estimated_superheat_f = reading.suction_line_temp_f - (reading.return_air_f - 20)  # simple proxy
+
+    if baseline and baseline.compressor_amps:
+        current_amps = reading.compressor_amps_est or reading.outdoor_total_amps or 0
+        reading.amp_deviation_pct = ((current_amps - baseline.compressor_amps) / baseline.compressor_amps) * 100 if baseline.compressor_amps else 0
+
+    # Save
+    append_to_live_history(reading.system_id, asdict(reading))
+
+    return success_response({
+        "message": "live reading saved",
+        "system_id": reading.system_id,
+        "history_count": len(system["live_history"])
+    })
+
+@app.route("/predict/<system_id>", methods=["GET"])
+def predict(system_id):
+    system = SYSTEMS.get(system_id)
+    if not system or not system["live_history"]:
+        return error_response("No data for this system", 404)
+
+    latest = system["live_history"][-1]
+    baseline = system.get("baseline")
+    if not baseline:
+        return success_response({"warning": "No baseline — limited accuracy"})
+
+    ref_type = baseline.refrigerant_type
+    profile = REFRIGERANT_PROFILES.get(ref_type, REFRIGERANT_PROFILES["R-410A"])
+
+    # Simple trend (last 7 readings)
+    history = system["live_history"]
+    recent_deltas = [r.get("delta_t_f", 0) for r in history[-7:] if r.get("delta_t_f") is not None]
+    delta_t_avg_recent = sum(recent_deltas) / len(recent_deltas) if recent_deltas else 0
+    delta_t_trend = delta_t_avg_recent - baseline.delta_t_f if baseline.delta_t_f else 0
+
+    issues = []
+    recommended_parts = []
+
+    # Restricted airflow / dirty filter/coil
+    current_static = latest.get("total_static_inwc", 0)
+    if current_static > 0.9 or (baseline and current_static > baseline.total_static_inwc * 1.4):
+        issues.append("Restricted airflow")
+        recommended_parts.append({
+            "part": "Air Filter",
+            "priority": "High",
+            "confidence": 0.95,
+            "reason": "Elevated total static pressure"
+        })
+        recommended_parts.append({
+            "part": "Evaporator Coil Cleaning",
+            "priority": "Medium",
+            "confidence": 0.80,
+            "reason": "Possible coil restriction contributing to static"
+        })
+
+    # Low refrigerant / leak
+    est_superheat = latest.get("estimated_superheat_f", 0)
+    if est_superheat > 20 or delta_t_trend < -3:
+        issues.append("Low refrigerant / possible leak")
+        recommended_parts.append({
+            "part": "Refrigerant Recharge + Leak Check",
+            "priority": "High",
+            "confidence": 0.85,
+            "reason": f"High estimated superheat ({est_superheat:.1f}°F) + declining ΔT"
+        })
+
+    # Compressor stress
+    discharge_temp = latest.get("compressor_discharge_temp_f", 0)
+    amp_dev = latest.get("amp_deviation_pct", 0)
+    if discharge_temp > profile["high_discharge_threshold_f"] or amp_dev > 15:
+        issues.append("Compressor / electrical stress")
+        recommended_parts.append({
+            "part": "Run Capacitor",
+            "priority": "High",
+            "confidence": 0.90,
+            "reason": f"High discharge temp ({discharge_temp:.1f}°F) or elevated amps ({amp_dev:.1f}%)"
+        })
+        recommended_parts.append({
+            "part": "Contactor",
+            "priority": "Medium",
+            "confidence": 0.75,
+            "reason": "Electrical stress observed"
+        })
+
+    # Dirty condenser
+    if latest.get("approach_f", 0) > 20:
+        recommended_parts.append({
+            "part": "Condenser Coil Cleaning",
+            "priority": "High",
+            "confidence": 0.88,
+            "reason": f"High approach temperature ({latest['approach_f']:.1f}°F)"
+        })
+
+    return success_response({
+        "system_id": system_id,
+        "refrigerant": ref_type,
+        "predicted_issues": issues,
+        "recommended_replacement_parts": recommended_parts,
+        "delta_t_trend_last_7": round(delta_t_trend, 2),
+        "next_action": "Schedule tech visit" if recommended_parts else "Continue monitoring"
+    })
+
+@app.route("/systems", methods=["GET"])
+def list_systems():
+    output = []
+    for system_id, system in SYSTEMS.items():
+        output.append({
+            "system_id": system_id,
+            "has_baseline": system.get("baseline") is not None,
+            "tech_visit_count": len(system.get("tech_visits", [])),
+            "live_history_count": len(system.get("live_history", []))
+        })
+    return success_response({"systems": output})
+
+@app.route("/reset/<system_id>", methods=["POST"])
+def reset_system(system_id):
+    if system_id not in SYSTEMS:
+        return error_response("System not found", 404)
+    SYSTEMS[system_id]["live_history"] = []
+    return success_response({
+        "message": "Live history cleared",
+        "system_id": system_id
+    })
+
+@app.route("/delete/<system_id>", methods=["DELETE"])
+def delete_system(system_id):
+    if system_id not in SYSTEMS:
+        return error_response("System not found", 404)
+    del SYSTEMS[system_id]
+    return success_response({
+        "message": "System deleted",
+        "system_id": system_id
+    })
+
+# ========================================
+# SAMPLE DATA (for testing)
+# ========================================
+def load_sample_data():
+    baseline = BaselineCommissioning(
+        system_id="ABA-001",
+        created_at="2026-03-18T12:00:00",
+        equipment_type="split_system_ac",
+        brand="Carrier",
+        model="24ABC636A003",
+        serial_number="123456789",
+        refrigerant_type="R-410A",
+        tonnage=3.0,
+        seer_rating=16,
+        outdoor_db_f=82,
+        indoor_return_db_f=75,
+        indoor_return_rh=50,
+        thermostat_setpoint_f=72,
+        mode="cooling",
+        outdoor_total_amps=14.8,
+        compressor_amps=11.9,
+        supply_air_f=56,
+        return_air_f=75,
+        delta_t_f=19,
+        total_static_inwc=0.52,
+        suction_line_temp_f=58,
+        liquid_line_temp_f=92,
+        suction_pressure_psig=126,
+        liquid_pressure_psig=338,
+        superheat_f=12,
+        subcooling_f=9,
+        compressor_discharge_temp_f=185
+    )
+
+    get_or_create_system("ABA-001")["baseline"] = baseline
+
+    # Add your sample live readings here (as before)
+    # For brevity, omitted — paste your original sample_readings loop if desired
+
+if __name__ == "__main__":
+    load_sample_data()
+    app.run(host="0.0.0.0", port=81, debug=True)

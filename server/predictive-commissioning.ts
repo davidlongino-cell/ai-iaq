@@ -62,6 +62,13 @@ interface LiveSnapshot {
   outdoor_unit_running: boolean;
 }
 
+interface RecommendedPart {
+  part: string;
+  priority: "high" | "medium" | "low";
+  confidence: number;
+  reason: string;
+}
+
 interface CommissioningProblem {
   code: string;
   title: string;
@@ -69,11 +76,13 @@ interface CommissioningProblem {
   severity: string;
   evidence: string[];
   recommendation: string;
+  recommendedParts: RecommendedPart[];
 }
 
 interface CommissioningAnalysisResult {
   healthScore: number;
   problems: CommissioningProblem[];
+  recommendedParts: RecommendedPart[];
   driftSummary: Record<string, any>;
   effectiveReference: EffectiveReference | null;
   referenceSource: string;
@@ -344,6 +353,11 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Check filter, evaporator coil, blower wheel, duct restriction, and static profile.",
+        recommendedParts: [
+          { part: "air_filter", priority: "high", confidence: 0.95, reason: "Rising total static pressure" },
+          { part: "evaporator_coil_cleaning", priority: "medium", confidence: 0.80, reason: "Possible coil restriction" },
+          { part: "blower_wheel_cleaning", priority: "low", confidence: 0.60, reason: "Reduced airflow may indicate buildup" },
+        ],
       });
       healthScore -= sev === "high" ? 18 : 10;
     }
@@ -402,6 +416,11 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Inspect condenser coil cleanliness, condenser fan performance, fan capacitor, and outdoor airflow.",
+        recommendedParts: [
+          { part: "condenser_coil_cleaning", priority: "high", confidence: 0.88, reason: "High approach temperature / elevated liquid line" },
+          { part: "condenser_fan_motor", priority: "medium", confidence: 0.65, reason: "Possible fan performance degradation" },
+          { part: "condenser_fan_capacitor", priority: "medium", confidence: 0.70, reason: "Fan capacitor may be weakening" },
+        ],
       });
       healthScore -= sev === "high" ? 18 : 10;
     }
@@ -448,6 +467,10 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Test run capacitor under load, inspect contactor faces, and verify voltage at compressor and fan.",
+        recommendedParts: [
+          { part: "run_capacitor", priority: "high", confidence: 0.90, reason: "Capacitor value below rated or amp instability" },
+          { part: "contactor", priority: "medium", confidence: 0.75, reason: "Voltage drop or electrical stress pattern" },
+        ],
       });
       healthScore -= sev === "high" ? 14 : 8;
     }
@@ -498,6 +521,11 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Verify charge, inspect for restriction, and confirm superheat/subcooling against manufacturer targets.",
+        recommendedParts: [
+          { part: "refrigerant_recharge", priority: "high", confidence: 0.85, reason: "High estimated superheat or declining delta-T" },
+          { part: "leak_search_repair", priority: "medium", confidence: 0.70, reason: "Slow leak pattern suspected" },
+          { part: "txv_metering_device", priority: "low", confidence: 0.50, reason: "Metering device may need inspection if charge is correct" },
+        ],
       });
       healthScore -= sev === "high" ? 16 : 9;
     }
@@ -534,6 +562,11 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Inspect for short cycling cause, verify airflow and charge, and check compressor temperature and amp trend.",
+        recommendedParts: [
+          { part: "run_capacitor", priority: "high", confidence: 0.90, reason: "High discharge temp and elevated amps" },
+          { part: "contactor", priority: "medium", confidence: 0.75, reason: "Electrical stress on compressor circuit" },
+          { part: "hard_start_kit", priority: "medium", confidence: 0.70, reason: "Short cycling may benefit from start assist" },
+        ],
       });
       healthScore -= sev === "high" ? 20 : 11;
     }
@@ -570,6 +603,11 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Inspect blower speed setting, coil condition, drain, and evaluate latent load versus sensible ratio.",
+        recommendedParts: [
+          { part: "evaporator_coil_cleaning", priority: "high", confidence: 0.80, reason: "Coil condition affects latent capacity" },
+          { part: "condensate_drain_clearing", priority: "medium", confidence: 0.75, reason: "Blocked drain can affect humidity removal" },
+          { part: "blower_motor_speed_adjustment", priority: "low", confidence: 0.60, reason: "Blower speed may need reduction for better dehumidification" },
+        ],
       });
       healthScore -= sev === "high" ? 15 : 8;
     }
@@ -610,6 +648,10 @@ function predictIssues(
         severity: sev,
         evidence,
         recommendation: "Check filter condition, ventilation rate, humidity control, and consider IAQ testing.",
+        recommendedParts: [
+          { part: "air_filter", priority: "high", confidence: 0.90, reason: "Filter condition directly impacts IAQ" },
+          { part: "uv_light_system", priority: "low", confidence: 0.50, reason: "Consider UV-C for persistent IAQ issues" },
+        ],
       });
       healthScore -= sev === "high" ? 12 : 7;
     }
@@ -627,7 +669,29 @@ function predictIssues(
     reference_date: effective.reference_date,
   };
 
-  return { problems, healthScore: Math.max(healthScore, 0), driftSummary };
+  const allParts: RecommendedPart[] = [];
+  for (const p of problems) {
+    for (const rp of p.recommendedParts) {
+      const existing = allParts.find(e => e.part === rp.part);
+      if (existing) {
+        if (rp.confidence > existing.confidence) {
+          existing.confidence = rp.confidence;
+          existing.reason = rp.reason;
+        }
+        if (rp.priority === "high" || (rp.priority === "medium" && existing.priority === "low")) {
+          existing.priority = rp.priority;
+        }
+      } else {
+        allParts.push({ ...rp });
+      }
+    }
+  }
+  allParts.sort((a, b) => {
+    const pri = { high: 0, medium: 1, low: 2 };
+    return (pri[a.priority] - pri[b.priority]) || (b.confidence - a.confidence);
+  });
+
+  return { problems, healthScore: Math.max(healthScore, 0), recommendedParts: allParts, driftSummary };
 }
 
 export async function runCommissioningAnalysis(
@@ -708,7 +772,7 @@ export async function runCommissioningAnalysis(
 
   const history = recentSnapshots ?? [];
 
-  const { problems, healthScore, driftSummary } = predictIssues(live, effective, history);
+  const { problems, healthScore, recommendedParts, driftSummary } = predictIssues(live, effective, history);
 
   if (problems.length > 0) {
     await storeCommissioningAlerts(deviceId, customerId, problems, effective);
@@ -717,6 +781,7 @@ export async function runCommissioningAnalysis(
   return {
     healthScore,
     problems,
+    recommendedParts,
     driftSummary,
     effectiveReference: effective,
     referenceSource: effective.reference_source,
