@@ -428,7 +428,21 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
     devices.map(async (device) => {
       if (device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
         const saved = device.lastStatus as any;
-        results.set(device.id, saved || { online: false, sensors: [], lastPollAt: new Date().toISOString() });
+        if (!saved) {
+          results.set(device.id, { online: false, sensors: [], lastPollAt: new Date().toISOString() });
+          return;
+        }
+        const lastPoll = saved.lastPollAt ? new Date(saved.lastPollAt).getTime() : 0;
+        if (Date.now() - lastPoll > 120000 && saved.online !== false) {
+          const staleStatus = { ...saved, online: false, lastPollAt: new Date().toISOString() };
+          await db.update(shellyDevices)
+            .set({ lastStatus: staleStatus })
+            .where(eq(shellyDevices.id, device.id));
+          console.log(`[shelly] Marked Arduino ${device.name} offline (stale >2min)`);
+          results.set(device.id, staleStatus);
+        } else {
+          results.set(device.id, saved);
+        }
         return;
       }
       try {
@@ -465,7 +479,13 @@ export async function pollAllActiveDevices(): Promise<Map<string, ShellyPollResu
         }
         results.set(device.id, result);
       } catch {
-        results.set(device.id, { online: false, sensors: [], lastPollAt: new Date().toISOString() });
+        const offlineResult: ShellyPollResult = { online: false, sensors: [], lastPollAt: new Date().toISOString() };
+        const existing = device.lastStatus as any;
+        const merged = existing ? { ...existing, online: false, lastPollAt: offlineResult.lastPollAt } : offlineResult;
+        await db.update(shellyDevices)
+          .set({ lastStatus: merged })
+          .where(eq(shellyDevices.id, device.id));
+        results.set(device.id, merged);
       }
     })
   );
@@ -826,10 +846,17 @@ export async function getServerDeviceStatus(deviceDbId: string): Promise<ShellyP
   const saved = device.lastStatus as any;
   if (!saved) return { online: false, sensors: [], lastPollAt: new Date().toISOString() };
 
+  const lastPoll = saved.lastPollAt ? new Date(saved.lastPollAt).getTime() : 0;
+  const staleMs = Date.now() - lastPoll;
+  const ARDUINO_STALE_MS = 120000;
+  const CLOUD_STALE_MS = 180000;
+
   if (device.deviceType === "arduino_r4" || device.deviceType === "arduino_cloud") {
-    const lastPoll = saved.lastPollAt ? new Date(saved.lastPollAt).getTime() : 0;
-    const staleMs = Date.now() - lastPoll;
-    if (staleMs > 120000) {
+    if (staleMs > ARDUINO_STALE_MS) {
+      return { ...saved, online: false, lastPollAt: new Date().toISOString() };
+    }
+  } else if (device.cloudEnabled === "true") {
+    if (staleMs > CLOUD_STALE_MS) {
       return { ...saved, online: false, lastPollAt: new Date().toISOString() };
     }
   }

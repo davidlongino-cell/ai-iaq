@@ -263,7 +263,7 @@ export async function getCloudDeviceStatus(
   }
 
   return {
-    online: data.online ?? true,
+    online: data.online === true || (data.cloud?.connected === true),
     apower: switchData.apower ?? undefined,
     voltage: switchData.voltage ?? undefined,
     current: switchData.current ?? undefined,
@@ -522,6 +522,14 @@ export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyClou
     return status;
   } catch (err: any) {
     console.error(`[shelly-cloud] Poll failed for ${deviceDbId}:`, err.message);
+    const existingStatus = device.lastStatus as any;
+    if (existingStatus) {
+      const offlineStatus = { ...existingStatus, online: false, lastPollAt: new Date().toISOString() };
+      await db.update(shellyDevices)
+        .set({ lastStatus: offlineStatus })
+        .where(eq(shellyDevices.id, deviceDbId));
+      console.log(`[shelly-cloud] Marked ${device.name} offline after failed poll`);
+    }
     return null;
   }
 }
@@ -666,32 +674,54 @@ export function startAutoCloudPolling(intervalMs = 60000) {
           const primary = devices[0];
           try {
             const status = await pollDeviceViaCloud(primary.id);
-            polled++;
-            if (status && devices.length > 1) {
-              const [polledDevice] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, primary.id));
-              if (polledDevice?.lastStatus) {
-                for (let i = 1; i < devices.length; i++) {
-                  let weather: WeatherData | null = null;
-                  if (devices[i].customerId) {
-                    const coords = await geocodeAndCacheCustomer(devices[i].customerId);
-                    if (coords) weather = await fetchWeatherForCoords(coords.lat, coords.lng);
-                  }
-                  const sharedStatus: any = { ...(polledDevice.lastStatus as any) };
-                  if (weather) {
-                    sharedStatus.weather = {
-                      outdoorTemp: weather.temperature,
-                      outdoorHumidity: weather.humidity,
-                      dewPoint: weather.dewPoint,
-                    };
-                  }
+            if (!status) {
+              for (const failedDevice of devices) {
+                const existingStatus = failedDevice.lastStatus as any;
+                if (existingStatus && existingStatus.online !== false) {
+                  const offlineStatus = { ...existingStatus, online: false, lastPollAt: new Date().toISOString() };
                   await db.update(shellyDevices)
-                    .set({ lastStatus: sharedStatus })
-                    .where(eq(shellyDevices.id, devices[i].id));
-                  polled++;
+                    .set({ lastStatus: offlineStatus })
+                    .where(eq(shellyDevices.id, failedDevice.id));
+                }
+              }
+              failed += devices.length;
+            } else {
+              polled++;
+              if (devices.length > 1) {
+                const [polledDevice] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, primary.id));
+                if (polledDevice?.lastStatus) {
+                  for (let i = 1; i < devices.length; i++) {
+                    let weather: WeatherData | null = null;
+                    if (devices[i].customerId) {
+                      const coords = await geocodeAndCacheCustomer(devices[i].customerId);
+                      if (coords) weather = await fetchWeatherForCoords(coords.lat, coords.lng);
+                    }
+                    const sharedStatus: any = { ...(polledDevice.lastStatus as any) };
+                    if (weather) {
+                      sharedStatus.weather = {
+                        outdoorTemp: weather.temperature,
+                        outdoorHumidity: weather.humidity,
+                        dewPoint: weather.dewPoint,
+                      };
+                    }
+                    await db.update(shellyDevices)
+                      .set({ lastStatus: sharedStatus })
+                      .where(eq(shellyDevices.id, devices[i].id));
+                    polled++;
+                  }
                 }
               }
             }
           } catch (e: any) {
+            for (const failedDevice of devices) {
+              const existingStatus = failedDevice.lastStatus as any;
+              if (existingStatus) {
+                const offlineStatus = { ...existingStatus, online: false, lastPollAt: new Date().toISOString() };
+                await db.update(shellyDevices)
+                  .set({ lastStatus: offlineStatus })
+                  .where(eq(shellyDevices.id, failedDevice.id));
+              }
+            }
             failed += devices.length;
           }
         }
@@ -780,6 +810,11 @@ export function startAutoCloudPolling(intervalMs = 60000) {
                 acPolled++;
               } catch (e: any) {
                 console.error(`[arduino-cloud] Poll ${device.name} failed:`, e.message);
+                const ls = device.lastStatus as any;
+                if (ls) {
+                  const offlineStatus = { ...ls, online: false, lastPollAt: new Date().toISOString() };
+                  await db.update(shellyDevices).set({ lastStatus: offlineStatus }).where(eq(shellyDevices.id, device.id));
+                }
                 acFailed++;
               }
             }
