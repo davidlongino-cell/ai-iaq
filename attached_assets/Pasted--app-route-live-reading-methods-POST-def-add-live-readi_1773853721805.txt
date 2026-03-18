@@ -1,0 +1,298 @@
+@app.route("/live-reading", methods=["POST"])
+def add_live_reading():
+    data = request.get_json()
+    reading = LiveReading(**data)
+
+    if reading.delta_t_f is None and reading.return_air_f is not None and reading.supply_air_f is not None:
+        reading.delta_t_f = reading.return_air_f - reading.supply_air_f
+
+    if reading.total_static_inwc is None and reading.return_static_inwc is not None and reading.supply_static_inwc is not None:
+        reading.total_static_inwc = abs(reading.return_static_inwc) + abs(reading.supply_static_inwc)
+
+    SYSTEMS.setdefault(reading.system_id, {
+        "baseline": None,
+        "tech_visits": [],
+        "live_history": []
+    })
+
+    SYSTEMS[reading.system_id]["live_history"].append(asdict(reading))
+    SYSTEMS[reading.system_id]["live_history"] = SYSTEMS[reading.system_id]["live_history"][-1000:]
+
+    return jsonify({
+        "message": "live reading saved",
+        "system_id": reading.system_id,
+        "history_count": len(SYSTEMS[reading.system_id]["live_history"])
+    })
+
+
+@app.route("/predict/<system_id>", methods=["GET"])
+def predict(system_id):
+    result = predict_issues(system_id)
+    status = 200 if "error" not in result else 400
+    return jsonify(result), status
+
+
+@app.route("/systems", methods=["GET"])
+def list_systems():
+    output = []
+    for system_id, system in SYSTEMS.items():
+        output.append({
+            "system_id": system_id,
+            "has_baseline": system.get("baseline") is not None,
+            "tech_visit_count": len(system.get("tech_visits", [])),
+            "live_history_count": len(system.get("live_history", []))
+        })
+    return jsonify({"systems": output})
+
+
+@app.route("/reference/<system_id>", methods=["GET"])
+def get_reference(system_id):
+    system = SYSTEMS.get(system_id)
+    if not system:
+        return jsonify({"error": "system not found"}), 404
+
+    baseline = system.get("baseline")
+    if not baseline:
+        return jsonify({"error": "baseline missing"}), 404
+
+    effective = merge_effective_reference(baseline, system.get("tech_visits", []))
+    return jsonify({
+        "system_id": system_id,
+        "original_baseline": asdict(baseline),
+        "effective_reference": effective
+    })
+
+
+@app.route("/reset/<system_id>", methods=["POST"])
+def reset_system(system_id):
+    if system_id not in SYSTEMS:
+        return jsonify({"error": "system not found"}), 404
+
+    SYSTEMS[system_id]["live_history"] = []
+    return jsonify({
+        "message": "live history cleared",
+        "system_id": system_id
+    })
+
+
+@app.route("/delete/<system_id>", methods=["DELETE"])
+def delete_system(system_id):
+    if system_id not in SYSTEMS:
+        return jsonify({"error": "system not found"}), 404
+
+    del SYSTEMS[system_id]
+    return jsonify({
+        "message": "system deleted",
+        "system_id": system_id
+    })
+
+
+# =========================================================
+# SAMPLE DATA LOADER
+# =========================================================
+def load_sample_data():
+    baseline = BaselineCommissioning(
+        system_id="ABA-001",
+        created_at="2026-03-18T12:00:00",
+        equipment_type="split_system_ac",
+        brand="Carrier",
+        model="24ABC636A003",
+        serial_number="123456789",
+        refrigerant_type="R410A",
+        tonnage=3.0,
+        seer_rating=16,
+        outdoor_db_f=82,
+        indoor_return_db_f=75,
+        indoor_return_rh=50,
+        thermostat_setpoint_f=72,
+        mode="cooling",
+        outdoor_total_amps=14.8,
+        compressor_amps=11.9,
+        condenser_fan_amps=1.1,
+        indoor_blower_amps=4.2,
+        line_voltage=244,
+        capacitor_actual_mfd=44.8,
+        capacitor_rated_mfd=45.0,
+        contactor_voltage_drop=0.2,
+        supply_air_f=56,
+        return_air_f=75,
+        delta_t_f=19,
+        return_static_inwc=-0.24,
+        supply_static_inwc=0.28,
+        total_static_inwc=0.52,
+        filter_pressure_drop_inwc=0.08,
+        suction_line_temp_f=58,
+        liquid_line_temp_f=92,
+        suction_pressure_psig=126,
+        liquid_pressure_psig=338,
+        superheat_f=12,
+        subcooling_f=9,
+        compressor_discharge_temp_f=185,
+        indoor_iaq_score=92,
+        tvoc_ppb=120,
+        co2_ppm=780,
+        pm25_ug_m3=6,
+        tech_name="David",
+        notes="Initial clean commissioning baseline"
+    )
+
+    SYSTEMS.setdefault("ABA-001", {
+        "baseline": None,
+        "tech_visits": [],
+        "live_history": []
+    })
+    SYSTEMS["ABA-001"]["baseline"] = baseline
+
+    visit = TechVisit(
+        system_id="ABA-001",
+        visit_date="2026-09-18T10:00:00",
+        tech_name="Josh",
+        visit_type="semiannual",
+        outdoor_db_f=84,
+        indoor_return_db_f=75,
+        indoor_return_rh=52,
+        thermostat_setpoint_f=72,
+        mode="cooling",
+        outdoor_total_amps=15.2,
+        compressor_amps=12.1,
+        condenser_fan_amps=1.2,
+        indoor_blower_amps=4.3,
+        line_voltage=243,
+        capacitor_actual_mfd=42.7,
+        capacitor_rated_mfd=45.0,
+        contactor_voltage_drop=0.5,
+        supply_air_f=57,
+        return_air_f=75,
+        delta_t_f=18,
+        return_static_inwc=-0.27,
+        supply_static_inwc=0.30,
+        total_static_inwc=0.57,
+        filter_pressure_drop_inwc=0.10,
+        suction_line_temp_f=59,
+        liquid_line_temp_f=95,
+        suction_pressure_psig=128,
+        liquid_pressure_psig=342,
+        superheat_f=13,
+        subcooling_f=8,
+        compressor_discharge_temp_f=191,
+        indoor_iaq_score=89,
+        tvoc_ppb=140,
+        co2_ppm=850,
+        pm25_ug_m3=7,
+        filter_condition="dirty",
+        evaporator_coil_condition="good",
+        condenser_coil_condition="light debris cleaned",
+        blower_wheel_condition="good",
+        duct_condition="good",
+        drain_condition="clear",
+        capacitor_condition="aging but in tolerance",
+        contactor_condition="good",
+        compressor_condition="good",
+        condenser_fan_condition="good",
+        blower_motor_condition="good",
+        refrigerant_charge_condition="good",
+        repairs_made=["cleaned condenser coil", "replaced filter"],
+        parts_replaced=[],
+        algorithm_confirmed_issue=True,
+        algorithm_false_positive=False,
+        notes="System healthy after cleaning"
+    )
+    SYSTEMS["ABA-001"]["tech_visits"].append(visit)
+
+    sample_readings = [
+        LiveReading(
+            system_id="ABA-001",
+            timestamp="2026-03-18T12:15:00",
+            call_for_cooling=True,
+            outdoor_unit_running=True,
+            inferred_indoor_running=True,
+            outdoor_total_amps=16.0,
+            compressor_amps_est=12.7,
+            condenser_fan_amps_est=1.0,
+            supply_air_f=59,
+            return_air_f=76,
+            delta_t_f=17,
+            return_static_inwc=-0.29,
+            supply_static_inwc=0.33,
+            total_static_inwc=0.62,
+            suction_line_temp_f=61,
+            liquid_line_temp_f=99,
+            compressor_discharge_temp_f=201,
+            return_rh=57,
+            indoor_iaq_score=85,
+            tvoc_ppb=170,
+            co2_ppm=900,
+            pm25_ug_m3=10,
+            outdoor_db_f=86,
+            thermostat_setpoint_f=72,
+            cycle_count_today=8,
+            runtime_minutes_last_cycle=24,
+            runtime_minutes_today=180
+        ),
+        LiveReading(
+            system_id="ABA-001",
+            timestamp="2026-03-18T12:30:00",
+            call_for_cooling=True,
+            outdoor_unit_running=True,
+            inferred_indoor_running=True,
+            outdoor_total_amps=16.4,
+            compressor_amps_est=13.0,
+            condenser_fan_amps_est=1.0,
+            supply_air_f=60,
+            return_air_f=76,
+            delta_t_f=16,
+            return_static_inwc=-0.30,
+            supply_static_inwc=0.34,
+            total_static_inwc=0.64,
+            suction_line_temp_f=62,
+            liquid_line_temp_f=100,
+            compressor_discharge_temp_f=203,
+            return_rh=58,
+            indoor_iaq_score=84,
+            tvoc_ppb=180,
+            co2_ppm=920,
+            pm25_ug_m3=11,
+            outdoor_db_f=86,
+            thermostat_setpoint_f=72,
+            cycle_count_today=9,
+            runtime_minutes_last_cycle=27,
+            runtime_minutes_today=207
+        ),
+        LiveReading(
+            system_id="ABA-001",
+            timestamp="2026-03-18T12:45:00",
+            call_for_cooling=True,
+            outdoor_unit_running=True,
+            inferred_indoor_running=True,
+            outdoor_total_amps=16.9,
+            compressor_amps_est=13.4,
+            condenser_fan_amps_est=1.0,
+            supply_air_f=60,
+            return_air_f=76,
+            delta_t_f=16,
+            return_static_inwc=-0.31,
+            supply_static_inwc=0.35,
+            total_static_inwc=0.66,
+            suction_line_temp_f=62,
+            liquid_line_temp_f=101,
+            compressor_discharge_temp_f=204,
+            return_rh=58,
+            indoor_iaq_score=84,
+            tvoc_ppb=180,
+            co2_ppm=920,
+            pm25_ug_m3=10,
+            outdoor_db_f=86,
+            thermostat_setpoint_f=72,
+            cycle_count_today=9,
+            runtime_minutes_last_cycle=28,
+            runtime_minutes_today=214
+        )
+    ]
+
+    for reading in sample_readings:
+        SYSTEMS["ABA-001"]["live_history"].append(asdict(reading))
+
+
+if __name__ == "__main__":
+    load_sample_data()
+    app.run(host="0.0.0.0", port=81, debug=True)
