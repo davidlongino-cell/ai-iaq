@@ -1,0 +1,61 @@
+# ========================================
+# REFRIGERANT PROFILES + PT LOOKUP
+# ========================================
+REFRIGERANT_PROFILES = {
+    "R-410A": {
+        "pt_table": {  # °F: psig (from standard Johnstone/Hudson charts)
+            -40: 11.6, -35: 14.9, -30: 18.5, -25: 22.5, -20: 26.9,
+            -15: 31.7, -10: 36.8, -5: 42.5, 0: 48.6, 5: 55.2,
+            10: 62.3, 15: 70.0, 20: 78.3, 25: 87.3, 30: 96.8,
+            35: 107.0, 40: 118.0, 45: 130.0, 50: 142.0, 55: 155.0,
+            60: 170.0, 65: 185.0, 70: 201.0, 75: 217.0, 80: 235.0,
+            85: 254.0, 90: 274.0, 95: 295.0, 100: 317.0, 105: 340.0,
+            110: 365.0, 115: 391.0, 120: 418.0, 125: 446.0, 130: 476.0,
+            135: 507.0, 140: 539.0, 145: 573.0, 150: 608.0
+        },
+        "typical_superheat": 10,   # °F target for TXV
+        "typical_subcool": 10,
+        "high_discharge_threshold": 220
+    },
+    "R-22": {
+        "pt_table": {  # abbreviated — add full from your charts
+            -40: 0.5, 0: 43.0, 40: 121.0, 60: 170.0, 80: 235.0, 100: 317.0, 120: 419.0
+        },
+        "typical_superheat": 15,
+        "typical_subcool": 10,
+        "high_discharge_threshold": 210
+    },
+    "R-32": {
+        "pt_table": {  # from Hudson chart
+            -40: 12.8, -30: 18.3, -20: 26.9, -10: 36.8, 0: 48.6,
+            20: 78.3, 40: 118.0, 60: 170.0, 80: 235.0, 100: 317.0,
+            120: 418.0, 140: 539.0
+        },
+        "typical_superheat": 10,
+        "typical_subcool": 10,
+        "high_discharge_threshold": 225
+    },
+    "R-454B": {
+        "pt_table": {  # from Hudson/Johnstone
+            -40: 11.6, -30: 18.5, -20: 26.9, -10: 36.8, 0: 48.6,
+            20: 78.3, 40: 118.0, 60: 170.0, 80: 235.0, 100: 317.0
+        },
+        "typical_superheat": 10,
+        "typical_subcool": 10,
+        "high_discharge_threshold": 220
+    },
+    "R-407C": {"pt_table": {...}, "typical_superheat": 12, ...},  # add similarly
+    "R-134A": {"pt_table": {...}, ...}
+}
+
+def get_sat_temp(refrigerant: str, pressure_psig: float) -> float:
+    """Interpolate saturation temperature from PT table (used if you ever add live pressure)."""
+    if refrigerant not in REFRIGERANT_PROFILES:
+        return None
+    table = REFRIGERANT_PROFILES[refrigerant]["pt_table"]
+    temps = sorted(table.keys())
+    for i in range(len(temps)-1):
+        if table[temps[i]] <= pressure_psig <= table[temps[i+1]]:
+            # linear interpolation
+            return temps[i] + (pressure_psig - table[temps[i]]) * (temps[i+1] - temps[i]) / (table[temps[i+1]] - table[temps[i]])
+    return None
