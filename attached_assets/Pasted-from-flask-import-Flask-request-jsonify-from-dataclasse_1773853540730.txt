@@ -1,0 +1,774 @@
+from flask import Flask, request, jsonify
+from dataclasses import dataclass, asdict, field
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+import math
+import statistics
+
+app = Flask(__name__)
+
+# =========================================================
+# IN-MEMORY STORE
+# Replace with database later
+# =========================================================
+SYSTEMS: Dict[str, Dict[str, Any]] = {}
+
+
+# =========================================================
+# DATA MODELS
+# =========================================================
+@dataclass
+class BaselineCommissioning:
+    system_id: str
+    created_at: str
+
+    # Equipment metadata
+    equipment_type: Optional[str] = None
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    serial_number: Optional[str] = None
+    refrigerant_type: Optional[str] = None
+    tonnage: Optional[float] = None
+    seer_rating: Optional[float] = None
+
+    # Conditions at commissioning
+    outdoor_db_f: Optional[float] = None
+    indoor_return_db_f: Optional[float] = None
+    indoor_return_rh: Optional[float] = None
+    thermostat_setpoint_f: Optional[float] = None
+    mode: Optional[str] = None  # cooling/heating
+
+    # Electrical
+    outdoor_total_amps: Optional[float] = None
+    compressor_amps: Optional[float] = None
+    condenser_fan_amps: Optional[float] = None
+    indoor_blower_amps: Optional[float] = None
+    line_voltage: Optional[float] = None
+    capacitor_actual_mfd: Optional[float] = None
+    capacitor_rated_mfd: Optional[float] = None
+    contactor_voltage_drop: Optional[float] = None
+
+    # Air side
+    supply_air_f: Optional[float] = None
+    return_air_f: Optional[float] = None
+    delta_t_f: Optional[float] = None
+    return_static_inwc: Optional[float] = None
+    supply_static_inwc: Optional[float] = None
+    total_static_inwc: Optional[float] = None
+    filter_pressure_drop_inwc: Optional[float] = None
+
+    # Refrigeration side
+    suction_line_temp_f: Optional[float] = None
+    liquid_line_temp_f: Optional[float] = None
+    suction_pressure_psig: Optional[float] = None
+    liquid_pressure_psig: Optional[float] = None
+    superheat_f: Optional[float] = None
+    subcooling_f: Optional[float] = None
+    compressor_discharge_temp_f: Optional[float] = None
+
+    # IAQ / humidity
+    indoor_iaq_score: Optional[float] = None
+    tvoc_ppb: Optional[float] = None
+    co2_ppm: Optional[float] = None
+    pm25_ug_m3: Optional[float] = None
+
+    # Notes
+    tech_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+@dataclass
+class TechVisit:
+    system_id: str
+    visit_date: str
+    tech_name: Optional[str] = None
+    visit_type: Optional[str] = None  # semiannual / annual / repair / emergency
+
+    # Environmental / operating conditions
+    outdoor_db_f: Optional[float] = None
+    indoor_return_db_f: Optional[float] = None
+    indoor_return_rh: Optional[float] = None
+    thermostat_setpoint_f: Optional[float] = None
+    mode: Optional[str] = None
+
+    # Measured performance
+    outdoor_total_amps: Optional[float] = None
+    compressor_amps: Optional[float] = None
+    condenser_fan_amps: Optional[float] = None
+    indoor_blower_amps: Optional[float] = None
+    line_voltage: Optional[float] = None
+    capacitor_actual_mfd: Optional[float] = None
+    capacitor_rated_mfd: Optional[float] = None
+    contactor_voltage_drop: Optional[float] = None
+
+    supply_air_f: Optional[float] = None
+    return_air_f: Optional[float] = None
+    delta_t_f: Optional[float] = None
+    return_static_inwc: Optional[float] = None
+    supply_static_inwc: Optional[float] = None
+    total_static_inwc: Optional[float] = None
+    filter_pressure_drop_inwc: Optional[float] = None
+
+    suction_line_temp_f: Optional[float] = None
+    liquid_line_temp_f: Optional[float] = None
+    suction_pressure_psig: Optional[float] = None
+    liquid_pressure_psig: Optional[float] = None
+    superheat_f: Optional[float] = None
+    subcooling_f: Optional[float] = None
+    compressor_discharge_temp_f: Optional[float] = None
+
+    indoor_iaq_score: Optional[float] = None
+    tvoc_ppb: Optional[float] = None
+    co2_ppm: Optional[float] = None
+    pm25_ug_m3: Optional[float] = None
+
+    # Findings / corrections
+    filter_condition: Optional[str] = None
+    evaporator_coil_condition: Optional[str] = None
+    condenser_coil_condition: Optional[str] = None
+    blower_wheel_condition: Optional[str] = None
+    duct_condition: Optional[str] = None
+    drain_condition: Optional[str] = None
+    capacitor_condition: Optional[str] = None
+    contactor_condition: Optional[str] = None
+    compressor_condition: Optional[str] = None
+    condenser_fan_condition: Optional[str] = None
+    blower_motor_condition: Optional[str] = None
+    refrigerant_charge_condition: Optional[str] = None
+
+    repairs_made: List[str] = field(default_factory=list)
+    parts_replaced: List[str] = field(default_factory=list)
+    algorithm_confirmed_issue: Optional[bool] = None
+    algorithm_false_positive: Optional[bool] = None
+    notes: Optional[str] = None
+
+
+@dataclass
+class LiveReading:
+    system_id: str
+    timestamp: str
+
+    # state
+    call_for_cooling: Optional[bool] = None
+    outdoor_unit_running: Optional[bool] = None
+    inferred_indoor_running: Optional[bool] = None
+
+    # current measurements
+    outdoor_total_amps: Optional[float] = None
+    compressor_amps_est: Optional[float] = None
+    condenser_fan_amps_est: Optional[float] = None
+
+    supply_air_f: Optional[float] = None
+    return_air_f: Optional[float] = None
+    delta_t_f: Optional[float] = None
+
+    return_static_inwc: Optional[float] = None
+    supply_static_inwc: Optional[float] = None
+    total_static_inwc: Optional[float] = None
+
+    suction_line_temp_f: Optional[float] = None
+    liquid_line_temp_f: Optional[float] = None
+    compressor_discharge_temp_f: Optional[float] = None
+
+    return_rh: Optional[float] = None
+    indoor_iaq_score: Optional[float] = None
+    tvoc_ppb: Optional[float] = None
+    co2_ppm: Optional[float] = None
+    pm25_ug_m3: Optional[float] = None
+
+    outdoor_db_f: Optional[float] = None
+    thermostat_setpoint_f: Optional[float] = None
+
+    # operational counters
+    cycle_count_today: Optional[int] = None
+    runtime_minutes_last_cycle: Optional[float] = None
+    runtime_minutes_today: Optional[float] = None
+
+
+# =========================================================
+# HELPERS
+# =========================================================
+NUMERIC_KEYS = {
+    "outdoor_total_amps",
+    "compressor_amps",
+    "condenser_fan_amps",
+    "indoor_blower_amps",
+    "line_voltage",
+    "capacitor_actual_mfd",
+    "capacitor_rated_mfd",
+    "contactor_voltage_drop",
+    "supply_air_f",
+    "return_air_f",
+    "delta_t_f",
+    "return_static_inwc",
+    "supply_static_inwc",
+    "total_static_inwc",
+    "filter_pressure_drop_inwc",
+    "suction_line_temp_f",
+    "liquid_line_temp_f",
+    "suction_pressure_psig",
+    "liquid_pressure_psig",
+    "superheat_f",
+    "subcooling_f",
+    "compressor_discharge_temp_f",
+    "indoor_iaq_score",
+    "tvoc_ppb",
+    "co2_ppm",
+    "pm25_ug_m3",
+    "outdoor_db_f",
+    "indoor_return_db_f",
+    "indoor_return_rh",
+    "thermostat_setpoint_f",
+    "tonnage",
+    "seer_rating",
+}
+
+TRACKED_LIVE_KEYS = [
+    "outdoor_total_amps",
+    "supply_air_f",
+    "return_air_f",
+    "delta_t_f",
+    "return_static_inwc",
+    "supply_static_inwc",
+    "total_static_inwc",
+    "suction_line_temp_f",
+    "liquid_line_temp_f",
+    "compressor_discharge_temp_f",
+    "return_rh",
+    "indoor_iaq_score",
+    "tvoc_ppb",
+    "co2_ppm",
+    "pm25_ug_m3",
+    "runtime_minutes_last_cycle",
+    "runtime_minutes_today",
+    "cycle_count_today",
+    "outdoor_db_f",
+]
+
+def now_iso() -> str:
+    return datetime.utcnow().isoformat()
+
+def safe_pct_diff(current: Optional[float], baseline: Optional[float]) -> Optional[float]:
+    if current is None or baseline is None or baseline == 0:
+        return None
+    return ((current - baseline) / abs(baseline)) * 100.0
+
+def safe_diff(current: Optional[float], baseline: Optional[float]) -> Optional[float]:
+    if current is None or baseline is None:
+        return None
+    return current - baseline
+
+def severity_from_pct(abs_pct: float, warn: float, moderate: float, severe: float) -> str:
+    if abs_pct >= severe:
+        return "high"
+    if abs_pct >= moderate:
+        return "medium"
+    if abs_pct >= warn:
+        return "low"
+    return "normal"
+
+def add_problem(problems: List[Dict[str, Any]], code: str, title: str, confidence: float,
+                severity: str, evidence: List[str], recommendation: str):
+    problems.append({
+        "code": code,
+        "title": title,
+        "confidence": round(max(0, min(confidence, 0.99)), 2),
+        "severity": severity,
+        "evidence": evidence,
+        "recommendation": recommendation
+    })
+
+def mean_of_recent(history: List[Dict[str, Any]], key: str, count: int = 10) -> Optional[float]:
+    vals = [h.get(key) for h in history[-count:] if h.get(key) is not None]
+    if not vals:
+        return None
+    return statistics.mean(vals)
+
+def std_of_recent(history: List[Dict[str, Any]], key: str, count: int = 10) -> Optional[float]:
+    vals = [h.get(key) for h in history[-count:] if h.get(key) is not None]
+    if len(vals) < 2:
+        return None
+    return statistics.stdev(vals)
+
+def merge_effective_reference(baseline: BaselineCommissioning, tech_visits: List[TechVisit]) -> Dict[str, Any]:
+    """
+    Start with original baseline.
+    Overlay most recent tech-measured values so the algorithm references
+    the last verified healthy/actual condition after service.
+    """
+    effective = asdict(baseline)
+
+    if not tech_visits:
+        return effective
+
+    latest = sorted(tech_visits, key=lambda x: x.visit_date)[-1]
+    latest_dict = asdict(latest)
+
+    replace_keys = [
+        "outdoor_total_amps", "compressor_amps", "condenser_fan_amps", "indoor_blower_amps",
+        "line_voltage", "capacitor_actual_mfd", "capacitor_rated_mfd", "contactor_voltage_drop",
+        "supply_air_f", "return_air_f", "delta_t_f", "return_static_inwc", "supply_static_inwc",
+        "total_static_inwc", "filter_pressure_drop_inwc", "suction_line_temp_f", "liquid_line_temp_f",
+        "suction_pressure_psig", "liquid_pressure_psig", "superheat_f", "subcooling_f",
+        "compressor_discharge_temp_f", "indoor_iaq_score", "tvoc_ppb", "co2_ppm", "pm25_ug_m3",
+        "outdoor_db_f", "indoor_return_db_f", "indoor_return_rh", "thermostat_setpoint_f", "mode"
+    ]
+
+    for key in replace_keys:
+        if latest_dict.get(key) is not None:
+            effective[key] = latest_dict[key]
+
+    effective["reference_source"] = "latest_tech_visit"
+    effective["reference_date"] = latest.visit_date
+    return effective
+
+
+# =========================================================
+# PREDICTIVE ENGINE
+# =========================================================
+def predict_issues(system_id: str) -> Dict[str, Any]:
+    if system_id not in SYSTEMS:
+        return {"error": "system not found"}
+
+    system = SYSTEMS[system_id]
+    baseline = system.get("baseline")
+    tech_visits = system.get("tech_visits", [])
+    history = system.get("live_history", [])
+
+    if not baseline:
+        return {"error": "baseline missing"}
+
+    if not history:
+        return {"error": "no live readings"}
+
+    latest = history[-1]
+    effective = merge_effective_reference(baseline, tech_visits)
+    problems = []
+    health_score = 100
+    drift_summary = {}
+
+    # ---------------------------
+    # Compare live to effective reference
+    # ---------------------------
+    comparisons = {}
+
+    # Map live key names to reference key names when different
+    compare_map = {
+        "outdoor_total_amps": "outdoor_total_amps",
+        "supply_air_f": "supply_air_f",
+        "return_air_f": "return_air_f",
+        "delta_t_f": "delta_t_f",
+        "return_static_inwc": "return_static_inwc",
+        "supply_static_inwc": "supply_static_inwc",
+        "total_static_inwc": "total_static_inwc",
+        "suction_line_temp_f": "suction_line_temp_f",
+        "liquid_line_temp_f": "liquid_line_temp_f",
+        "compressor_discharge_temp_f": "compressor_discharge_temp_f",
+        "return_rh": "indoor_return_rh",
+        "indoor_iaq_score": "indoor_iaq_score",
+        "tvoc_ppb": "tvoc_ppb",
+        "co2_ppm": "co2_ppm",
+        "pm25_ug_m3": "pm25_ug_m3",
+    }
+
+    for live_key, ref_key in compare_map.items():
+        current = latest.get(live_key)
+        ref = effective.get(ref_key)
+        comparisons[live_key] = {
+            "current": current,
+            "reference": ref,
+            "pct_diff": safe_pct_diff(current, ref),
+            "abs_diff": safe_diff(current, ref)
+        }
+
+    # Runtime trend references
+    recent_runtime = mean_of_recent(history, "runtime_minutes_last_cycle", 10)
+    recent_cycles = mean_of_recent(history, "cycle_count_today", 10)
+    recent_amps = mean_of_recent(history, "outdoor_total_amps", 10)
+
+    drift_summary["comparisons"] = comparisons
+    drift_summary["reference_source"] = effective.get("reference_source", "original_baseline")
+    drift_summary["reference_date"] = effective.get("reference_date", baseline.created_at)
+
+    # ---------------------------
+    # Issue 1: airflow restriction
+    # ---------------------------
+    tsp_pct = comparisons["total_static_inwc"]["pct_diff"]
+    dt_pct = comparisons["delta_t_f"]["pct_diff"]
+    rh_pct = comparisons["return_rh"]["pct_diff"]
+    runtime = latest.get("runtime_minutes_last_cycle")
+
+    airflow_evidence = []
+    airflow_score = 0
+
+    if tsp_pct is not None and tsp_pct > 15:
+        airflow_score += 0.35
+        airflow_evidence.append(f"Total static is {tsp_pct:.1f}% above reference")
+
+    if dt_pct is not None and dt_pct < -10:
+        airflow_score += 0.20
+        airflow_evidence.append(f"Delta-T is {abs(dt_pct):.1f}% below reference")
+
+    if rh_pct is not None and rh_pct > 10:
+        airflow_score += 0.15
+        airflow_evidence.append(f"Return humidity is {rh_pct:.1f}% above reference")
+
+    if runtime is not None and recent_runtime is not None and runtime > recent_runtime * 1.15:
+        airflow_score += 0.15
+        airflow_evidence.append("Last cycle runtime is elevated versus recent average")
+
+    if latest.get("outdoor_unit_running") and latest.get("supply_air_f") and latest.get("return_air_f"):
+        if latest["return_air_f"] - latest["supply_air_f"] < 12:
+            airflow_score += 0.10
+            airflow_evidence.append("Delivered cooling split appears weak")
+
+    if airflow_score >= 0.45:
+        sev = "high" if airflow_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="AIRFLOW_RESTRICTION",
+            title="Potential airflow restriction",
+            confidence=airflow_score,
+            severity=sev,
+            evidence=airflow_evidence,
+            recommendation="Check filter, evaporator coil, blower wheel, duct restriction, and static profile."
+        )
+        health_score -= 18 if sev == "high" else 10
+
+    # ---------------------------
+    # Issue 2: condenser fouling or fan degradation
+    # ---------------------------
+    amps_pct = comparisons["outdoor_total_amps"]["pct_diff"]
+    liquid_pct = comparisons["liquid_line_temp_f"]["pct_diff"]
+    discharge_pct = comparisons["compressor_discharge_temp_f"]["pct_diff"]
+
+    cond_evidence = []
+    cond_score = 0
+
+    if amps_pct is not None and amps_pct > 10:
+        cond_score += 0.20
+        cond_evidence.append(f"Outdoor amps are {amps_pct:.1f}% above reference")
+
+    if liquid_pct is not None and liquid_pct > 8:
+        cond_score += 0.25
+        cond_evidence.append(f"Liquid line temp is {liquid_pct:.1f}% above reference")
+
+    if discharge_pct is not None and discharge_pct > 8:
+        cond_score += 0.25
+        cond_evidence.append(f"Discharge temp is {discharge_pct:.1f}% above reference")
+
+    if runtime is not None and recent_runtime is not None and runtime > recent_runtime * 1.15:
+        cond_score += 0.10
+        cond_evidence.append("Cycle runtime is increasing")
+
+    if cond_score >= 0.45:
+        sev = "high" if cond_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="CONDENSER_HEAT_REJECTION",
+            title="Potential condenser coil fouling or condenser fan issue",
+            confidence=cond_score,
+            severity=sev,
+            evidence=cond_evidence,
+            recommendation="Inspect condenser coil cleanliness, condenser fan performance, fan capacitor, and outdoor airflow."
+        )
+        health_score -= 18 if sev == "high" else 10
+
+    # ---------------------------
+    # Issue 3: weak capacitor / electrical degradation
+    # ---------------------------
+    cap_score = 0
+    cap_evidence = []
+
+    cap_actual = effective.get("capacitor_actual_mfd")
+    cap_rated = effective.get("capacitor_rated_mfd")
+    if cap_actual is not None and cap_rated is not None and cap_rated > 0:
+        cap_pct_of_rated = (cap_actual / cap_rated) * 100
+        if cap_pct_of_rated < 94:
+            cap_score += 0.40
+            cap_evidence.append(f"Last verified capacitor value is {cap_pct_of_rated:.1f}% of rating")
+
+    voltage_drop = effective.get("contactor_voltage_drop")
+    if voltage_drop is not None and voltage_drop > 1.0:
+        cap_score += 0.20
+        cap_evidence.append(f"Last verified contactor voltage drop was {voltage_drop:.2f}V")
+
+    amps_std = std_of_recent(history, "outdoor_total_amps", 10)
+    if amps_std is not None and recent_amps is not None and amps_std > recent_amps * 0.10:
+        cap_score += 0.20
+        cap_evidence.append("Outdoor amp draw is unstable across recent samples")
+
+    if latest.get("cycle_count_today") is not None and latest["cycle_count_today"] > 8:
+        cap_score += 0.10
+        cap_evidence.append("Cycle count today is elevated")
+
+    if cap_score >= 0.45:
+        sev = "high" if cap_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="ELECTRICAL_DEGRADATION",
+            title="Potential capacitor or contactor degradation",
+            confidence=cap_score,
+            severity=sev,
+            evidence=cap_evidence,
+            recommendation="Test run capacitor under load, inspect contactor faces, and verify voltage at compressor and fan."
+        )
+        health_score -= 14 if sev == "high" else 8
+
+    # ---------------------------
+    # Issue 4: possible refrigerant-side drift
+    # ---------------------------
+    refr_score = 0
+    refr_evidence = []
+
+    suction_pct = comparisons["suction_line_temp_f"]["pct_diff"]
+    liquid_pct = comparisons["liquid_line_temp_f"]["pct_diff"]
+    dt_pct = comparisons["delta_t_f"]["pct_diff"]
+    amps_pct = comparisons["outdoor_total_amps"]["pct_diff"]
+
+    if suction_pct is not None and abs(suction_pct) > 10:
+        refr_score += 0.20
+        refr_evidence.append(f"Suction line temp has drifted {suction_pct:.1f}% from reference")
+
+    if liquid_pct is not None and abs(liquid_pct) > 10:
+        refr_score += 0.20
+        refr_evidence.append(f"Liquid line temp has drifted {liquid_pct:.1f}% from reference")
+
+    if dt_pct is not None and dt_pct < -12:
+        refr_score += 0.20
+        refr_evidence.append("Cooling split is below expected reference")
+
+    if amps_pct is not None and abs(amps_pct) > 8:
+        refr_score += 0.10
+        refr_evidence.append("Outdoor electrical loading has shifted from reference")
+
+    # If tech has pressure values, use them in reference logic
+    if effective.get("superheat_f") is not None or effective.get("subcooling_f") is not None:
+        refr_score += 0.05
+        refr_evidence.append("Reference includes verified refrigerant-side measurements")
+
+    if refr_score >= 0.45:
+        sev = "high" if refr_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="REFRIGERANT_PERFORMANCE_DRIFT",
+            title="Potential refrigerant-side performance drift",
+            confidence=refr_score,
+            severity=sev,
+            evidence=refr_evidence,
+            recommendation="Verify charge, inspect for restriction, and confirm superheat/subcooling against manufacturer targets."
+        )
+        health_score -= 16 if sev == "high" else 9
+
+    # ---------------------------
+    # Issue 5: compressor stress
+    # ---------------------------
+    comp_score = 0
+    comp_evidence = []
+
+    if discharge_pct is not None and discharge_pct > 10:
+        comp_score += 0.30
+        comp_evidence.append(f"Discharge temperature is {discharge_pct:.1f}% above reference")
+
+    if amps_pct is not None and amps_pct > 12:
+        comp_score += 0.20
+        comp_evidence.append(f"Compressor/outdoor loading appears {amps_pct:.1f}% high")
+
+    if latest.get("cycle_count_today") is not None and latest["cycle_count_today"] > 10:
+        comp_score += 0.10
+        comp_evidence.append("Short cycling trend is elevated")
+
+    if runtime is not None and runtime < 5 and latest.get("cycle_count_today", 0) > 8:
+        comp_score += 0.15
+        comp_evidence.append("Frequent short cycles may be stressing compressor")
+
+    if comp_score >= 0.45:
+        sev = "high" if comp_score >= 0.75 else "medium"
+        add_problem(
+            problems,
+            code="COMPRESSOR_STRESS",
+            title="Potential compressor stress condition",
+            confidence=comp_score,
+            severity=sev,
+            evidence=comp_evidence,
+            recommendation="Inspect for short cycling cause, verify airflow and charge, and check compressor temperature and amp trend."
+        )
+        health_score -= 20 if sev == "high" else 11
+
+    # ---------------------------
+    # Issue 6: humidity / latent degradation
+    # ---------------------------
+    latent_score = 0
+    latent_evidence = []
+
+    if rh_pct is not None and rh_pct > 12:
+        latent_score += 0.30
+        latent_evidence.append(f"Return humidity is {rh_pct:.1f}% above reference")
+
+    if dt_pct is not None and dt_pct < -8:
+        latent_score += 0.10
+        latent_evidence.append("Cooling split is weaker than reference")
+
+    if runtime is not None and recent_runtime is not None and runtime > recent_runtime * 1.15:
+        latent_score += 0.15
+        latent_evidence.append("Runtime is increasing while humidity remains elevated")
+
+    if latest.get("return_rh") is not None and latest["return_rh"] > 60:
+        latent_score += 0.20
+        latent_evidence.append("Indoor humidity is above preferred comfort threshold")
+
+    if latent_score >= 0.45:
+        sev = "high" if latent_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="LATENT_PERFORMANCE",
+            title="Potential humidity / latent capacity degradation",
+            confidence=latent_score,
+            severity=sev,
+            evidence=latent_evidence,
+            recommendation="Check airflow, evaporator condition, charge, blower speed, and thermostat staging strategy."
+        )
+        health_score -= 12 if sev == "high" else 7
+
+    # ---------------------------
+    # Issue 7: IAQ degradation
+    # ---------------------------
+    iaq_score = 0
+    iaq_evidence = []
+
+    if latest.get("co2_ppm") is not None and latest["co2_ppm"] > 1200:
+        iaq_score += 0.20
+        iaq_evidence.append("CO2 is elevated")
+
+    if latest.get("tvoc_ppb") is not None and latest["tvoc_ppb"] > 500:
+        iaq_score += 0.20
+        iaq_evidence.append("TVOC is elevated")
+
+    if latest.get("pm25_ug_m3") is not None and latest["pm25_ug_m3"] > 35:
+        iaq_score += 0.20
+        iaq_evidence.append("PM2.5 is elevated")
+
+    if comparisons["indoor_iaq_score"]["pct_diff"] is not None and comparisons["indoor_iaq_score"]["pct_diff"] < -15:
+        iaq_score += 0.20
+        iaq_evidence.append("IAQ score has dropped materially from reference")
+
+    if iaq_score >= 0.45:
+        sev = "high" if iaq_score >= 0.70 else "medium"
+        add_problem(
+            problems,
+            code="IAQ_DEGRADATION",
+            title="Potential indoor air quality degradation",
+            confidence=iaq_score,
+            severity=sev,
+            evidence=iaq_evidence,
+            recommendation="Inspect filtration, ventilation, source contaminants, and verify duct cleanliness and fresh-air strategy."
+        )
+        health_score -= 10 if sev == "high" else 6
+
+    # Sort biggest concern first
+    problems.sort(key=lambda x: (x["severity"] == "high", x["confidence"]), reverse=True)
+
+    return {
+        "system_id": system_id,
+        "health_score": max(0, health_score),
+        "reference_source": drift_summary["reference_source"],
+        "reference_date": drift_summary["reference_date"],
+        "latest_reading_timestamp": latest.get("timestamp"),
+        "problem_count": len(problems),
+        "problems": problems,
+        "drift_summary": drift_summary
+    }
+
+
+# =========================================================
+# ROUTES
+# =========================================================
+@app.route("/")
+def home():
+    return jsonify({"status": "ok", "message": "Predictive HVAC engine running"})
+
+@app.route("/system/<system_id>", methods=["GET"])
+def get_system(system_id):
+    system = SYSTEMS.get(system_id)
+    if not system:
+        return jsonify({"error": "system not found"}), 404
+
+    return jsonify({
+        "system_id": system_id,
+        "baseline": asdict(system["baseline"]) if system.get("baseline") else None,
+        "tech_visits": [asdict(v) for v in system.get("tech_visits", [])],
+        "live_history_count": len(system.get("live_history", []))
+    })
+
+@app.route("/baseline", methods=["POST"])
+def create_baseline():
+    data = request.get_json()
+    baseline = BaselineCommissioning(**data)
+
+    if baseline.delta_t_f is None and baseline.return_air_f is not None and baseline.supply_air_f is not None:
+        baseline.delta_t_f = baseline.return_air_f - baseline.supply_air_f
+
+    if baseline.total_static_inwc is None and baseline.return_static_inwc is not None and baseline.supply_static_inwc is not None:
+        baseline.total_static_inwc = abs(baseline.return_static_inwc) + abs(baseline.supply_static_inwc)
+
+    SYSTEMS.setdefault(baseline.system_id, {
+        "baseline": None,
+        "tech_visits": [],
+        "live_history": []
+    })
+
+    SYSTEMS[baseline.system_id]["baseline"] = baseline
+    return jsonify({"message": "baseline saved", "system_id": baseline.system_id})
+
+@app.route("/tech-visit", methods=["POST"])
+def add_tech_visit():
+    data = request.get_json()
+    visit = TechVisit(**data)
+
+    if visit.delta_t_f is None and visit.return_air_f is not None and visit.supply_air_f is not None:
+        visit.delta_t_f = visit.return_air_f - visit.supply_air_f
+
+    if visit.total_static_inwc is None and visit.return_static_inwc is not None and visit.supply_static_inwc is not None:
+        visit.total_static_inwc = abs(visit.return_static_inwc) + abs(visit.supply_static_inwc)
+
+    SYSTEMS.setdefault(visit.system_id, {
+        "baseline": None,
+        "tech_visits": [],
+        "live_history": []
+    })
+    SYSTEMS[visit.system_id]["tech_visits"].append(visit)
+
+    return jsonify({"message": "tech visit saved", "system_id": visit.system_id})
+
+@app.route("/live-reading", methods=["POST"])
+def add_live_reading():
+    data = request.get_json()
+    reading = LiveReading(**data)
+
+    if reading.delta_t_f is None and reading.return_air_f is not None and reading.supply_air_f is not None:
+        reading.delta_t_f = reading.return_air_f - reading.supply_air_f
+
+    if reading.total_static_inwc is None and reading.return_static_inwc is not None and reading.supply_static_inwc is not None:
+        reading.total_static_inwc = abs(reading.return_static_inwc) + abs(reading.supply_static_inwc)
+
+    SYSTEMS.setdefault(reading.system_id, {
+        "baseline": None,
+        "tech_visits": [],
+        "live_history": []
+    })
+
+    # Keep last 1000 readings in memory
+    SYSTEMS[reading.system_id]["live_history"].append(asdict(reading))
+    SYSTEMS[reading.system_id]["live_history"] = SYSTEMS[reading.system_id]["live_history"][-1000:]
+
+    return jsonify({"message": "live reading saved", "system_id": reading.system_id})
+
+@app.route("/predict/<system_id>", methods=["GET"])
+def predict(system_id):
+    result = predict_issues(system_id)
+    status = 200 if "error" not in result else 400
+    return jsonify(result), status
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=81, debug=True)
