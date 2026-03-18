@@ -476,6 +476,9 @@ export const predictiveAlerts = pgTable("predictive_alerts", {
   recommendedAction: text("recommended_action"),
   resolved: text("resolved").notNull().default("false"),
   resolvedAt: timestamp("resolved_at"),
+  resolvedBy: varchar("resolved_by"),
+  resolutionNotes: text("resolution_notes"),
+  linkedSessionId: varchar("linked_session_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

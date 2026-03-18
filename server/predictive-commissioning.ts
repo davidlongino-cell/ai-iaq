@@ -6,8 +6,10 @@ import {
   predictiveAlerts,
   shellyDevices,
   equipment,
+  customers,
 } from "@shared/schema";
 import { eq, and, desc, isNotNull } from "drizzle-orm";
+import { capturePredictiveAlertMemory } from "./brain";
 
 interface EffectiveReference {
   outdoor_total_amps: number | null;
@@ -691,8 +693,6 @@ async function storeCommissioningAlerts(
   problems: CommissioningProblem[],
   effective: EffectiveReference
 ): Promise<void> {
-  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-
   const recent = await db
     .select({ alertName: predictiveAlerts.alertName })
     .from(predictiveAlerts)
@@ -704,6 +704,20 @@ async function storeCommissioningAlerts(
     );
 
   const recentNames = new Set(recent.map((r) => r.alertName));
+
+  const [device] = await db.select({ name: shellyDevices.name }).from(shellyDevices).where(eq(shellyDevices.id, deviceId)).limit(1);
+  const [customer] = customerId ? await db.select({ name: customers.name }).from(customers).where(eq(customers.id, customerId)).limit(1) : [null];
+  const deviceName = device?.name ?? deviceId;
+  const customerName = customer?.name ?? null;
+
+  let equipMake: string | undefined;
+  let equipModel: string | undefined;
+  if (customerId) {
+    const [equip] = await db.select({ make: equipment.make, model: equipment.model })
+      .from(equipment).where(eq(equipment.customerId, customerId)).limit(1);
+    equipMake = equip?.make ?? undefined;
+    equipModel = equip?.model ?? undefined;
+  }
 
   for (const problem of problems) {
     const alertName = `commissioning_${problem.code.toLowerCase()}`;
@@ -725,6 +739,23 @@ async function storeCommissioningAlerts(
       },
       recommendedAction: problem.recommendation,
     });
+
+    capturePredictiveAlertMemory({
+      deviceId,
+      deviceName,
+      customerId,
+      customerName,
+      alertCode: problem.code,
+      alertTitle: problem.title,
+      confidence: problem.confidence,
+      severity: problem.severity,
+      evidence: problem.evidence,
+      recommendation: problem.recommendation,
+      category: "commissioning_drift",
+      systemType: effective.refrigerant_type ? `refrigerant:${effective.refrigerant_type}` : undefined,
+      equipmentMake: equipMake,
+      equipmentModel: equipModel,
+    }).catch(err => console.error("[Brain] Async predictive alert capture failed:", err));
   }
 }
 

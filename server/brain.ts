@@ -222,6 +222,196 @@ export async function captureMonitoringMemory(data: {
   }
 }
 
+export async function capturePredictiveAlertMemory(data: {
+  deviceId: string;
+  deviceName: string;
+  customerId: string | null;
+  customerName: string | null;
+  alertCode: string;
+  alertTitle: string;
+  confidence: number;
+  severity: string;
+  evidence: string[];
+  recommendation: string;
+  category: string;
+  systemType?: string;
+  equipmentMake?: string;
+  equipmentModel?: string;
+}): Promise<void> {
+  try {
+    const evidenceStr = data.evidence.join("; ");
+    const summary = `PREDICTIVE ALERT — ${data.customerName ?? "Unknown"} — ${data.deviceName}: ${data.alertTitle} [${(data.confidence * 100).toFixed(0)}% confidence, ${data.severity}]. Evidence: ${evidenceStr}. Action: ${data.recommendation}`;
+
+    await storage.createBrainMemory({
+      customerId: data.customerId,
+      category: "predictive_alert",
+      source: "auto_capture",
+      summary,
+      context: {
+        deviceId: data.deviceId,
+        deviceName: data.deviceName,
+        alertCode: data.alertCode,
+        confidence: data.confidence,
+        severity: data.severity,
+        evidence: data.evidence,
+        recommendation: data.recommendation,
+        alertCategory: data.category,
+        customerName: data.customerName,
+      },
+      systemType: data.systemType ?? null,
+      equipmentMake: data.equipmentMake ?? null,
+      equipmentModel: data.equipmentModel ?? null,
+      tags: ["predictive", "alert", data.severity, data.alertCode.toLowerCase(), data.category],
+    });
+
+    console.log(`[Brain] Captured predictive alert memory: ${data.alertCode} for ${data.customerName ?? data.deviceId}`);
+  } catch (err) {
+    console.error(`[Brain] Failed to capture predictive alert memory:`, err);
+  }
+}
+
+export async function captureAlertResolutionMemory(data: {
+  alertId: string;
+  deviceId: string;
+  deviceName: string;
+  customerId: string | null;
+  customerName: string | null;
+  alertCode: string;
+  alertTitle: string;
+  originalSeverity: string;
+  originalConfidence: number;
+  originalEvidence: string[];
+  resolutionNotes: string;
+  resolvedBy: string | null;
+  linkedSessionId: string | null;
+  systemType?: string;
+  equipmentMake?: string;
+  equipmentModel?: string;
+}): Promise<void> {
+  try {
+    const parts: string[] = [];
+    parts.push(`ALERT RESOLVED — ${data.customerName ?? "Unknown"} — ${data.deviceName}`);
+    parts.push(`Original prediction: ${data.alertTitle} [${(data.originalConfidence * 100).toFixed(0)}% confidence, ${data.originalSeverity}]`);
+    parts.push(`Evidence was: ${data.originalEvidence.join("; ")}`);
+    parts.push(`Tech finding: ${data.resolutionNotes}`);
+    if (data.resolvedBy) parts.push(`Resolved by: ${data.resolvedBy}`);
+
+    const tags: string[] = ["resolution", "predictive", data.alertCode.toLowerCase(), data.originalSeverity];
+
+    const notesLower = data.resolutionNotes.toLowerCase();
+    if (notesLower.includes("false") || notesLower.includes("no issue") || notesLower.includes("normal")) {
+      tags.push("false_positive");
+    }
+    if (notesLower.includes("confirmed") || notesLower.includes("found") || notesLower.includes("replaced") || notesLower.includes("repaired")) {
+      tags.push("confirmed_prediction");
+    }
+
+    await storage.createBrainMemory({
+      sessionId: data.linkedSessionId,
+      customerId: data.customerId,
+      category: "alert_resolution",
+      source: "tech_input",
+      summary: parts.join(". "),
+      context: {
+        alertId: data.alertId,
+        deviceId: data.deviceId,
+        deviceName: data.deviceName,
+        alertCode: data.alertCode,
+        originalConfidence: data.originalConfidence,
+        originalSeverity: data.originalSeverity,
+        originalEvidence: data.originalEvidence,
+        resolutionNotes: data.resolutionNotes,
+        resolvedBy: data.resolvedBy,
+        linkedSessionId: data.linkedSessionId,
+        customerName: data.customerName,
+      },
+      systemType: data.systemType ?? null,
+      equipmentMake: data.equipmentMake ?? null,
+      equipmentModel: data.equipmentModel ?? null,
+      tags,
+    });
+
+    console.log(`[Brain] Captured alert resolution: ${data.alertCode} — ${data.resolutionNotes.substring(0, 50)}`);
+  } catch (err) {
+    console.error(`[Brain] Failed to capture alert resolution memory:`, err);
+  }
+}
+
+export async function capturePredictionRepairCorrelation(data: {
+  sessionId: string;
+  customerId: string;
+  customerName: string | null;
+  sessionName: string;
+  visitType: string;
+  technicianName: string | null;
+  activeAlerts: Array<{
+    id: string;
+    alertCode: string;
+    title: string;
+    confidence: number;
+    severity: string;
+    evidence: string[];
+    recommendation: string;
+    createdAt: Date;
+  }>;
+  sessionNotes: string | null;
+  systemType?: string;
+  equipmentMake?: string;
+  equipmentModel?: string;
+}): Promise<void> {
+  try {
+    if (data.activeAlerts.length === 0) return;
+
+    const alertSummaries = data.activeAlerts.map(a =>
+      `${a.title} [${(a.confidence * 100).toFixed(0)}% confidence, ${a.severity}] — predicted ${new Date(a.createdAt).toLocaleDateString()}`
+    ).join(" | ");
+
+    const parts: string[] = [];
+    parts.push(`PREDICTION→REPAIR CORRELATION — ${data.customerName ?? "Unknown"}`);
+    parts.push(`Visit: ${data.visitType} session "${data.sessionName}"`);
+    parts.push(`Active predictions at time of visit: ${alertSummaries}`);
+    if (data.sessionNotes) {
+      parts.push(`Tech notes from repair: ${data.sessionNotes}`);
+    }
+    if (data.technicianName) {
+      parts.push(`Technician: ${data.technicianName}`);
+    }
+
+    await storage.createBrainMemory({
+      sessionId: data.sessionId,
+      customerId: data.customerId,
+      category: "prediction_correlation",
+      source: "auto_capture",
+      summary: parts.join(". "),
+      context: {
+        sessionId: data.sessionId,
+        visitType: data.visitType,
+        sessionName: data.sessionName,
+        technicianName: data.technicianName,
+        activeAlerts: data.activeAlerts.map(a => ({
+          alertCode: a.alertCode,
+          title: a.title,
+          confidence: a.confidence,
+          severity: a.severity,
+          evidence: a.evidence,
+          recommendation: a.recommendation,
+          predictedAt: a.createdAt.toISOString(),
+        })),
+        sessionNotes: data.sessionNotes,
+        customerName: data.customerName,
+      },
+      systemType: data.systemType ?? null,
+      equipmentMake: data.equipmentMake ?? null,
+      equipmentModel: data.equipmentModel ?? null,
+      tags: ["prediction_correlation", "repair", data.visitType, ...data.activeAlerts.map(a => a.alertCode.toLowerCase())],
+    });
+
+    console.log(`[Brain] Captured prediction→repair correlation: ${data.activeAlerts.length} predictions linked to session ${data.sessionName}`);
+  } catch (err) {
+    console.error(`[Brain] Failed to capture prediction correlation:`, err);
+  }
+}
+
 export async function getRelevantMemories(params: {
   systemType?: string;
   refrigerantType?: string;

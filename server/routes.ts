@@ -19,7 +19,7 @@ import { eq, and, desc, gte, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
 import { pollShellyDevice, pollAndUpdateDevice, pollAllActiveDevices, scanNetworkForShelly, getDeviceReadings, getCustomerReadings, cleanupOldReadings, getShellyAddonStatus, enableShellyAddon, rebootShellyDevice, configureShellyWebhook, processWebhookData, deployShellyScript, processStatusPush, getPendingCommands, queueCommand, getServerDeviceStatus, checkShellyFirmware, updateShellyFirmware } from "./shelly";
 import { discoverCloudDevices, getCloudDeviceStatus, pollDeviceViaCloud, cloudControlRelay, isCloudConfigured, autoLinkAllDevices } from "./shelly-cloud";
-import { captureSessionMemory, captureMonitoringMemory, getRelevantMemories } from "./brain";
+import { captureSessionMemory, captureMonitoringMemory, getRelevantMemories, captureAlertResolutionMemory, capturePredictionRepairCorrelation } from "./brain";
 
 
 function runQuickCheckServerDiagnostics(reading: any, systemType: string, session: any) {
@@ -692,6 +692,46 @@ export async function registerRoutes(
       captureSessionMemory(session).catch(err =>
         console.error("[Brain] Async memory capture failed:", err)
       );
+
+      if (customerId && (session.visitType === "service_call" || session.visitType === "emergency")) {
+        (async () => {
+          try {
+            const activeAlerts = await db.select().from(predictiveAlerts)
+              .where(and(
+                eq(predictiveAlerts.customerId, customerId!),
+                eq(predictiveAlerts.resolved, "false")
+              ));
+
+            if (activeAlerts.length > 0) {
+              await capturePredictionRepairCorrelation({
+                sessionId: session.id,
+                customerId: customerId!,
+                customerName: session.customerName ?? null,
+                sessionName: session.name || "Untitled Session",
+                visitType: session.visitType ?? "service_call",
+                technicianName: session.technicianName ?? null,
+                activeAlerts: activeAlerts.map(a => ({
+                  id: a.id,
+                  alertCode: (a.derivedValues as any)?.code ?? a.alertName,
+                  title: a.title,
+                  confidence: (a.rawValues as any)?.confidence ?? 0,
+                  severity: a.severity,
+                  evidence: (a.rawValues as any)?.evidence ?? [],
+                  recommendation: a.recommendedAction ?? "",
+                  createdAt: a.createdAt,
+                })),
+                sessionNotes: session.notes ?? null,
+                systemType: session.systemType ?? undefined,
+                equipmentMake: session.outdoorUnitMake ?? undefined,
+                equipmentModel: session.outdoorUnitModel ?? undefined,
+              });
+              console.log(`[Brain] Found ${activeAlerts.length} active predictive alerts for customer ${customerId} — correlation captured`);
+            }
+          } catch (err) {
+            console.error("[Brain] Prediction correlation capture failed:", err);
+          }
+        })();
+      }
     }
 
     broadcastToSession(req.params.id, { type: "session_update", session });
@@ -4294,11 +4334,49 @@ Example response:
 
   app.patch("/api/predictive/alerts/:alertId/resolve", async (req, res) => {
     try {
+      const { resolutionNotes, resolvedBy, linkedSessionId } = req.body || {};
+
+      const [existing] = await db.select().from(predictiveAlerts)
+        .where(eq(predictiveAlerts.id, req.params.alertId)).limit(1);
+      if (!existing) return res.status(404).json({ message: "Alert not found" });
+
       const [updated] = await db.update(predictiveAlerts)
-        .set({ resolved: "true", resolvedAt: new Date() })
+        .set({
+          resolved: "true",
+          resolvedAt: new Date(),
+          resolvedBy: resolvedBy ?? null,
+          resolutionNotes: resolutionNotes ?? null,
+          linkedSessionId: linkedSessionId ?? null,
+        })
         .where(eq(predictiveAlerts.id, req.params.alertId))
         .returning();
-      if (!updated) return res.status(404).json({ message: "Alert not found" });
+
+      if (resolutionNotes && resolutionNotes.trim().length > 0) {
+        const [device] = await db.select({ name: shellyDevices.name }).from(shellyDevices)
+          .where(eq(shellyDevices.id, existing.deviceId)).limit(1);
+        const [customer] = existing.customerId
+          ? await db.select({ name: customers.name }).from(customers).where(eq(customers.id, existing.customerId)).limit(1)
+          : [null];
+
+        const rawValues = existing.rawValues as any;
+
+        captureAlertResolutionMemory({
+          alertId: existing.id,
+          deviceId: existing.deviceId,
+          deviceName: device?.name ?? existing.deviceId,
+          customerId: existing.customerId,
+          customerName: customer?.name ?? null,
+          alertCode: (existing.derivedValues as any)?.code ?? existing.alertName,
+          alertTitle: existing.title,
+          originalSeverity: existing.severity,
+          originalConfidence: rawValues?.confidence ?? 0,
+          originalEvidence: rawValues?.evidence ?? [],
+          resolutionNotes: resolutionNotes.trim(),
+          resolvedBy: resolvedBy ?? null,
+          linkedSessionId: linkedSessionId ?? null,
+        }).catch(err => console.error("[Brain] Async resolution capture failed:", err));
+      }
+
       res.json(updated);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -4725,10 +4803,20 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
         device.customerId
       );
 
+      let brainContext = "";
+      if (result.problems && result.problems.length > 0) {
+        const symptomKeywords = result.problems.map((p: any) => p.code?.toLowerCase()).filter(Boolean);
+        brainContext = await getRelevantMemories({
+          symptoms: symptomKeywords,
+          limit: 5,
+        });
+      }
+
       res.json({
         hasBaseline: true,
         missingFields: baselineInfo.missingFields,
         analysis: result,
+        brainContext: brainContext || undefined,
       });
     } catch (err: any) {
       console.error("[commissioning-predictive] error:", err.message);
