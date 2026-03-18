@@ -542,11 +542,12 @@ function predictIssues(
         confidence: clampConfidence(score),
         severity: sev,
         evidence,
-        recommendation: "Verify charge, inspect for restriction, and confirm superheat/subcooling against manufacturer targets.",
+        recommendation: "Perform leak search first — verify system holds charge before adding refrigerant. Check all brazed joints, service valves, coil headers, and Schrader cores. Confirm superheat/subcooling against manufacturer targets after verifying no leak.",
         recommendedParts: [
-          { part: "refrigerant_recharge", priority: "high", confidence: 0.85, reason: "High estimated superheat or declining delta-T" },
-          { part: "leak_search_repair", priority: "medium", confidence: 0.70, reason: "Slow leak pattern suspected" },
-          { part: "txv_metering_device", priority: "low", confidence: 0.50, reason: "Metering device may need inspection if charge is correct" },
+          { part: "leak_search", priority: "high", confidence: 0.90, reason: "Must rule out leak before recharging — electronic leak detector + bubble solution on all joints" },
+          { part: "leak_repair", priority: "high", confidence: 0.75, reason: "If leak confirmed: braze repair, replace Schrader cores, or replace leaking component" },
+          { part: "refrigerant_recharge", priority: "medium", confidence: 0.85, reason: "Recharge only after system verified leak-free and holding vacuum" },
+          { part: "txv_metering_device", priority: "low", confidence: 0.50, reason: "Inspect metering device if charge is correct but superheat/subcooling still off" },
         ],
       });
       healthScore -= sev === "high" ? 16 : 9;
