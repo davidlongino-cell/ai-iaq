@@ -90,6 +90,17 @@ interface CommissioningAnalysisResult {
   analysisTimestamp: string;
 }
 
+const REFRIGERANT_DISCHARGE_THRESHOLDS: Record<string, number> = {
+  "R-410A": 220,
+  "R-22": 210,
+  "R-32": 225,
+  "R-454B": 220,
+  "R-407C": 215,
+  "R-134a": 200,
+  "R-427A": 215,
+  "R-438A": 215,
+};
+
 function safePctDiff(current: number | null, baseline: number | null): number | null {
   if (current == null || baseline == null || baseline === 0) return null;
   return ((current - baseline) / Math.abs(baseline)) * 100.0;
@@ -316,6 +327,14 @@ function predictIssues(
   const recentRuntime = meanOfRecent("runtime_minutes_last_cycle", 10);
   const recentAmps = meanOfRecent("outdoor_total_amps", 10);
 
+  const recentDeltaT = meanOfRecent("delta_t_f", 7);
+  const deltaTTrend = (recentDeltaT != null && effective.delta_t_f != null)
+    ? recentDeltaT - effective.delta_t_f
+    : null;
+
+  const refType = effective.refrigerant_type ?? "R-410A";
+  const dischargeThreshold = REFRIGERANT_DISCHARGE_THRESHOLDS[refType] ?? 220;
+
   // ===== Issue 1: Airflow Restriction =====
   {
     const evidence: string[] = [];
@@ -499,7 +518,10 @@ function predictIssues(
       score += 0.10;
       evidence.push(`Estimated superheat proxy is ${estimatedSuperheat_f.toFixed(1)}°F — outside normal range`);
     }
-    if (dtPct != null && dtPct < -12) {
+    if (deltaTTrend != null && deltaTTrend < -3) {
+      score += 0.20;
+      evidence.push(`Delta-T trend is declining: recent avg ${recentDeltaT!.toFixed(1)}°F vs baseline ${effective.delta_t_f!.toFixed(1)}°F (${deltaTTrend.toFixed(1)}°F drift)`);
+    } else if (dtPct != null && dtPct < -12) {
       score += 0.15;
       evidence.push("Cooling split is below expected reference");
     }
@@ -536,8 +558,11 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (dischargePct != null && dischargePct > 10) {
-      score += 0.30;
+    if (live.compressor_discharge_temp_f != null && live.compressor_discharge_temp_f > dischargeThreshold) {
+      score += 0.35;
+      evidence.push(`Discharge temp ${live.compressor_discharge_temp_f.toFixed(0)}°F exceeds ${refType} threshold of ${dischargeThreshold}°F`);
+    } else if (dischargePct != null && dischargePct > 10) {
+      score += 0.25;
       evidence.push(`Discharge temperature is ${dischargePct.toFixed(1)}% above reference`);
     }
     if (ampsPct != null && ampsPct > 12) {
@@ -664,6 +689,11 @@ function predictIssues(
       approach_ref_f: approachRef,
       estimated_superheat_f: estimatedSuperheat_f,
       estimated_superheat_ref_f: estimatedSuperheatRef,
+      delta_t_trend: deltaTTrend,
+      delta_t_recent_avg: recentDeltaT,
+      delta_t_baseline: effective.delta_t_f,
+      discharge_threshold_f: dischargeThreshold,
+      refrigerant_type: refType,
     },
     reference_source: effective.reference_source,
     reference_date: effective.reference_date,
