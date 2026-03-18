@@ -349,6 +349,21 @@ function predictIssues(
     }
   }
 
+  // ===== Derived virtual fields (no extra hardware needed) =====
+  const approach_f = (live.liquid_line_temp_f != null && live.outdoor_db_f != null)
+    ? live.liquid_line_temp_f - live.outdoor_db_f
+    : null;
+  const approachRef = (effective.liquid_line_temp_f != null && effective.outdoor_db_f != null)
+    ? effective.liquid_line_temp_f - effective.outdoor_db_f
+    : null;
+
+  const estimatedSuperheat_f = (live.suction_line_temp_f != null && live.return_air_f != null)
+    ? live.suction_line_temp_f - (live.return_air_f - 20)
+    : null;
+  const estimatedSuperheatRef = (effective.suction_line_temp_f != null && effective.return_air_f != null)
+    ? effective.suction_line_temp_f - (effective.return_air_f - 20)
+    : null;
+
   // ===== Issue 2: Condenser Fouling =====
   {
     const evidence: string[] = [];
@@ -359,12 +374,19 @@ function predictIssues(
       evidence.push(`Outdoor amps are ${ampsPct.toFixed(1)}% above reference`);
     }
     if (liquidPct != null && liquidPct > 8) {
-      score += 0.25;
+      score += 0.20;
       evidence.push(`Liquid line temp is ${liquidPct.toFixed(1)}% above reference`);
     }
     if (dischargePct != null && dischargePct > 8) {
-      score += 0.25;
+      score += 0.20;
       evidence.push(`Discharge temp is ${dischargePct.toFixed(1)}% above reference`);
+    }
+    if (approach_f != null && approachRef != null && approach_f > approachRef + 5) {
+      score += 0.25;
+      evidence.push(`Condenser approach is ${approach_f.toFixed(1)}°F (was ${approachRef.toFixed(1)}°F at baseline) — rising approach = degraded heat rejection`);
+    } else if (approach_f != null && approach_f > 25) {
+      score += 0.15;
+      evidence.push(`Condenser approach is ${approach_f.toFixed(1)}°F — elevated above typical range`);
     }
     if (runtime != null && recentRuntime != null && runtime > recentRuntime * 1.15) {
       score += 0.10;
@@ -444,8 +466,18 @@ function predictIssues(
       score += 0.20;
       evidence.push(`Liquid line temp has drifted ${liquidPct.toFixed(1)}% from reference`);
     }
+    if (estimatedSuperheat_f != null && estimatedSuperheatRef != null) {
+      const shDrift = estimatedSuperheat_f - estimatedSuperheatRef;
+      if (Math.abs(shDrift) > 5) {
+        score += 0.20;
+        evidence.push(`Estimated superheat proxy is ${estimatedSuperheat_f.toFixed(1)}°F (was ${estimatedSuperheatRef.toFixed(1)}°F at baseline) — ${shDrift > 0 ? "rising" : "falling"} indicates charge or metering shift`);
+      }
+    } else if (estimatedSuperheat_f != null && (estimatedSuperheat_f > 20 || estimatedSuperheat_f < 2)) {
+      score += 0.10;
+      evidence.push(`Estimated superheat proxy is ${estimatedSuperheat_f.toFixed(1)}°F — outside normal range`);
+    }
     if (dtPct != null && dtPct < -12) {
-      score += 0.20;
+      score += 0.15;
       evidence.push("Cooling split is below expected reference");
     }
     if (ampsPct != null && Math.abs(ampsPct) > 8) {
@@ -585,6 +617,12 @@ function predictIssues(
 
   const driftSummary = {
     comparisons,
+    derived: {
+      approach_f,
+      approach_ref_f: approachRef,
+      estimated_superheat_f: estimatedSuperheat_f,
+      estimated_superheat_ref_f: estimatedSuperheatRef,
+    },
     reference_source: effective.reference_source,
     reference_date: effective.reference_date,
   };

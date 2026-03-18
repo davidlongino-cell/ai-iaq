@@ -1,0 +1,80 @@
+def predict_issues(system_id: str):
+    system = SYSTEMS.get(system_id)
+    if not system or not system["live_history"]:
+        return {"error": "no data"}
+
+    latest = system["live_history"][-1]
+    baseline = system.get("baseline")
+    ref_type = baseline.refrigerant_type if baseline else "R-410A"
+    profile = REFRIGERANT_PROFILES.get(ref_type, REFRIGERANT_PROFILES["R-410A"])
+
+    # Quick trend calculation (last 7 readings ≈ 2 hours; you can expand to 7/30 days)
+    history = system["live_history"]
+    recent_delta_t = [r.get("delta_t_f") for r in history[-7:] if r.get("delta_t_f")]
+    delta_t_trend = (sum(recent_delta_t)/len(recent_delta_t) - baseline.delta_t_f) if baseline and recent_delta_t else 0
+
+    issues = []
+    recommended_parts = []
+
+    # Example rules (tuned per refrigerant via profile)
+    if latest.get("total_static_inwc", 0) > 0.9 or (baseline and latest.get("total_static_inwc", 0) > baseline.total_static_inwc * 1.4):
+        issues.append("Restricted airflow")
+        recommended_parts.append({
+            "part": "filter",
+            "priority": "high",
+            "confidence": 0.95,
+            "reason": "Rising total static pressure"
+        })
+        recommended_parts.append({
+            "part": "evaporator_coil_cleaning",
+            "priority": "medium",
+            "confidence": 0.80,
+            "reason": "Possible coil restriction"
+        })
+
+    if latest.get("estimated_superheat_f", 0) > 20 or delta_t_trend < -3:
+        issues.append("Low refrigerant / leak suspected")
+        recommended_parts.append({
+            "part": "refrigerant_recharge",
+            "priority": "high",
+            "confidence": 0.85,
+            "reason": "High estimated superheat + declining delta-T (using " + ref_type + " profile)"
+        })
+        recommended_parts.append({
+            "part": "leak_repair_kit",
+            "priority": "medium",
+            "confidence": 0.70,
+            "reason": "Slow leak pattern"
+        })
+
+    if latest.get("compressor_discharge_temp_f", 0) > profile["high_discharge_threshold"] or latest.get("amp_deviation_pct", 0) > 15:
+        issues.append("Compressor stress")
+        recommended_parts.append({
+            "part": "run_capacitor",
+            "priority": "high",
+            "confidence": 0.90,
+            "reason": "High discharge temp + elevated amps"
+        })
+        recommended_parts.append({
+            "part": "contactor",
+            "priority": "medium",
+            "confidence": 0.75,
+            "reason": "Electrical stress"
+        })
+
+    if latest.get("approach_f", 0) > 20:
+        recommended_parts.append({
+            "part": "condenser_coil_cleaning",
+            "priority": "high",
+            "confidence": 0.88,
+            "reason": "High approach temperature"
+        })
+
+    return {
+        "system_id": system_id,
+        "refrigerant": ref_type,
+        "predicted_issues": issues,
+        "recommended_replacement_parts": recommended_parts,   # ← this is what you asked for
+        "confidence_overall": "high" if recommended_parts else "medium",
+        "next_action": "Schedule tech visit" if recommended_parts else "Monitor"
+    }
