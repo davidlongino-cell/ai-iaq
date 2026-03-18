@@ -300,6 +300,13 @@ export default function Readings() {
       condenserAmperage: undefined,
       condenserPowerFactor: undefined,
       condenserPower: undefined,
+      compressorAmps: undefined,
+      condenserFanAmps: undefined,
+      capacitorActualMfd: undefined,
+      capacitorRatedMfd: undefined,
+      contactorVoltageDrop: undefined,
+      indoorBlowerAmps: undefined,
+      filterPressureDrop: undefined,
       ahuVoltage: undefined,
       ahuAmperage: undefined,
       ahuPowerFactor: undefined,
@@ -360,6 +367,8 @@ export default function Readings() {
         "returnOpeningWidth", "returnOpeningHeight", "supplyOpeningWidth", "supplyOpeningHeight",
         "returnCfm", "supplyCfm",
         "condenserVoltage", "condenserAmperage", "condenserPowerFactor", "condenserPower",
+        "compressorAmps", "condenserFanAmps", "capacitorActualMfd", "capacitorRatedMfd",
+        "contactorVoltageDrop", "indoorBlowerAmps", "filterPressureDrop",
         "ahuVoltage", "ahuAmperage", "ahuPowerFactor", "ahuPower",
         "atmosphericPressure", "elevation", "weatherTemp", "weatherHumidity", "dewPoint",
       ];
@@ -2418,6 +2427,17 @@ export default function Readings() {
                     {numField("condenserAmperage", "Amperage", "", "A")}
                     {numField("condenserPowerFactor", "Power Factor", "0.95", "")}
                     {numField("condenserPower", "Power", "", "W")}
+                  </div>
+                  <Separator className="my-4" />
+                  <p className="text-xs text-muted-foreground mb-3">Component Diagnostics:</p>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {numField("compressorAmps", "Compressor Amps", "", "A")}
+                    {numField("condenserFanAmps", "Condenser Fan Amps", "", "A")}
+                    {numField("capacitorActualMfd", "Cap Actual MFD", "", "MFD")}
+                    {numField("capacitorRatedMfd", "Cap Rated MFD", "", "MFD")}
+                    {numField("contactorVoltageDrop", "Contactor V-Drop", "", "V")}
+                    {numField("indoorBlowerAmps", "Blower Amps", "", "A")}
+                    {numField("filterPressureDrop", "Filter Drop", "", "inWC")}
                   </div>
                   </>
                   )}

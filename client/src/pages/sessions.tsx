@@ -138,6 +138,7 @@ export default function Sessions() {
       customerAddress: "",
       technicianName: authUser?.displayName || "",
       equipmentInfo: "",
+      visitType: "service_call",
       notes: "",
       status: "active",
     },
@@ -238,6 +239,30 @@ export default function Sessions() {
                     </button>
                   </div>
 
+                  <FormField
+                    control={form.control}
+                    name="visitType"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Visit Type</FormLabel>
+                        <Select onValueChange={field.onChange} defaultValue={field.value}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-visit-type">
+                              <SelectValue placeholder="Select visit type" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="service_call">Service Call</SelectItem>
+                            <SelectItem value="comfort_visit">Comfort Visit (Semi-Annual)</SelectItem>
+                            <SelectItem value="commissioning">Commissioning (New Install)</SelectItem>
+                            <SelectItem value="emergency">Emergency</SelectItem>
+                            <SelectItem value="inspection">Inspection</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   <div data-testid="test-type-selection">
                     <div className="flex items-center justify-between mb-2">
                       <label className="text-sm font-medium">Test Types</label>
@@ -606,6 +631,22 @@ export default function Sessions() {
                             <p className="font-semibold truncate">{session.name}</p>
                             <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
                               <span>{session.systemType}</span>
+                              {session.visitType && session.visitType !== "service_call" && (
+                                <>
+                                  <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                                  <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                    session.visitType === "comfort_visit" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" :
+                                    session.visitType === "commissioning" ? "bg-blue-500/15 text-blue-600 dark:text-blue-400" :
+                                    session.visitType === "emergency" ? "bg-red-500/15 text-red-600 dark:text-red-400" :
+                                    "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                  }`} data-testid={`badge-visit-type-${session.id}`}>
+                                    {session.visitType === "comfort_visit" ? "Comfort Visit" :
+                                     session.visitType === "commissioning" ? "Commissioning" :
+                                     session.visitType === "emergency" ? "Emergency" :
+                                     session.visitType === "inspection" ? "Inspection" : session.visitType}
+                                  </span>
+                                </>
+                              )}
                               {session.testTypes?.includes("refrigeration") && (
                                 <>
                                   <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />

@@ -4484,10 +4484,20 @@ Example response:
           condenserVoltage: reading.condenserVoltage,
           condenserAmperage: reading.condenserAmperage,
           condenserPower: reading.condenserPower,
+          compressorAmps: reading.compressorAmps,
+          condenserFanAmps: reading.condenserFanAmps,
+          indoorBlowerAmps: reading.indoorBlowerAmps,
+          capacitorActualMfd: reading.capacitorActualMfd,
+          capacitorRatedMfd: reading.capacitorRatedMfd,
+          contactorVoltageDrop: reading.contactorVoltageDrop,
           totalStaticPressure: reading.totalExternalStaticPressure,
+          supplyStaticPressure: reading.supplyStaticPressure,
+          returnStaticPressure: reading.returnStaticPressure,
+          filterPressureDrop: reading.filterPressureDrop,
           airflowCfm: reading.airflowEstimated,
           returnRh: reading.returnRh,
           outdoorHumidity: reading.outdoorHumidity,
+          operatingMode: session.visitType === "commissioning" ? "cooling" : null,
           notes: req.body.notes || null,
           isActive: "true",
         }).returning();
@@ -4660,6 +4670,77 @@ Be specific with numbers. Note: Since there's no baseline, you are comparing aga
     try {
       await db.delete(commissioningBaselines).where(eq(commissioningBaselines.id, req.params.id));
       res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ── Predictive Commissioning Analysis ─────────────────────────────────
+
+  app.get("/api/commissioning/predictive/:deviceId", async (req, res) => {
+    try {
+      const { runCommissioningAnalysis, getCommissioningAnalysisForCustomer } = await import("./predictive-commissioning");
+
+      const [device] = await db.select().from(shellyDevices).where(eq(shellyDevices.id, req.params.deviceId));
+      if (!device) return res.status(404).json({ message: "Device not found" });
+      if (!device.customerId) return res.status(400).json({ message: "Device not linked to customer" });
+
+      const baselineInfo = await getCommissioningAnalysisForCustomer(device.customerId);
+      if (!baselineInfo.hasBaseline) {
+        return res.json({ hasBaseline: false, message: "No commissioning baseline found for this customer" });
+      }
+
+      const lastStatus = device.lastStatus as any;
+      if (!lastStatus) return res.json({ hasBaseline: true, message: "No live data available", missingFields: baselineInfo.missingFields });
+
+      const sensorRoles = device.sensorRoles as Record<string, string> | null;
+      const sensors: any[] = lastStatus.sensors || [];
+      const roleToSensor = new Map<string, any>();
+      if (sensorRoles) {
+        for (const [sensorKey, role] of Object.entries(sensorRoles)) {
+          const sensor = sensors.find((s: any) => {
+            const typeKey = `${s.type === "temperature" ? "temperature" : s.type}:${s.id}`;
+            return typeKey === sensorKey;
+          });
+          if (sensor) roleToSensor.set(role, sensor);
+        }
+      }
+
+      const result = await runCommissioningAnalysis(
+        device.id,
+        {
+          return_air_temp_f: roleToSensor.get("return")?.tF ?? null,
+          supply_air_temp_f: roleToSensor.get("supply")?.tF ?? null,
+          suction_line_temp_f: roleToSensor.get("suction")?.tF ?? null,
+          liquid_line_temp_f: roleToSensor.get("liquid")?.tF ?? null,
+          return_air_rh: roleToSensor.get("humidity")?.rh ?? null,
+          total_static_inwc: roleToSensor.get("total_static")?.inWC ?? null,
+          supply_static_inwc: roleToSensor.get("supply_static")?.inWC ?? null,
+          return_static_inwc: roleToSensor.get("return_static")?.inWC ?? null,
+          outdoor_temp_f: lastStatus.outdoor_temp_f ?? null,
+          operating_state: lastStatus.operating_state ?? "unknown",
+          apower: lastStatus.apower ?? null,
+          current: lastStatus.current ?? null,
+        },
+        device.customerId
+      );
+
+      res.json({
+        hasBaseline: true,
+        missingFields: baselineInfo.missingFields,
+        analysis: result,
+      });
+    } catch (err: any) {
+      console.error("[commissioning-predictive] error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/commissioning/readiness/:customerId", async (req, res) => {
+    try {
+      const { getCommissioningAnalysisForCustomer } = await import("./predictive-commissioning");
+      const result = await getCommissioningAnalysisForCustomer(req.params.customerId);
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

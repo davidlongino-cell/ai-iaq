@@ -2,6 +2,7 @@ import { db } from "./db";
 import { shellyDevices, shellyReadings, shellyCommands, predictiveSnapshots, predictiveAlerts } from "@shared/schema";
 import { eq, and, lt, desc, gte } from "drizzle-orm";
 import { runPredictiveAnalysis } from "./predictive-engine";
+import { runCommissioningAnalysis } from "./predictive-commissioning";
 
 const lastReadingInsert = new Map<string, number>();
 const READING_THROTTLE_MS = 60 * 1000;
@@ -781,6 +782,38 @@ export async function processStatusPush(
       device?.equipmentConfig ?? null,
       device?.customerId ?? null
     ).catch((err) => console.error(`[predictive] analysis error for ${deviceDbId}:`, err.message));
+
+    if (device?.customerId) {
+      const sensorRoles = device.sensorRoles as Record<string, string> | null;
+      const roleToSensor = new Map<string, any>();
+      if (sensorRoles) {
+        for (const [sensorKey, role] of Object.entries(sensorRoles)) {
+          const sensor = sensors.find((s: any) => {
+            const typeKey = `${s.type === "temperature" ? "temperature" : s.type}:${s.id}`;
+            return typeKey === sensorKey;
+          });
+          if (sensor) roleToSensor.set(role, sensor);
+        }
+      }
+      runCommissioningAnalysis(
+        deviceDbId,
+        {
+          return_air_temp_f: roleToSensor.get("return")?.tF ?? null,
+          supply_air_temp_f: roleToSensor.get("supply")?.tF ?? null,
+          suction_line_temp_f: roleToSensor.get("suction")?.tF ?? null,
+          liquid_line_temp_f: roleToSensor.get("liquid")?.tF ?? null,
+          return_air_rh: roleToSensor.get("humidity")?.rh ?? null,
+          total_static_inwc: roleToSensor.get("total_static")?.inWC ?? null,
+          supply_static_inwc: roleToSensor.get("supply_static")?.inWC ?? null,
+          return_static_inwc: roleToSensor.get("return_static")?.inWC ?? null,
+          outdoor_temp_f: pushData.outdoor_temp_f ?? null,
+          operating_state: pushData.operating_state ?? "unknown",
+          apower: pushData.apower ?? null,
+          current: pushData.current ?? null,
+        },
+        device.customerId
+      ).catch((err) => console.error(`[commissioning] analysis error for ${deviceDbId}:`, err.message));
+    }
   }
 
   return result;
