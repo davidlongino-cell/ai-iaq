@@ -1919,25 +1919,31 @@ void checkSerialCommands() {
 // ============================================================
 //  Setup & Loop
 // ============================================================
+void splashStatus(const char* msg, uint16_t color) {
+  tft.fillRect(0, SCR_H / 2 + 40, SCR_W, 30, BG_COLOR);
+  tft.setFreeFont(&FreeSans9pt7b);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(color, BG_COLOR);
+  tft.drawString(msg, SCR_W / 2, SCR_H / 2 + 55);
+}
+
 void setup() {
   Serial.begin(115200);
-  Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Capacitive Touch) Starting...");
+  Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Resistive Touch) Starting...");
 
-  tft.init();
-  tft.setRotation(1);
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
-  Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
-
   tft.init();
   tft.setRotation(1);
+  Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
 
   drawSplashScreen();
-  tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("Touch ready", SCR_W / 2, SCR_H / 2 + 50);
+  splashStatus("Initializing...", TEXT_DIM);
+  delay(300);
 
   initTouch();
+  splashStatus("Touch ready", TEXT_DIM);
+  delay(500);
 
   monitor.deviceCount = 0;
   monitor.overallStatus = "pass";
@@ -1969,21 +1975,23 @@ void setup() {
   }
 
   Serial.printf("[Setup] Loaded: SSID=%s Token=%s Customer=%s\n", savedSSID, savedToken, savedCustName);
-  drawSplashScreen();
-
-  tft.setFreeFont(&FreeSans12pt7b); tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("Connecting...", SCR_W / 2, SCR_H / 2 + 50);
+  splashStatus("Connecting WiFi...", CYAN_ACCENT);
 
   WiFi.mode(WIFI_STA); WiFi.disconnect(true); delay(200);
   WiFi.begin(savedSSID, savedPass);
   unsigned long wifiStart = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) delay(500);
+  int dots = 0;
+  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
+    delay(500);
+    dots++;
+    String msg = "Connecting WiFi";
+    for (int i = 0; i < (dots % 4); i++) msg += ".";
+    splashStatus(msg.c_str(), CYAN_ACCENT);
+  }
 
   if (WiFi.status() != WL_CONNECTED) {
-    tft.fillRect(0, SCR_H / 2 + 30, SCR_W, 40, BG_COLOR);
-    tft.setTextColor(RED_ACCENT, BG_COLOR);
-    tft.drawString("WiFi Failed - Tap to setup", SCR_W / 2, SCR_H / 2 + 50);
+    splashStatus("WiFi Failed - Tap to setup", RED_ACCENT);
+    Serial.println("[Setup] WiFi connection failed");
     while (true) {
       int tx, ty;
       if (getTouchPoint(tx, ty)) {
@@ -1998,21 +2006,25 @@ void setup() {
     }
   }
 
-  tft.fillRect(0, SCR_H / 2 + 30, SCR_W, 40, BG_COLOR);
-  tft.setTextColor(GREEN_OK, BG_COLOR);
-  tft.drawString("Loading monitors...", SCR_W / 2, SCR_H / 2 + 50);
+  splashStatus("WiFi connected", GREEN_OK);
+  Serial.printf("[Setup] WiFi connected: %s\n", WiFi.localIP().toString().c_str());
+  delay(500);
 
+  splashStatus("Loading monitors...", CYAN_ACCENT);
   if (!fetchMonitoringData()) {
-    tft.fillRect(0, SCR_H / 2 + 30, SCR_W, 40, BG_COLOR);
-    tft.setTextColor(RED_ACCENT, BG_COLOR);
-    tft.drawString("Load failed", SCR_W / 2, SCR_H / 2 + 50);
-    delay(3000);
+    splashStatus("Load failed - continuing...", RED_ACCENT);
+    Serial.println("[Setup] Monitor data fetch failed");
+    delay(2000);
+  } else {
+    splashStatus("Monitors loaded", GREEN_OK);
+    delay(300);
   }
 
-  tft.fillRect(0, SCR_H / 2 + 30, SCR_W, 40, BG_COLOR);
-  tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("Connecting live feed...", SCR_W / 2, SCR_H / 2 + 50);
+  splashStatus("Connecting live feed...", CYAN_ACCENT);
   connectWebSocket();
+  delay(500);
+
+  splashStatus("Ready!", GREEN_OK);
   delay(500);
 
   loadTstatSettings();
