@@ -1,0 +1,317 @@
+/Users/davidlongino/Downloads/mega2560-tft-display/mega2560-tft-display.ino:1:1: error: 'no' does not name a type
+    1 | no /*
+      | ^~
+In file included from /Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_wifi/include/esp_wifi_types_generic.h:13,
+                 from /Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_wifi/include/esp_wifi_types.h:8,
+                 from /Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/WiFi/src/WiFiType.h:28,
+                 from /Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/WiFi/src/WiFi.h:33,
+                 from /Users/davidlongino/Downloads/mega2560-tft-display/mega2560-tft-display.ino:57:
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_wifi/include/esp_wifi_types_generic.h:1129:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+ 1129 | ESP_EVENT_DECLARE_BASE(WIFI_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+In file included from /Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/WiFi/src/WiFiGeneric.h:30,
+                 from /Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/WiFi/src/WiFiSTA.h:30,
+                 from /Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/WiFi/src/WiFi.h:34:
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:47:79: error: 'esp_event_loop_handle_t' has not been declared
+   47 | esp_err_t esp_event_loop_create(const esp_event_loop_args_t *event_loop_args, esp_event_loop_handle_t *event_loop);
+      |                                                                               ^~~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:58:33: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+   58 | esp_err_t esp_event_loop_delete(esp_event_loop_handle_t event_loop);
+      |                                 ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                 esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:107:30: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  107 | esp_err_t esp_event_loop_run(esp_event_loop_handle_t event_loop, TickType_t ticks_to_run);
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~
+      |                              esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:107:77: error: expected primary-expression before 'ticks_to_run'
+  107 | esp_err_t esp_event_loop_run(esp_event_loop_handle_t event_loop, TickType_t ticks_to_run);
+      |                                                                             ^~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:107:89: error: expression list treated as compound expression in initializer [-fpermissive]
+  107 | esp_err_t esp_event_loop_run(esp_event_loop_handle_t event_loop, TickType_t ticks_to_run);
+      |                                                                                         ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:139:38: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  139 | esp_err_t esp_event_handler_register(esp_event_base_t event_base,
+      |                                      ^~~~~~~~~~~~~~~~
+      |                                      esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:140:46: error: expected primary-expression before 'event_id'
+  140 |                                      int32_t event_id,
+      |                                              ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:141:38: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  141 |                                      esp_event_handler_t event_handler,
+      |                                      ^~~~~~~~~~~~~~~~~~~
+      |                                      esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:142:38: error: expected primary-expression before 'void'
+  142 |                                      void *event_handler_arg);
+      |                                      ^~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:142:61: error: expression list treated as compound expression in initializer [-fpermissive]
+  142 |                                      void *event_handler_arg);
+      |                                                             ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:165:43: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  165 | esp_err_t esp_event_handler_register_with(esp_event_loop_handle_t event_loop,
+      |                                           ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                           esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:166:43: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  166 |                                           esp_event_base_t event_base,
+      |                                           ^~~~~~~~~~~~~~~~
+      |                                           esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:167:51: error: expected primary-expression before 'event_id'
+  167 |                                           int32_t event_id,
+      |                                                   ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:168:43: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  168 |                                           esp_event_handler_t event_handler,
+      |                                           ^~~~~~~~~~~~~~~~~~~
+      |                                           esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:169:43: error: expected primary-expression before 'void'
+  169 |                                           void *event_handler_arg);
+      |                                           ^~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:169:66: error: expression list treated as compound expression in initializer [-fpermissive]
+  169 |                                           void *event_handler_arg);
+      |                                                                  ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:212:52: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  212 | esp_err_t esp_event_handler_instance_register_with(esp_event_loop_handle_t event_loop,
+      |                                                    ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                                    esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:213:52: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  213 |                                                    esp_event_base_t event_base,
+      |                                                    ^~~~~~~~~~~~~~~~
+      |                                                    esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:214:60: error: expected primary-expression before 'event_id'
+  214 |                                                    int32_t event_id,
+      |                                                            ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:215:52: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  215 |                                                    esp_event_handler_t event_handler,
+      |                                                    ^~~~~~~~~~~~~~~~~~~
+      |                                                    esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:216:52: error: expected primary-expression before 'void'
+  216 |                                                    void *event_handler_arg,
+      |                                                    ^~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:217:52: error: 'esp_event_handler_instance_t' was not declared in this scope; did you mean 'esp_event_handler_register'?
+  217 |                                                    esp_event_handler_instance_t *instance);
+      |                                                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      |                                                    esp_event_handler_register
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:217:82: error: 'instance' was not declared in this scope
+  217 |                                                    esp_event_handler_instance_t *instance);
+      |                                                                                  ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:217:90: error: expression list treated as compound expression in initializer [-fpermissive]
+  217 |                                                    esp_event_handler_instance_t *instance);
+      |                                                                                          ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:247:47: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  247 | esp_err_t esp_event_handler_instance_register(esp_event_base_t event_base,
+      |                                               ^~~~~~~~~~~~~~~~
+      |                                               esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:248:55: error: expected primary-expression before 'event_id'
+  248 |                                               int32_t event_id,
+      |                                                       ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:249:47: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  249 |                                               esp_event_handler_t event_handler,
+      |                                               ^~~~~~~~~~~~~~~~~~~
+      |                                               esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:250:47: error: expected primary-expression before 'void'
+  250 |                                               void *event_handler_arg,
+      |                                               ^~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:251:47: error: 'esp_event_handler_instance_t' was not declared in this scope; did you mean 'esp_event_handler_instance_register'?
+  251 |                                               esp_event_handler_instance_t *instance);
+      |                                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      |                                               esp_event_handler_instance_register
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:251:77: error: 'instance' was not declared in this scope
+  251 |                                               esp_event_handler_instance_t *instance);
+      |                                                                             ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:251:85: error: expression list treated as compound expression in initializer [-fpermissive]
+  251 |                                               esp_event_handler_instance_t *instance);
+      |                                                                                     ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:274:40: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  274 | esp_err_t esp_event_handler_unregister(esp_event_base_t event_base,
+      |                                        ^~~~~~~~~~~~~~~~
+      |                                        esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:275:48: error: expected primary-expression before 'event_id'
+  275 |                                        int32_t event_id,
+      |                                                ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:276:40: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  276 |                                        esp_event_handler_t event_handler);
+      |                                        ^~~~~~~~~~~~~~~~~~~
+      |                                        esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:276:73: error: expression list treated as compound expression in initializer [-fpermissive]
+  276 |                                        esp_event_handler_t event_handler);
+      |                                                                         ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:294:45: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  294 | esp_err_t esp_event_handler_unregister_with(esp_event_loop_handle_t event_loop,
+      |                                             ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                             esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:295:45: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  295 |                                             esp_event_base_t event_base,
+      |                                             ^~~~~~~~~~~~~~~~
+      |                                             esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:296:53: error: expected primary-expression before 'event_id'
+  296 |                                             int32_t event_id,
+      |                                                     ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:297:45: error: 'esp_event_handler_t' was not declared in this scope; did you mean 'esp_etm_event_handle_t'?
+  297 |                                             esp_event_handler_t event_handler);
+      |                                             ^~~~~~~~~~~~~~~~~~~
+      |                                             esp_etm_event_handle_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:297:78: error: expression list treated as compound expression in initializer [-fpermissive]
+  297 |                                             esp_event_handler_t event_handler);
+      |                                                                              ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:323:54: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  323 | esp_err_t esp_event_handler_instance_unregister_with(esp_event_loop_handle_t event_loop,
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                                      esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:324:54: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  324 |                                                      esp_event_base_t event_base,
+      |                                                      ^~~~~~~~~~~~~~~~
+      |                                                      esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:325:62: error: expected primary-expression before 'event_id'
+  325 |                                                      int32_t event_id,
+      |                                                              ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:326:54: error: 'esp_event_handler_instance_t' was not declared in this scope; did you mean 'esp_event_handler_instance_register'?
+  326 |                                                      esp_event_handler_instance_t instance);
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      |                                                      esp_event_handler_instance_register
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:326:91: error: expression list treated as compound expression in initializer [-fpermissive]
+  326 |                                                      esp_event_handler_instance_t instance);
+      |                                                                                           ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:343:49: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_etm_task_t'?
+  343 | esp_err_t esp_event_handler_instance_unregister(esp_event_base_t event_base,
+      |                                                 ^~~~~~~~~~~~~~~~
+      |                                                 esp_etm_task_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:344:57: error: expected primary-expression before 'event_id'
+  344 |                                                 int32_t event_id,
+      |                                                         ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:345:49: error: 'esp_event_handler_instance_t' was not declared in this scope; did you mean 'esp_event_handler_instance_register'?
+  345 |                                                 esp_event_handler_instance_t instance);
+      |                                                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      |                                                 esp_event_handler_instance_register
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:345:86: error: expression list treated as compound expression in initializer [-fpermissive]
+  345 |                                                 esp_event_handler_instance_t instance);
+      |                                                                                      ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:365:26: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_event_post'?
+  365 | esp_err_t esp_event_post(esp_event_base_t event_base,
+      |                          ^~~~~~~~~~~~~~~~
+      |                          esp_event_post
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:366:34: error: expected primary-expression before 'event_id'
+  366 |                          int32_t event_id,
+      |                                  ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:367:26: error: expected primary-expression before 'const'
+  367 |                          const void *event_data,
+      |                          ^~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:368:33: error: expected primary-expression before 'event_data_size'
+  368 |                          size_t event_data_size,
+      |                                 ^~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:369:37: error: expected primary-expression before 'ticks_to_wait'
+  369 |                          TickType_t ticks_to_wait);
+      |                                     ^~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:369:50: error: expression list treated as compound expression in initializer [-fpermissive]
+  369 |                          TickType_t ticks_to_wait);
+      |                                                  ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:393:29: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  393 | esp_err_t esp_event_post_to(esp_event_loop_handle_t event_loop,
+      |                             ^~~~~~~~~~~~~~~~~~~~~~~
+      |                             esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:394:29: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_event_post_to'?
+  394 |                             esp_event_base_t event_base,
+      |                             ^~~~~~~~~~~~~~~~
+      |                             esp_event_post_to
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:395:37: error: expected primary-expression before 'event_id'
+  395 |                             int32_t event_id,
+      |                                     ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:396:29: error: expected primary-expression before 'const'
+  396 |                             const void *event_data,
+      |                             ^~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:397:36: error: expected primary-expression before 'event_data_size'
+  397 |                             size_t event_data_size,
+      |                                    ^~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:398:40: error: expected primary-expression before 'ticks_to_wait'
+  398 |                             TickType_t ticks_to_wait);
+      |                                        ^~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:398:53: error: expression list treated as compound expression in initializer [-fpermissive]
+  398 |                             TickType_t ticks_to_wait);
+      |                                                     ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:423:30: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_event_post_to'?
+  423 | esp_err_t esp_event_isr_post(esp_event_base_t event_base,
+      |                              ^~~~~~~~~~~~~~~~
+      |                              esp_event_post_to
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:424:38: error: expected primary-expression before 'event_id'
+  424 |                              int32_t event_id,
+      |                                      ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:425:30: error: expected primary-expression before 'const'
+  425 |                              const void *event_data,
+      |                              ^~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:426:37: error: expected primary-expression before 'event_data_size'
+  426 |                              size_t event_data_size,
+      |                                     ^~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:427:41: error: expected primary-expression before '*' token
+  427 |                              BaseType_t *task_unblocked);
+      |                                         ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:427:42: error: 'task_unblocked' was not declared in this scope
+  427 |                              BaseType_t *task_unblocked);
+      |                                          ^~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:427:56: error: expression list treated as compound expression in initializer [-fpermissive]
+  427 |                              BaseType_t *task_unblocked);
+      |                                                        ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:452:33: error: 'esp_event_loop_handle_t' was not declared in this scope; did you mean 'esp_event_loop_args_t'?
+  452 | esp_err_t esp_event_isr_post_to(esp_event_loop_handle_t event_loop,
+      |                                 ^~~~~~~~~~~~~~~~~~~~~~~
+      |                                 esp_event_loop_args_t
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:453:33: error: 'esp_event_base_t' was not declared in this scope; did you mean 'esp_event_post_to'?
+  453 |                                 esp_event_base_t event_base,
+      |                                 ^~~~~~~~~~~~~~~~
+      |                                 esp_event_post_to
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:454:41: error: expected primary-expression before 'event_id'
+  454 |                                 int32_t event_id,
+      |                                         ^~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:455:33: error: expected primary-expression before 'const'
+  455 |                                 const void *event_data,
+      |                                 ^~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:456:40: error: expected primary-expression before 'event_data_size'
+  456 |                                 size_t event_data_size,
+      |                                        ^~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:457:44: error: expected primary-expression before '*' token
+  457 |                                 BaseType_t *task_unblocked);
+      |                                            ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:457:45: error: 'task_unblocked' was not declared in this scope
+  457 |                                 BaseType_t *task_unblocked);
+      |                                             ^~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event.h:457:59: error: expression list treated as compound expression in initializer [-fpermissive]
+  457 |                                 BaseType_t *task_unblocked);
+      |                                                           ^
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_wifi/include/esp_smartconfig.h:35:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+   35 | ESP_EVENT_DECLARE_BASE(SC_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_netif/include/esp_netif_types.h:111:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+  111 | ESP_EVENT_DECLARE_BASE(IP_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_eth/include/esp_eth_com.h:139:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+  139 | ESP_EVENT_DECLARE_BASE(ETH_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/protocomm/include/security/protocomm_security.h:16:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+   16 | ESP_EVENT_DECLARE_BASE(PROTOCOMM_SECURITY_SESSION_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/espressif__network_provisioning/include/network_provisioning/manager.h:24:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+   24 | ESP_EVENT_DECLARE_BASE(NETWORK_PROV_EVENT);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/tools/esp32-libs/3.3.7/include/esp_event/include/esp_event_base.h:16:43: error: 'esp_event_base_t' does not name a type; did you mean 'esp_etm_task_t'?
+   16 | #define ESP_EVENT_DECLARE_BASE(id) extern esp_event_base_t const id
+      |                                           ^~~~~~~~~~~~~~~~
+/Users/davidlongino/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/Network/src/NetworkEvents.h:41:1: note: in expansion of macro 'ESP_EVENT_DECLARE_BASE'
+   41 | ESP_EVENT_DECLARE_BASE(ARDUINO_EVENTS);
+      | ^~~~~~~~~~~~~~~~~~~~~~
+exit status 1
+
+Compilation error: 'no' does not name a type
