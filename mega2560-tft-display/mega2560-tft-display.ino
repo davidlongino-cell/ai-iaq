@@ -60,7 +60,7 @@
 #include <ArduinoJson.h>
 
 #define USER_SETUP_LOADED
-#define ILI9488_DRIVER
+#define ST7796_DRIVER
 #define TFT_WIDTH  320
 #define TFT_HEIGHT 480
 #define TFT_MISO   12
@@ -69,9 +69,9 @@
 #define TFT_CS     15
 #define TFT_DC      2
 #define TFT_RST    -1
-#define TFT_BL     21
+#define TFT_BL     27
 #define TFT_BACKLIGHT_ON HIGH
-#define SPI_FREQUENCY 27000000
+#define SPI_FREQUENCY 40000000
 #define SPI_READ_FREQUENCY 20000000
 #define SPI_TOUCH_FREQUENCY 2500000
 #define LOAD_GLCD
@@ -88,7 +88,7 @@
 #include <Preferences.h>
 #include <SPI.h>
 
-#define BACKLIGHT_PIN 21
+#define BACKLIGHT_PIN 27
 #define TOUCH_CS  33
 #define TOUCH_IRQ 36
 
