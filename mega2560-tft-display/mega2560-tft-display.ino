@@ -223,15 +223,21 @@ void initTouch() {
   Serial.printf("[Touch] XPT2046 ready — IRQ pin %d state: %d\n", TOUCH_IRQ_PIN, digitalRead(TOUCH_IRQ_PIN));
 }
 
+unsigned long lastTouchLog = 0;
 bool getTouchPoint(int &tx, int &ty) {
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  if (p.z < 300) return false;
+  if (millis() - lastTouchLog > 500) {
+    Serial.printf("[Touch] RAW x=%d y=%d z=%d  IRQ=%d\n", p.x, p.y, p.z, digitalRead(TOUCH_IRQ_PIN));
+    lastTouchLog = millis();
+  }
+  if (p.z < 300 || p.z > 4000) return false;
+  if (p.x < 100 || p.x > 3900 || p.y < 100 || p.y > 3900) return false;
   tx = map(p.x, 200, 3800, 0, SCR_W);
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
+  Serial.printf("[Touch] -> screen(%d,%d)\n", tx, ty);
   return true;
 }
 
