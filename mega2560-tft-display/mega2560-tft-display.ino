@@ -219,7 +219,6 @@ void initTouch() {
   Serial.println("[Touch] Initializing XPT2046 (HSPI shared with display)...");
   pinMode(TOUCH_CS_PIN, OUTPUT);
   digitalWrite(TOUCH_CS_PIN, HIGH);
-  touchSPI.begin(14, 12, 13, TOUCH_CS_PIN);
   ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
