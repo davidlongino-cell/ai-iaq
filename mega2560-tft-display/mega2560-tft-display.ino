@@ -71,7 +71,9 @@
 #define TFT_BL     27
 #define TFT_BACKLIGHT_ON HIGH
 #define USE_HSPI_PORT
+#define TOUCH_CS   33
 #define SPI_FREQUENCY 40000000
+#define SPI_TOUCH_FREQUENCY 2500000
 #define LOAD_GLCD
 #define LOAD_FONT2
 #define LOAD_FONT4
@@ -82,19 +84,10 @@
 #define SMOOTH_FONT
 
 #include <TFT_eSPI.h>
-#include <XPT2046_Touchscreen.h>
 #include <Preferences.h>
 #include <SPI.h>
 
 #define BACKLIGHT_PIN 27
-#define TOUCH_CS   33
-#define TOUCH_IRQ  36
-#define TOUCH_MOSI 32
-#define TOUCH_MISO 35
-#define TOUCH_CLK  25
-
-SPIClass touchSPI(VSPI);
-XPT2046_Touchscreen ts(TOUCH_CS);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
@@ -105,7 +98,7 @@ int demoFilterStage      = 0;
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
 
-bool touchReady = false;
+bool touchReady = true;
 
 #define SCR_W 480
 #define SCR_H 320
@@ -241,27 +234,23 @@ float readRoomHumidity() {
 }
 
 // ============================================================
-//  Resistive Touch — XPT2046
+//  Resistive Touch — TFT_eSPI built-in XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 resistive touch...");
-  touchSPI.begin(TOUCH_CLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
-  ts.begin(touchSPI);
-  ts.setRotation(1);
-  touchReady = true;
-  Serial.println("[Touch] XPT2046 ready");
+  Serial.println("[Touch] Initializing built-in touch (TFT_eSPI)...");
+  uint16_t calData[5] = { 300, 3600, 300, 3600, 1 };
+  tft.setTouch(calData);
+  Serial.println("[Touch] Ready (built-in TFT_eSPI touch)");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
-  if (!touchReady) return false;
-  if (!ts.touched()) return false;
-  TS_Point p = ts.getPoint();
-  if (p.z < 300) return false;
-  tx = map(p.x, 200, 3800, 0, SCR_W);
-  ty = map(p.y, 200, 3800, 0, SCR_H);
+  uint16_t ux, uy;
+  if (!tft.getTouch(&ux, &uy, 600)) return false;
+  tx = (int)ux;
+  ty = (int)uy;
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
+  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
   return true;
 }
 
