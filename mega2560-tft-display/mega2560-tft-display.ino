@@ -1920,22 +1920,10 @@ void setup() {
   Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Capacitive Touch) Starting...");
 
   tft.init();
-  tft.invertDisplay(true);
   tft.setRotation(1);
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
   Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
-
-  Serial.println("[Display] Color test: RED...");
-  tft.fillScreen(TFT_RED);
-  delay(1000);
-  Serial.println("[Display] Color test: BLUE...");
-  tft.fillScreen(TFT_BLUE);
-  delay(1000);
-  Serial.println("[Display] Color test: BLACK...");
-  tft.fillScreen(TFT_BLACK);
-  delay(1000);
-  Serial.println("[Display] Color test done, drawing splash...");
 
   drawSplashScreen();
   tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
