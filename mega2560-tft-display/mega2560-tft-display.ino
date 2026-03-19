@@ -68,7 +68,7 @@
 #define TFT_SCLK   14
 #define TFT_CS     15
 #define TFT_DC      2
-#define TFT_RST    12
+#define TFT_RST    -1
 #define TFT_BL     27
 #define TFT_BACKLIGHT_ON HIGH
 #define SPI_FREQUENCY 40000000
