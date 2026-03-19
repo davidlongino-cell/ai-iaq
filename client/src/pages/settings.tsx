@@ -4,7 +4,7 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/theme-provider";
-import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug, BookOpen, ChevronRight, X, UserPlus, Trash2, Users, Shield } from "lucide-react";
+import { Moon, Sun, Info, Thermometer, Activity, Smartphone, FileUp, Upload, Download, Bluetooth, Wifi, Radio, CheckCircle2, Circle, Briefcase, Loader2, ExternalLink, Unplug, BookOpen, ChevronRight, X, UserPlus, Trash2, Users, Shield, Settings2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { resolveUrl, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -324,13 +324,33 @@ export default function Settings() {
                   </div>
                   <div>
                     <p className="text-sm font-medium">Fieldpiece Instruments</p>
-                    <p className="text-[11px] text-muted-foreground">SMAN series, SC series, Job Link probes</p>
+                    <p className="text-[11px] text-muted-foreground">SMAN manifolds, wireless probes, clamp meters</p>
                   </div>
                 </div>
-                <Badge variant="outline" className="text-[10px] border-muted text-muted-foreground" data-testid="badge-fieldpiece-status">
-                  <Circle className="w-3 h-3 mr-1" />
-                  Coming Soon
+                <Badge variant="outline" className="text-[10px] border-orange-500/50 text-orange-600" data-testid="badge-fieldpiece-status">
+                  <CheckCircle2 className="w-3 h-3 mr-1" />
+                  BLE Ready
                 </Badge>
+              </div>
+              <div className="p-3 space-y-2">
+                <div className="flex items-start gap-2">
+                  <Bluetooth className="w-3.5 h-3.5 text-orange-500 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium">Direct BLE Connection</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Connects directly to Fieldpiece instruments via Bluetooth. Tap <strong>Fieldpiece Live</strong> in the gauges session to scan and auto-connect.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Settings2 className="w-3.5 h-3.5 text-orange-500 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium">Supported Models</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      SMAN480/460/380/360, SDP2, SRP2, SDT2, SPK2, SMDK7, SAX5, STA2, SC680/480/260, and more Job Link wireless instruments.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
 

@@ -1433,9 +1433,12 @@ export default function Readings() {
               </Alert>
             )}
             <Tabs defaultValue="testo" className="w-full">
-              <TabsList className="grid w-full grid-cols-5">
+              <TabsList className="grid w-full grid-cols-6">
                 <TabsTrigger value="testo" data-testid="tab-import-testo">
                   <ArrowLeftRight className="w-3 h-3 mr-1" /> Testo
+                </TabsTrigger>
+                <TabsTrigger value="fieldpiece" data-testid="tab-import-fieldpiece">
+                  <Bluetooth className="w-3 h-3 mr-1" /> FP
                 </TabsTrigger>
                 <TabsTrigger value="ble" data-testid="tab-import-ble">
                   <Bluetooth className="w-3 h-3 mr-1" /> BLE
@@ -1626,6 +1629,51 @@ export default function Readings() {
                     All readings auto-convert from metric to imperial.
                   </AlertDescription>
                 </Alert>
+              </TabsContent>
+
+              <TabsContent value="fieldpiece" className="space-y-3 mt-3">
+                <p className="text-xs text-muted-foreground">
+                  Connect to Fieldpiece wireless instruments via Bluetooth. SMAN manifolds, wireless probes (SDP2, SDT2, SAX5), and clamp meters are supported.
+                </p>
+
+                <div className="rounded-md border p-4 space-y-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Bluetooth className="w-4 h-4 text-orange-500" />
+                      <p className="text-xs font-semibold">Fieldpiece Job Link Wireless Instruments</p>
+                    </div>
+                    <div className="rounded-md bg-muted/30 p-3 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-orange-500/10 text-orange-500 font-bold text-[10px] shrink-0 mt-0.5">1</div>
+                        <p className="text-xs text-muted-foreground">Turn on your Fieldpiece instrument (SMAN, SDP2, SDT2, etc.)</p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-orange-500/10 text-orange-500 font-bold text-[10px] shrink-0 mt-0.5">2</div>
+                        <p className="text-xs text-muted-foreground">Go to the <strong>Live Gauges</strong> session and tap <strong>Fieldpiece Live</strong></p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-orange-500/10 text-orange-500 font-bold text-[10px] shrink-0 mt-0.5">3</div>
+                        <p className="text-xs text-muted-foreground">The app scans for nearby Fieldpiece devices and connects automatically</p>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <div className="flex items-center justify-center w-5 h-5 rounded-full bg-orange-500/10 text-orange-500 font-bold text-[10px] shrink-0 mt-0.5">4</div>
+                        <p className="text-xs text-muted-foreground">Assign each probe to the correct measurement (suction, liquid, etc.)</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t pt-3">
+                    <p className="text-xs font-semibold mb-2">Supported Instruments</p>
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px] text-muted-foreground">
+                      <div><strong>Manifolds:</strong> SMAN480, 460, 380, 360</div>
+                      <div><strong>Pressure:</strong> SDP2, SRP2, SDMN6</div>
+                      <div><strong>Temperature:</strong> SDT2, SDT1, SPK2, SMDK7</div>
+                      <div><strong>Psychrometer:</strong> SAX5, SAX3</div>
+                      <div><strong>Anemometer:</strong> STA2, STA1</div>
+                      <div><strong>Electrical:</strong> SC680, SC480, SC260</div>
+                    </div>
+                  </div>
+                </div>
               </TabsContent>
 
               <TabsContent value="ble" className="space-y-3 mt-3">

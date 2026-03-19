@@ -62,7 +62,8 @@ import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative, PROBE_ASSIGNMENT_LABELS, type ProbeAssignment } from "@/lib/testo-ble";
-import { Wifi, WifiOff, Smartphone } from "lucide-react";
+import { scanForFieldpieceDevices, stopScan as fpStopScan, connectAndSubscribe as fpConnectAndSubscribe, disconnectProbe as fpDisconnect, identifyFieldpieceModel, FP_ASSIGNMENT_LABELS, getAssignmentOptionsForCategory, mapFieldpieceReadingsToFields, FIELDPIECE_MODEL_PATTERNS, type FieldpieceProbe, type FieldpieceAssignment } from "@/lib/fieldpiece-ble";
+import { Wifi, WifiOff, Smartphone, Bluetooth } from "lucide-react";
 
 function AnalogGauge({
   value,
@@ -492,6 +493,15 @@ export default function Gauges() {
   const probeAssignmentsRef = useRef<Record<string, ProbeAssignment>>({});
   const [showProbeConfig, setShowProbeConfig] = useState(false);
 
+  const [fpLive, setFpLive] = useState<Record<string, number>>({});
+  const [fpActive, setFpActive] = useState(false);
+  const [fpStatus, setFpStatus] = useState<"idle" | "scanning" | "connected" | "unavailable">("idle");
+  const [fpProbes, setFpProbes] = useState<FieldpieceProbe[]>([]);
+  const [fpAssignments, setFpAssignments] = useState<Record<string, FieldpieceAssignment>>({});
+  const fpAssignmentsRef = useRef<Record<string, FieldpieceAssignment>>({});
+  const [showFpConfig, setShowFpConfig] = useState(false);
+  const fpActiveRef = useRef(false);
+
   const checkWarranty = async (unitType: "outdoor" | "indoor") => {
     if (!session) return;
     const make = unitType === "outdoor" ? session.outdoorUnitMake : session.indoorUnitMake;
@@ -851,6 +861,86 @@ export default function Gauges() {
     };
   }, []);
 
+  const startFieldpieceScan = useCallback(async () => {
+    setFpStatus("scanning");
+    setFpProbes([]);
+    fpActiveRef.current = true;
+
+    try {
+      const foundProbes: FieldpieceProbe[] = [];
+      await scanForFieldpieceDevices((probe) => {
+        if (!fpActiveRef.current) return;
+        foundProbes.push(probe);
+        setFpProbes([...foundProbes]);
+      }, 12000);
+
+      setTimeout(async () => {
+        if (!fpActiveRef.current) return;
+        if (foundProbes.length === 0) {
+          setFpStatus("unavailable");
+          setTimeout(() => { if (!fpActiveRef.current) setFpStatus("idle"); }, 3000);
+          return;
+        }
+
+        let anyConnected = false;
+        for (const probe of foundProbes) {
+          if (!fpActiveRef.current) break;
+          const ok = await fpConnectAndSubscribe(probe, (readings) => {
+            setFpLive(prev => {
+              const merged = { ...prev, ...readings };
+              if (selectedSessionId) {
+                sendWsMessage({ type: "fieldpiece_live_update", data: merged, sessionId: selectedSessionId });
+              }
+              return merged;
+            });
+          });
+          if (ok) {
+            probe.connected = true;
+            anyConnected = true;
+            setFpProbes(prev => prev.map(p => p.deviceId === probe.deviceId ? { ...p, connected: true } : p));
+          }
+        }
+
+        if (anyConnected) {
+          setFpStatus("connected");
+          setFpActive(true);
+          setShowFpConfig(true);
+        } else {
+          setFpStatus("unavailable");
+          setTimeout(() => { if (!fpActiveRef.current) setFpStatus("idle"); }, 3000);
+        }
+      }, 13000);
+    } catch (err: any) {
+      console.error("[Fieldpiece] Scan error:", err);
+      setFpStatus("unavailable");
+      setTimeout(() => setFpStatus("idle"), 3000);
+      toast({ title: "Fieldpiece scan failed", description: err?.message || "Check Bluetooth", variant: "destructive" });
+    }
+  }, [selectedSessionId, toast]);
+
+  const stopFieldpieceLive = useCallback(async () => {
+    fpActiveRef.current = false;
+    setFpActive(false);
+    setFpStatus("idle");
+    setFpLive({});
+    setShowFpConfig(false);
+    try { await fpStopScan(); } catch {}
+    for (const probe of fpProbes) {
+      if (probe.connected) {
+        try { await fpDisconnect(probe.deviceId); } catch {}
+      }
+    }
+    setFpProbes([]);
+    setFpAssignments({});
+    fpAssignmentsRef.current = {};
+  }, [fpProbes]);
+
+  useEffect(() => {
+    return () => {
+      fpActiveRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!selectedSessionId) return;
     subscribeToSession(selectedSessionId, "viewer");
@@ -1022,12 +1112,20 @@ export default function Gauges() {
     return "pass";
   };
 
-  const liveReading = latestReading ? {
-    ...latestReading,
+  const instrumentLive = {
     ...(testoLiveActive ? Object.fromEntries(
       Object.entries(testoLive).filter(([, v]) => v != null).map(([k, v]) => [k, v])
     ) : {}),
-  } : (testoLiveActive && Object.keys(testoLive).length > 0 ? testoLive as any : null);
+    ...(fpActive ? Object.fromEntries(
+      Object.entries(fpLive).filter(([, v]) => v != null).map(([k, v]) => [k, v])
+    ) : {}),
+  };
+  const hasInstrumentData = Object.keys(instrumentLive).length > 0;
+
+  const liveReading = latestReading ? {
+    ...latestReading,
+    ...instrumentLive,
+  } : (hasInstrumentData ? instrumentLive as any : null);
 
   const lowSatTemp = liveReading?.evaporatingTemp ?? (liveReading?.lowPressure != null && session ? getSatTemp(liveReading.lowPressure, session.refrigerantType) : null);
   const highSatTemp = liveReading?.condensingTemp ?? (liveReading?.highPressure != null && session ? getSatTemp(liveReading.highPressure, session.refrigerantType) : null);
@@ -1054,7 +1152,7 @@ export default function Gauges() {
   const tempSplitStatus = getStatus(tempSplit, 12, 24, 16, 20);
 
   const renderTabContent = () => {
-    if (!latestReading && !testoLiveActive && activeTab !== "info") {
+    if (!latestReading && !testoLiveActive && !fpActive && activeTab !== "info") {
       return (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-8">
@@ -1744,9 +1842,15 @@ export default function Gauges() {
                   TESTO LIVE
                 </span>
               )}
+              {fpActive && fpStatus === "connected" && (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-medium text-orange-600">
+                  <Bluetooth className="w-3 h-3" />
+                  FIELDPIECE
+                </span>
+              )}
             </div>
 
-            <div className="flex justify-center mb-1">
+            <div className="flex flex-wrap justify-center gap-1 mb-1">
               <Button
                 type="button"
                 variant={testoLiveActive ? "destructive" : "outline"}
@@ -1759,11 +1863,30 @@ export default function Gauges() {
                 {testoLiveStatus === "checking" ? (
                   <><Loader2 className="w-3 h-3 animate-spin" /> Connecting...</>
                 ) : testoLiveActive ? (
-                  <><WifiOff className="w-3 h-3" /> Stop Testo Live</>
+                  <><WifiOff className="w-3 h-3" /> Stop Testo</>
                 ) : testoLiveStatus === "unavailable" ? (
-                  <><WifiOff className="w-3 h-3" /> Testo App Not Found</>
+                  <><WifiOff className="w-3 h-3" /> Testo Not Found</>
                 ) : (
-                  <><Wifi className="w-3 h-3" /> Testo Live Gauges</>
+                  <><Wifi className="w-3 h-3" /> Testo Live</>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant={fpActive ? "destructive" : "outline"}
+                size="sm"
+                className="h-7 text-[10px] gap-1"
+                onClick={fpActive ? stopFieldpieceLive : startFieldpieceScan}
+                disabled={fpStatus === "scanning"}
+                data-testid="button-gauges-fieldpiece-live"
+              >
+                {fpStatus === "scanning" ? (
+                  <><Loader2 className="w-3 h-3 animate-spin" /> Scanning...</>
+                ) : fpActive ? (
+                  <><WifiOff className="w-3 h-3" /> Stop Fieldpiece</>
+                ) : fpStatus === "unavailable" ? (
+                  <><Bluetooth className="w-3 h-3" /> No Fieldpiece Found</>
+                ) : (
+                  <><Bluetooth className="w-3 h-3" /> Fieldpiece Live</>
                 )}
               </Button>
               {testoLiveActive && testoProbes.length > 0 && (
@@ -1776,7 +1899,20 @@ export default function Gauges() {
                   data-testid="button-probe-config"
                 >
                   <Settings2 className="w-3 h-3" />
-                  {showProbeConfig ? "Hide" : "Assign"} Probes ({testoProbes.length})
+                  {showProbeConfig ? "Hide" : "Assign"} Testo ({testoProbes.length})
+                </Button>
+              )}
+              {fpActive && fpProbes.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-[10px] gap-1"
+                  onClick={() => setShowFpConfig(!showFpConfig)}
+                  data-testid="button-fp-probe-config"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  {showFpConfig ? "Hide" : "Assign"} FP ({fpProbes.filter(p => p.connected).length})
                 </Button>
               )}
             </div>
@@ -1835,6 +1971,60 @@ export default function Gauges() {
                   <div className="mt-3 pt-2 border-t border-border/50">
                     <p className="text-[10px] text-muted-foreground mb-1">Assignments are saved automatically and will be recognized next time.</p>
                   </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {showFpConfig && fpActive && fpProbes.length > 0 && (
+              <Card className="mx-2 mb-2">
+                <CardContent className="p-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Fieldpiece Probe Assignments</p>
+                  <p className="text-[10px] text-muted-foreground mb-3">Assign each probe to the measurement it's reading</p>
+                  {fpProbes.map((probe) => {
+                    const fpInfo = identifyFieldpieceModel(probe.name);
+                    const category = fpInfo?.category || "unknown";
+                    const currentAssignment = fpAssignments[probe.deviceId] || "auto";
+                    const options = getAssignmentOptionsForCategory(category);
+
+                    const readingEntries = Object.entries(probe.readings).filter(([k, v]) => typeof v === "number" && !k.startsWith("_raw"));
+                    const displayVal = readingEntries.length > 0
+                      ? readingEntries.slice(0, 2).map(([k, v]) => `${k.replace(/_/g, " ")}: ${(v as number).toFixed(1)}`).join(" · ")
+                      : probe.connected ? "Waiting for data..." : "Not connected";
+
+                    return (
+                      <div key={probe.deviceId} className="flex items-center gap-2 mb-2 last:mb-0" data-testid={`fp-probe-row-${probe.deviceId}`}>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1">
+                            <p className="text-xs font-medium truncate">{probe.label}</p>
+                            {probe.connected && <span className="text-[9px] text-green-500 font-medium">CONNECTED</span>}
+                            {!probe.connected && <span className="text-[9px] text-yellow-500 font-medium">PENDING</span>}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground truncate">{displayVal}</p>
+                        </div>
+                        <select
+                          className="text-[11px] bg-background border rounded px-2 py-1 min-w-[130px]"
+                          value={currentAssignment}
+                          onChange={(e) => {
+                            const newVal = e.target.value as FieldpieceAssignment;
+                            const newAssignments = { ...fpAssignments, [probe.deviceId]: newVal };
+                            setFpAssignments(newAssignments);
+                            fpAssignmentsRef.current = newAssignments;
+                          }}
+                          data-testid={`select-fp-probe-${probe.deviceId}`}
+                        >
+                          {options.map(opt => (
+                            <option key={opt} value={opt}>{FP_ASSIGNMENT_LABELS[opt]}</option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                  {fpStatus === "scanning" && (
+                    <div className="flex items-center gap-2 mt-2 text-[10px] text-muted-foreground">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Scanning for more instruments...
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             )}

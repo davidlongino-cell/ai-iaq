@@ -1564,7 +1564,7 @@ void drawTstatFanSelect() {
 
 bool handleThermostatTouch(int tx, int ty) {
   if (tstatScreen == TSTAT_MODE_SELECT) {
-    int btnW = 220, btnH = 48, startX = (SCR_W - btnW) / 2, gap = 10, y = 60;
+    int btnW = 200, btnH = 44, startX = (SCR_W - btnW) / 2, gap = 10, y = 55;
     SystemMode modes[] = { MODE_COOL, MODE_HEAT, MODE_AUTO, MODE_OFF };
     for (int i = 0; i < 4; i++) {
       if (tx >= startX && tx < startX + btnW && ty >= y && ty < y + btnH) {
@@ -1574,23 +1574,23 @@ bool handleThermostatTouch(int tx, int ty) {
       }
       y += btnH + gap;
     }
-    if (ty >= SCR_H - 42 && ty < SCR_H - 12 && tx >= (SCR_W-100)/2 && tx < (SCR_W+100)/2) {
+    if (ty >= SCR_H - 40 && ty < SCR_H - 12 && tx >= (SCR_W-100)/2 && tx < (SCR_W+100)/2) {
       tstatScreen = TSTAT_MAIN; tstatFrameDrawn = false; drawThermostatPage(); return true;
     }
     return true;
   }
 
   if (tstatScreen == TSTAT_FAN_SELECT) {
-    int btnW = 220, btnH = 56, startX = (SCR_W - btnW) / 2, gap = 20;
-    if (tx >= startX && tx < startX + btnW && ty >= 75 && ty < 75 + btnH) {
+    int btnW = 200, btnH = 56, startX = (SCR_W - btnW) / 2, gap = 20;
+    if (tx >= startX && tx < startX + btnW && ty >= 70 && ty < 70 + btnH) {
       tstat.fanMode = FAN_AUTO; saveTstatSettings();
       tstatScreen = TSTAT_MAIN; tstatFrameDrawn = false; drawThermostatPage(); return true;
     }
-    if (tx >= startX && tx < startX + btnW && ty >= 75 + btnH + gap && ty < 75 + 2*btnH + gap) {
+    if (tx >= startX && tx < startX + btnW && ty >= 70 + btnH + gap && ty < 70 + 2*btnH + gap) {
       tstat.fanMode = FAN_ON; saveTstatSettings();
       tstatScreen = TSTAT_MAIN; tstatFrameDrawn = false; drawThermostatPage(); return true;
     }
-    if (ty >= SCR_H - 42 && ty < SCR_H - 12 && tx >= (SCR_W-100)/2 && tx < (SCR_W+100)/2) {
+    if (ty >= SCR_H - 40 && ty < SCR_H - 12 && tx >= (SCR_W-100)/2 && tx < (SCR_W+100)/2) {
       tstatScreen = TSTAT_MAIN; tstatFrameDrawn = false; drawThermostatPage(); return true;
     }
     return true;
