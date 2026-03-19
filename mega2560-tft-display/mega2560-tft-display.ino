@@ -1,7 +1,7 @@
 /*
  * AI IAQ - ESP32 + HiLetgo 3.5" TFT Customer Home Monitor
  * 
- * Customer-facing live HVAC status display — full-featured with capacitive
+ * Customer-facing live HVAC status display — full-featured with resistive
  * touchscreen. Same features as the CYD version but for the larger 480x320 screen:
  *   - Touch-based WiFi setup with on-screen keyboard
  *   - Customer search & selection
@@ -63,23 +63,17 @@
 #define ILI9488_DRIVER
 #define TFT_WIDTH  320
 #define TFT_HEIGHT 480
-#define TFT_PARALLEL_8_BIT
-#define TFT_D0   12
-#define TFT_D1   13
-#define TFT_D2   26
-#define TFT_D3   25
-#define TFT_D4   17
-#define TFT_D5   16
-#define TFT_D6   27
-#define TFT_D7   14
-#define TFT_CS   33
-#define TFT_DC   15
-#define TFT_WR    4
-#define TFT_RD    2
-#define TFT_RST  32
-#define TFT_BL   21
+#define TFT_MISO   12
+#define TFT_MOSI   13
+#define TFT_SCLK   14
+#define TFT_CS     15
+#define TFT_DC      2
+#define TFT_RST    -1
+#define TFT_BL     21
 #define TFT_BACKLIGHT_ON HIGH
 #define SPI_FREQUENCY 27000000
+#define SPI_READ_FREQUENCY 20000000
+#define SPI_TOUCH_FREQUENCY 2500000
 #define LOAD_GLCD
 #define LOAD_FONT2
 #define LOAD_FONT4
@@ -90,10 +84,16 @@
 #define SMOOTH_FONT
 
 #include <TFT_eSPI.h>
-#include <Wire.h>
+#include <XPT2046_Touchscreen.h>
 #include <Preferences.h>
+#include <SPI.h>
 
 #define BACKLIGHT_PIN 21
+#define TOUCH_CS  33
+#define TOUCH_IRQ 36
+
+SPIClass touchSPI(VSPI);
+XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
@@ -104,18 +104,7 @@ int demoFilterStage      = 0;
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
 
-#define TOUCH_SDA  18
-#define TOUCH_SCL  19
-#define TOUCH_INT  34
-#define TOUCH_RST  -1
-
-#define FT6236_ADDR 0x38
-#define GT911_ADDR1 0x5D
-#define GT911_ADDR2 0x14
-
-enum TouchChip { TOUCH_NONE, TOUCH_FT6236, TOUCH_GT911 };
-TouchChip touchChip = TOUCH_NONE;
-uint8_t touchAddr = 0;
+bool touchReady = false;
 
 #define SCR_W 480
 #define SCR_H 320
@@ -251,141 +240,26 @@ float readRoomHumidity() {
 }
 
 // ============================================================
-//  Capacitive Touch — auto-detect FT6236 / GT911
+//  Resistive Touch — XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing I2C...");
-  Wire.begin(TOUCH_SDA, TOUCH_SCL);
-  Wire.setClock(100000);
-  delay(50);
-
-  if (TOUCH_INT >= 0) {
-    pinMode(TOUCH_INT, INPUT);
-  }
-
-  Serial.println("[Touch] Scanning for touch controller...");
-
-  Wire.beginTransmission(FT6236_ADDR);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_FT6236;
-    touchAddr = FT6236_ADDR;
-    Serial.println("[Touch] FT6236 detected at 0x38");
-    return;
-  }
-
-  Wire.beginTransmission(GT911_ADDR1);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_GT911;
-    touchAddr = GT911_ADDR1;
-    Serial.println("[Touch] GT911 detected at 0x5D");
-    return;
-  }
-
-  Wire.beginTransmission(GT911_ADDR2);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_GT911;
-    touchAddr = GT911_ADDR2;
-    Serial.printf("[Touch] GT911 detected at 0x%02X\n", GT911_ADDR2);
-    return;
-  }
-
-  Serial.println("[Touch] Not found at defaults. Full I2C bus scan...");
-  for (uint8_t addr = 1; addr < 127; addr++) {
-    Wire.beginTransmission(addr);
-    if (Wire.endTransmission() == 0) {
-      Serial.printf("[I2C] Device at 0x%02X\n", addr);
-      if (addr == 0x38 || addr == 0x48) {
-        touchChip = TOUCH_FT6236; touchAddr = addr;
-        Serial.printf("[Touch] Using FT6236 mode at 0x%02X\n", addr); return;
-      } else if (addr == 0x5D || addr == 0x14) {
-        touchChip = TOUCH_GT911; touchAddr = addr;
-        Serial.printf("[Touch] Using GT911 mode at 0x%02X\n", addr); return;
-      }
-    }
-  }
-  Serial.println("[Touch] No touch controller found. Touch disabled — setup via Serial.");
-}
-
-bool readFT6236(int &tx, int &ty) {
-  Wire.beginTransmission(touchAddr);
-  Wire.write(0x02);
-  Wire.endTransmission(false);
-  Wire.requestFrom(touchAddr, (uint8_t)5);
-
-  if (Wire.available() < 5) return false;
-  uint8_t touches = Wire.read() & 0x0F;
-  if (touches == 0 || touches > 2) return false;
-
-  uint8_t xH = Wire.read();
-  uint8_t xL = Wire.read();
-  uint8_t yH = Wire.read();
-  uint8_t yL = Wire.read();
-
-  int rawX = ((xH & 0x0F) << 8) | xL;
-  int rawY = ((yH & 0x0F) << 8) | yL;
-
-  tx = rawX;
-  ty = rawY;
-
-  if (tx >= SCR_W) { int tmp = tx; tx = ty; ty = tmp; }
-  if (tx >= SCR_W) tx = SCR_W - 1 - (tx % SCR_W);
-  if (ty >= SCR_H) ty = SCR_H - 1 - (ty % SCR_H);
-
-  tx = constrain(tx, 0, SCR_W - 1);
-  ty = constrain(ty, 0, SCR_H - 1);
-  return true;
-}
-
-bool readGT911(int &tx, int &ty) {
-  Wire.beginTransmission(touchAddr);
-  Wire.write(0x81);
-  Wire.write(0x4E);
-  Wire.endTransmission(false);
-  Wire.requestFrom(touchAddr, (uint8_t)1);
-
-  if (!Wire.available()) return false;
-  uint8_t status = Wire.read();
-
-  if (!(status & 0x80)) return false;
-  uint8_t touches = status & 0x0F;
-
-  Wire.beginTransmission(touchAddr);
-  Wire.write(0x81);
-  Wire.write(0x4E);
-  Wire.write(0x00);
-  Wire.endTransmission();
-
-  if (touches == 0 || touches > 5) return false;
-
-  Wire.beginTransmission(touchAddr);
-  Wire.write(0x81);
-  Wire.write(0x50);
-  Wire.endTransmission(false);
-  Wire.requestFrom(touchAddr, (uint8_t)4);
-
-  if (Wire.available() < 4) return false;
-  uint8_t xL = Wire.read();
-  uint8_t xH = Wire.read();
-  uint8_t yL = Wire.read();
-  uint8_t yH = Wire.read();
-
-  tx = (xH << 8) | xL;
-  ty = (yH << 8) | yL;
-
-  tx = constrain(tx, 0, SCR_W - 1);
-  ty = constrain(ty, 0, SCR_H - 1);
-  return true;
+  Serial.println("[Touch] Initializing XPT2046 resistive touch...");
+  ts.begin();
+  ts.setRotation(1);
+  touchReady = true;
+  Serial.println("[Touch] XPT2046 ready");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
-  if (touchChip == TOUCH_NONE) return false;
-  bool result;
-  if (touchChip == TOUCH_FT6236) result = readFT6236(tx, ty);
-  else result = readGT911(tx, ty);
-  if (result) {
-    Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
-  }
-  return result;
+  if (!touchReady) return false;
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  tx = map(p.x, 200, 3800, 0, SCR_W);
+  ty = map(p.y, 200, 3800, 0, SCR_H);
+  tx = constrain(tx, 0, SCR_W - 1);
+  ty = constrain(ty, 0, SCR_H - 1);
+  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
+  return true;
 }
 
 bool waitForRelease() {
@@ -2031,7 +1905,7 @@ void checkSerialCommands() {
   } else if (cmd == "status") {
     Serial.printf("[Status] WiFi: %s | WS: %s | Touch: %s | Customer: %s | Devices: %d\n",
       WiFi.status() == WL_CONNECTED ? "yes" : "no", wsConnected ? "yes" : "no",
-      touchChip == TOUCH_FT6236 ? "FT6236" : touchChip == TOUCH_GT911 ? "GT911" : "NONE",
+      touchReady ? "XPT2046" : "NONE",
       savedCustName, monitor.deviceCount);
   } else if (cmd == "help") {
     Serial.println("[Commands] reset — clear config | status — show state | help");
