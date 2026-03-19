@@ -13,45 +13,19 @@
  *
  * Hardware:
  *   - ESP32-WROOM-32E (or any ESP32 dev board)
- *   - HiLetgo 3.5" TFT LCD ILI9486/ILI9488 480x320
- *     8-bit parallel display + capacitive touch (I2C: FT6236 or GT911)
+ *   - ESP32 3.5" TFT LCD ST7796U 480x320
+ *     SPI display + resistive touch (XPT2046)
  *
  * Libraries required:
  *   - TFT_eSPI by Bodmer (configure User_Setup.h — see below)
  *   - ArduinoWebsockets by Gil Maimon
  *   - ArduinoJson by Benoit Blanchon
- *   - Wire.h (built-in, for I2C touch)
+ *   - XPT2046_Touchscreen (for resistive touch)
  *
- * TFT_eSPI User_Setup.h configuration for 8-bit parallel ILI9486:
- *     #define ILI9486_DRIVER
- *     // or #define ILI9488_DRIVER   (try both if colors look wrong)
- *     #define TFT_WIDTH  320
- *     #define TFT_HEIGHT 480
- *     #define TFT_PARALLEL_8_BIT
- *     #define TFT_D0   12
- *     #define TFT_D1   13
- *     #define TFT_D2   26
- *     #define TFT_D3   25
- *     #define TFT_D4   17
- *     #define TFT_D5   16
- *     #define TFT_D6   27
- *     #define TFT_D7   14
- *     #define TFT_CS   33
- *     #define TFT_DC   15
- *     #define TFT_WR    4
- *     #define TFT_RD    2
- *     #define TFT_RST  32
- *     #define SPI_FREQUENCY 40000000
+ * Display config (ST7796U SPI, defined inline via USER_SETUP_LOADED):
+ *     MOSI=13, SCLK=14, CS=15, DC=2, RST=-1, BL=27
  *
- * Capacitive touch wiring (I2C):
- *     Touch SDA → GPIO 18
- *     Touch SCL → GPIO 19
- *     Touch INT → GPIO 34 (optional, input-only pin)
- *     Touch RST → not used (tie to 3.3V if present)
- *
- * Auto-detects FT6236 (addr 0x38) or GT911 (addr 0x5D/0x14).
- *
- * Serial commands: reset, status, help
+ * Serial commands: reset, status, touchtest, help
  */
 
 #include <WiFi.h>
