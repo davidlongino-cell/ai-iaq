@@ -66,7 +66,7 @@
 #define TOUCH_CS_PIN    33
 #define TOUCH_IRQ_PIN   36
 
-XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
+XPT2046_Touchscreen ts(TOUCH_CS_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
@@ -213,31 +213,29 @@ float readRoomHumidity() {
 }
 
 // ============================================================
-//  Resistive Touch — XPT2046 (same as CYD, VSPI bus)
+//  Resistive Touch — XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 (HSPI shared with display)...");
+  Serial.println("[Touch] Initializing XPT2046...");
   ts.begin();
   ts.setRotation(1);
   touchReady = true;
-  Serial.printf("[Touch] XPT2046 ready — IRQ pin %d state: %d\n", TOUCH_IRQ_PIN, digitalRead(TOUCH_IRQ_PIN));
+  Serial.println("[Touch] XPT2046 ready");
 }
 
-unsigned long lastTouchLog = 0;
 bool getTouchPoint(int &tx, int &ty) {
+  static unsigned long lastValidTouch = 0;
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  if (millis() - lastTouchLog > 500) {
-    Serial.printf("[Touch] RAW x=%d y=%d z=%d  IRQ=%d\n", p.x, p.y, p.z, digitalRead(TOUCH_IRQ_PIN));
-    lastTouchLog = millis();
-  }
-  if (p.z < 300 || p.z > 4000) return false;
-  if (p.x < 100 || p.x > 3900 || p.y < 100 || p.y > 3900) return false;
+  if (p.z < 500) return false;
+  if (p.x < 150 || p.x > 3950 || p.y < 150 || p.y > 3950) return false;
+  if (millis() - lastValidTouch < 120) return false;
+  lastValidTouch = millis();
   tx = map(p.x, 200, 3800, 0, SCR_W);
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] -> screen(%d,%d)\n", tx, ty);
+  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
   return true;
 }
 
