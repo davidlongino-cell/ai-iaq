@@ -2046,6 +2046,7 @@ void setup() {
   Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Capacitive Touch) Starting...");
 
   tft.init();
+  tft.invertDisplay(false);
   tft.setRotation(1);
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
