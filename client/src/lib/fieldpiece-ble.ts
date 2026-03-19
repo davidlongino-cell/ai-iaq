@@ -315,9 +315,114 @@ function parseInt32LE(dv: DataView, offset: number): number | null {
   } catch { return null; }
 }
 
-export function parseFieldpieceData(data: DataView, category: string): Record<string, number> {
+function dvToHex(dv: DataView, maxBytes?: number): string {
+  const len = maxBytes ? Math.min(dv.byteLength, maxBytes) : dv.byteLength;
+  const hex: string[] = [];
+  for (let i = 0; i < len; i++) {
+    hex.push(dv.getUint8(i).toString(16).padStart(2, "0"));
+  }
+  return hex.join(" ");
+}
+
+function dvToAscii(dv: DataView): string {
+  let s = "";
+  for (let i = 0; i < dv.byteLength; i++) {
+    const b = dv.getUint8(i);
+    s += (b >= 32 && b <= 126) ? String.fromCharCode(b) : ".";
+  }
+  return s;
+}
+
+function dvAllInterpretations(dv: DataView): Record<string, any> {
+  const interp: Record<string, any> = {};
+  const len = dv.byteLength;
+
+  if (len >= 1) interp.u8_0 = dv.getUint8(0);
+  if (len >= 2) {
+    interp.i16le_0 = dv.getInt16(0, true);
+    interp.u16le_0 = dv.getUint16(0, true);
+    interp.i16be_0 = dv.getInt16(0, false);
+    interp.u16be_0 = dv.getUint16(0, false);
+    interp["i16le/10"] = dv.getInt16(0, true) / 10;
+    interp["i16le/100"] = dv.getInt16(0, true) / 100;
+  }
+  if (len >= 4) {
+    interp.i32le_0 = dv.getInt32(0, true);
+    interp.f32le_0 = Math.round(dv.getFloat32(0, true) * 1000) / 1000;
+    interp.f32be_0 = Math.round(dv.getFloat32(0, false) * 1000) / 1000;
+    interp["i32le/10"] = dv.getInt32(0, true) / 10;
+    interp["i32le/100"] = dv.getInt32(0, true) / 100;
+  }
+  if (len >= 8) {
+    interp.f32le_4 = Math.round(dv.getFloat32(4, true) * 1000) / 1000;
+    interp.f64le_0 = Math.round(dv.getFloat64(0, true) * 1000) / 1000;
+  }
+  if (len >= 12) {
+    interp.f32le_8 = Math.round(dv.getFloat32(8, true) * 1000) / 1000;
+  }
+  if (len >= 16) {
+    interp.f32le_12 = Math.round(dv.getFloat32(12, true) * 1000) / 1000;
+  }
+
+  for (let offset = 0; offset + 2 <= len && offset < 20; offset += 2) {
+    const val = dv.getInt16(offset, true) / 10;
+    if (val >= -50 && val <= 999) {
+      interp[`i16le/${offset}/div10`] = val;
+    }
+  }
+
+  return interp;
+}
+
+const rawDataLog: Array<{
+  timestamp: number;
+  deviceId: string;
+  deviceName: string;
+  service: string;
+  characteristic: string;
+  category: string;
+  byteLength: number;
+  hex: string;
+  ascii: string;
+  interpretations: Record<string, any>;
+}> = [];
+
+export function getRawDataLog() { return rawDataLog; }
+export function clearRawDataLog() { rawDataLog.length = 0; }
+
+export function parseFieldpieceData(
+  data: DataView,
+  category: string,
+  deviceId?: string,
+  deviceName?: string,
+  serviceUUID?: string,
+  charUUID?: string,
+): Record<string, number> {
   const readings: Record<string, number> = {};
   const len = data.byteLength;
+  const hex = dvToHex(data);
+  const ascii = dvToAscii(data);
+  const interp = dvAllInterpretations(data);
+
+  const logEntry = {
+    timestamp: Date.now(),
+    deviceId: deviceId || "?",
+    deviceName: deviceName || "?",
+    service: serviceUUID || "?",
+    characteristic: charUUID || "?",
+    category,
+    byteLength: len,
+    hex,
+    ascii,
+    interpretations: interp,
+  };
+  rawDataLog.push(logEntry);
+  if (rawDataLog.length > 500) rawDataLog.splice(0, rawDataLog.length - 500);
+
+  console.log(
+    `[FP RAW] ${deviceName || "?"} | svc=${serviceUUID?.substring(0, 8)} char=${charUUID?.substring(0, 8)} | ${len}B | hex: ${hex} | ascii: "${ascii}"` +
+    `\n  interp: ${JSON.stringify(interp)}`
+  );
 
   if (len >= 2) {
     const raw16 = parseInt16LE(data, 0);
@@ -394,12 +499,6 @@ export function parseFieldpieceData(data: DataView, category: string): Record<st
       readings._amperage = Math.round(amps * 10) / 10;
     }
   }
-
-  const hex: string[] = [];
-  for (let i = 0; i < Math.min(len, 32); i++) {
-    hex.push(data.getUint8(i).toString(16).padStart(2, "0"));
-  }
-  console.log(`[Fieldpiece Parse] category=${category} len=${len} hex=${hex.join(" ")}`);
 
   return readings;
 }
@@ -521,18 +620,33 @@ export async function connectAndSubscribe(
   const info = identifyFieldpieceModel(probe.name);
   const category = info?.category || "unknown";
 
+  console.log(`\n========== [FP DISCOVERY] ==========`);
+  console.log(`Device: ${probe.name} (${probe.deviceId})`);
+  console.log(`Model: ${probe.model} | Category: ${category}`);
+  console.log(`Services found: ${services.length}`);
+  for (const svc of services) {
+    const isStandard = svc.service.toLowerCase().startsWith("00001800") || svc.service.toLowerCase().startsWith("00001801");
+    console.log(`  SVC: ${svc.service} ${isStandard ? "(standard GAP/GATT)" : "(CUSTOM)"}`);
+    for (const ch of svc.characteristics) {
+      console.log(`    CHAR: ${ch}`);
+    }
+  }
+  console.log(`====================================\n`);
+
   let subscribed = false;
+  let totalCharsAttempted = 0;
+  let totalNotifySuccess = 0;
+  let totalReadSuccess = 0;
 
   for (const svc of services) {
     const svcLower = svc.service.toLowerCase();
-    const isCustom = FP_CUSTOM_SERVICE_UUIDS.some(u => svcLower.includes(u.replace(/-/g, "").toLowerCase()) || svcLower === u)
-      || !svcLower.startsWith("00001800") && !svcLower.startsWith("00001801");
-
-    if (!isCustom) continue;
+    const isStandard = svcLower.startsWith("00001800") || svcLower.startsWith("00001801");
 
     for (const charUuid of svc.characteristics) {
+      totalCharsAttempted++;
+
       const ok = await startNotifications(probe.deviceId, svc.service, charUuid, (dv: DataView) => {
-        const parsed = parseFieldpieceData(dv, category);
+        const parsed = parseFieldpieceData(dv, category, probe.deviceId, probe.name, svc.service, charUuid);
         if (Object.keys(parsed).length > 0) {
           Object.assign(probe.readings, parsed);
           const mapped = mapFieldpieceReadingsToFields(probe.readings, probe.model, category);
@@ -541,17 +655,17 @@ export async function connectAndSubscribe(
           }
         }
       });
-      if (ok) {
-        subscribed = true;
-        console.log(`[Fieldpiece BLE] Subscribed to ${svc.service} / ${charUuid}`);
-      }
-    }
 
-    if (!subscribed) {
-      for (const charUuid of svc.characteristics) {
+      if (ok) {
+        totalNotifySuccess++;
+        subscribed = true;
+        console.log(`[FP NOTIFY OK] ${svc.service.substring(0, 8)}.../${charUuid.substring(0, 8)}... ${isStandard ? "(std)" : "(custom)"}`);
+      } else {
         const data = await readCharacteristic(probe.deviceId, svc.service, charUuid);
         if (data && data.byteLength > 0) {
-          const parsed = parseFieldpieceData(data, category);
+          totalReadSuccess++;
+          console.log(`[FP READ OK] ${svc.service.substring(0, 8)}.../${charUuid.substring(0, 8)}... ${data.byteLength}B ${isStandard ? "(std)" : "(custom)"}`);
+          const parsed = parseFieldpieceData(data, category, probe.deviceId, probe.name, svc.service, charUuid);
           if (Object.keys(parsed).length > 0) {
             Object.assign(probe.readings, parsed);
             const mapped = mapFieldpieceReadingsToFields(probe.readings, probe.model, category);
@@ -560,10 +674,15 @@ export async function connectAndSubscribe(
               subscribed = true;
             }
           }
+        } else {
+          console.log(`[FP SKIP] ${svc.service.substring(0, 8)}.../${charUuid.substring(0, 8)}... (no notify, no readable data)`);
         }
       }
     }
   }
+
+  console.log(`\n[FP SUMMARY] ${probe.name}: ${totalCharsAttempted} chars attempted, ${totalNotifySuccess} notify, ${totalReadSuccess} read, subscribed=${subscribed}`);
+  console.log(`[FP SUMMARY] Raw log has ${rawDataLog.length} entries. Call getRawDataLog() to export.\n`);
 
   return subscribed;
 }

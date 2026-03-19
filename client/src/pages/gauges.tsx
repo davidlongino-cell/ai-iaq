@@ -62,7 +62,7 @@ import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative, PROBE_ASSIGNMENT_LABELS, type ProbeAssignment } from "@/lib/testo-ble";
-import { scanForFieldpieceDevices, stopScan as fpStopScan, connectAndSubscribe as fpConnectAndSubscribe, disconnectProbe as fpDisconnect, identifyFieldpieceModel, FP_ASSIGNMENT_LABELS, getAssignmentOptionsForCategory, mapFieldpieceReadingsToFields, FIELDPIECE_MODEL_PATTERNS, type FieldpieceProbe, type FieldpieceAssignment } from "@/lib/fieldpiece-ble";
+import { scanForFieldpieceDevices, stopScan as fpStopScan, connectAndSubscribe as fpConnectAndSubscribe, disconnectProbe as fpDisconnect, identifyFieldpieceModel, FP_ASSIGNMENT_LABELS, getAssignmentOptionsForCategory, mapFieldpieceReadingsToFields, FIELDPIECE_MODEL_PATTERNS, getRawDataLog, clearRawDataLog, type FieldpieceProbe, type FieldpieceAssignment } from "@/lib/fieldpiece-ble";
 import { Wifi, WifiOff, Smartphone, Bluetooth } from "lucide-react";
 
 function AnalogGauge({
@@ -2025,6 +2025,51 @@ export default function Gauges() {
                       Scanning for more instruments...
                     </div>
                   )}
+                  <div className="flex gap-2 mt-3 pt-2 border-t">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-[10px] h-7"
+                      data-testid="btn-fp-dump-log"
+                      onClick={() => {
+                        const log = getRawDataLog();
+                        if (log.length === 0) {
+                          alert("No raw data captured yet. Connect to a Fieldpiece instrument first.");
+                          return;
+                        }
+                        const dump = log.map(e => 
+                          `[${new Date(e.timestamp).toISOString()}] ${e.deviceName} | svc=${e.service} | char=${e.characteristic} | ${e.byteLength}B\n` +
+                          `  HEX: ${e.hex}\n` +
+                          `  ASCII: "${e.ascii}"\n` +
+                          `  INTERP: ${JSON.stringify(e.interpretations)}`
+                        ).join("\n\n");
+                        const summary = `=== FIELDPIECE RAW DATA LOG ===\n` +
+                          `Captured: ${log.length} packets\n` +
+                          `Devices: ${[...new Set(log.map(e => e.deviceName))].join(", ")}\n` +
+                          `Services: ${[...new Set(log.map(e => e.service))].join(", ")}\n` +
+                          `Chars: ${[...new Set(log.map(e => e.characteristic))].join(", ")}\n` +
+                          `Time range: ${new Date(log[0].timestamp).toISOString()} → ${new Date(log[log.length-1].timestamp).toISOString()}\n\n` +
+                          dump;
+                        if (navigator.clipboard) {
+                          navigator.clipboard.writeText(summary).then(() => alert(`Copied ${log.length} raw packets to clipboard!`));
+                        } else {
+                          console.log(summary);
+                          alert(`Logged ${log.length} packets to console (clipboard not available)`);
+                        }
+                      }}
+                    >
+                      📋 Copy Raw Log ({getRawDataLog().length})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-[10px] h-7"
+                      data-testid="btn-fp-clear-log"
+                      onClick={() => { clearRawDataLog(); alert("Raw data log cleared."); }}
+                    >
+                      Clear
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             )}
