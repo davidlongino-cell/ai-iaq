@@ -57,7 +57,9 @@ Two firmware variants for customer-facing live HVAC status displays, both connec
 - **Setup**: On-screen keyboard for WiFi credentials, touch-based customer search/selection, credentials saved to flash (Preferences)
 
 ### ESP32 + HiLetgo 3.5" TFT — `mega2560-tft-display/mega2560-tft-display.ino`
-- **Hardware**: ESP32-WROOM-32E + HiLetgo ILI9486/ILI9488 3.5" TFT (480x320, 8-bit parallel, no touch)
-- **Features**: Same monitoring pages as CYD but laid out for the larger 480x320 screen, auto-cycling pages, WebSocket live feed, weather, filter status, animated screensaver, Serial commands (`reset`, `status`, `help`)
-- **Setup**: Via Serial Monitor (115200 baud) — prompted for WiFi SSID, password, then auto-fetches customer list for selection. Credentials saved to flash (Preferences). No thermostat page (no touch input).
+- **Hardware**: ESP32-WROOM-32E + HiLetgo ILI9486/ILI9488 3.5" TFT (480x320, 8-bit parallel, capacitive touch via I2C)
+- **Features**: Full feature parity with CYD — touch-based WiFi setup with on-screen keyboard, customer search/selection, auto-cycling monitor pages, thermostat page with mode/fan/setpoint controls, filter order via touch, animated screensaver, WebSocket live feed, Serial commands (`reset`, `status`, `help`)
+- **Touch**: Auto-detects FT6236 (addr 0x38) or GT911 (addr 0x5D/0x14) capacitive touch controllers via I2C. Falls back to I2C bus scan if neither found at default address.
+- **Setup**: On-screen keyboard for WiFi credentials, touch-based customer search/selection, credentials saved to flash (Preferences). Serial fallback: `reset` command clears config.
 - **TFT_eSPI pin config**: D0-D7=12,13,26,25,17,16,27,14, CS=33, DC=15, WR=4, RD=2, RST=32
+- **Touch I2C pins**: SDA=21, SCL=22, INT=34 (optional), RST=5 (optional)
