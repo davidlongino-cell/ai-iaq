@@ -236,8 +236,8 @@ bool getTouchPoint(int &tx, int &ty) {
   if (p.x <= 0 || p.y <= 0) return false;
   if (millis() - lastValidTouch < 200) return false;
   lastValidTouch = millis();
-  tx = map(p.x, 3750, 380, 0, SCR_W);
-  ty = map(p.y, 3550, 460, 0, SCR_H);
+  tx = map(p.x, 3929, 280, 0, SCR_W);
+  ty = map(p.y, 3850, 440, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
   Serial.printf("[Touch] raw x=%d y=%d z=%d -> tx=%d ty=%d\n", p.x, p.y, p.z, tx, ty);
