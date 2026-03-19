@@ -90,7 +90,7 @@
 #define TOUCH_CS   33
 #define TOUCH_IRQ  36
 #define TOUCH_MOSI 32
-#define TOUCH_MISO 39
+#define TOUCH_MISO 35
 #define TOUCH_CLK  25
 
 SPIClass touchSPI(VSPI);
