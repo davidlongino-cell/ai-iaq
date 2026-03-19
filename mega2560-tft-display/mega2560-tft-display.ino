@@ -223,23 +223,26 @@ float readRoomHumidity() {
 // ============================================================
 void initTouch() {
   Serial.println("[Touch] Initializing XPT2046 resistive touch...");
+  pinMode(TOUCH_IRQ, INPUT_PULLUP);
   touchSPI.begin(TOUCH_CLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
   ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
-  Serial.println("[Touch] XPT2046 ready");
+  Serial.printf("[Touch] XPT2046 ready (IRQ pin %d = %d)\n", TOUCH_IRQ, digitalRead(TOUCH_IRQ));
 }
 
 bool getTouchPoint(int &tx, int &ty) {
   if (!touchReady) return false;
   if (digitalRead(TOUCH_IRQ) == HIGH) return false;
+  delay(5);
+  if (digitalRead(TOUCH_IRQ) == HIGH) return false;
   TS_Point p = ts.getPoint();
-  if (p.x == 0 && p.y == 0) return false;
+  if (p.x < 100 && p.y < 100) return false;
   tx = map(p.x, 200, 3800, 0, SCR_W);
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
+  Serial.printf("[Touch] raw(%d,%d) -> screen(%d,%d)\n", p.x, p.y, tx, ty);
   return true;
 }
 
@@ -1905,16 +1908,6 @@ void setup() {
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
   Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
-
-  tft.fillScreen(TFT_RED);
-  Serial.println("[TEST] Screen should be RED now");
-  delay(3000);
-  tft.fillScreen(TFT_GREEN);
-  Serial.println("[TEST] Screen should be GREEN now");
-  delay(3000);
-  tft.fillScreen(TFT_WHITE);
-  Serial.println("[TEST] Screen should be WHITE now");
-  delay(3000);
 
   drawSplashScreen();
   tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
