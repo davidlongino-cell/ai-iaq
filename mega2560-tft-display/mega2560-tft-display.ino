@@ -69,7 +69,7 @@
 #define TFT_CS     15
 #define TFT_DC      2
 #define TFT_RST    -1
-#define TFT_BL     27
+#define TFT_BL     21
 #define TFT_BACKLIGHT_ON HIGH
 #define SPI_FREQUENCY 40000000
 #define SPI_READ_FREQUENCY 20000000
@@ -88,7 +88,7 @@
 #include <Preferences.h>
 #include <SPI.h>
 
-#define BACKLIGHT_PIN 27
+#define BACKLIGHT_PIN 21
 #define TOUCH_CS  33
 #define TOUCH_IRQ 36
 
@@ -1920,6 +1920,7 @@ void setup() {
   Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Capacitive Touch) Starting...");
 
   tft.init();
+  tft.invertDisplay(true);
   tft.setRotation(1);
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
