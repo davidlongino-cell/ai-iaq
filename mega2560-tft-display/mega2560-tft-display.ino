@@ -60,7 +60,7 @@
 #include <ArduinoJson.h>
 
 #define USER_SETUP_LOADED
-#define ILI9486_DRIVER
+#define ILI9488_DRIVER
 #define TFT_WIDTH  320
 #define TFT_HEIGHT 480
 #define TFT_PARALLEL_8_BIT
