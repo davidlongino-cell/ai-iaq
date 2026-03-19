@@ -223,26 +223,23 @@ float readRoomHumidity() {
 // ============================================================
 void initTouch() {
   Serial.println("[Touch] Initializing XPT2046 resistive touch...");
-  pinMode(TOUCH_IRQ, INPUT_PULLUP);
   touchSPI.begin(TOUCH_CLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
   ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
-  Serial.printf("[Touch] XPT2046 ready (IRQ pin %d = %d)\n", TOUCH_IRQ, digitalRead(TOUCH_IRQ));
+  Serial.println("[Touch] XPT2046 ready");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
   if (!touchReady) return false;
-  if (digitalRead(TOUCH_IRQ) == HIGH) return false;
-  delay(5);
-  if (digitalRead(TOUCH_IRQ) == HIGH) return false;
+  if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  if (p.x < 100 && p.y < 100) return false;
+  if (p.z < 300) return false;
   tx = map(p.x, 200, 3800, 0, SCR_W);
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] raw(%d,%d) -> screen(%d,%d)\n", p.x, p.y, tx, ty);
+  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
   return true;
 }
 
