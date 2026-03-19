@@ -65,6 +65,7 @@
 #define BACKLIGHT_PIN 27
 #define TOUCH_CS_PIN    33
 
+SPIClass touchSPI(HSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
@@ -215,11 +216,11 @@ float readRoomHumidity() {
 //  Resistive Touch — XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 (shared SPI)...");
+  Serial.println("[Touch] Initializing XPT2046 (HSPI shared with display)...");
   pinMode(TOUCH_CS_PIN, OUTPUT);
   digitalWrite(TOUCH_CS_PIN, HIGH);
-  SPI.begin(14, 12, 13, TOUCH_CS_PIN);
-  ts.begin(SPI);
+  touchSPI.begin(14, 12, 13, TOUCH_CS_PIN);
+  ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
   Serial.println("[Touch] XPT2046 ready");
