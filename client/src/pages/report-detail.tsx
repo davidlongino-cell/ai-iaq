@@ -281,7 +281,7 @@ export default function ReportDetail() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={report.overallStatus as any} />
             {sessionBaseline && (
               <Badge className="bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30" data-testid="badge-report-baseline">
@@ -290,18 +290,18 @@ export default function ReportDetail() {
               </Badge>
             )}
             <Link href={`/reports/${report.id}/edit`}>
-              <Button variant="outline" data-testid="button-edit-report">
-                <Pencil className="w-4 h-4 mr-2" />
+              <Button variant="outline" size="sm" data-testid="button-edit-report">
+                <Pencil className="w-4 h-4 mr-1" />
                 Edit
               </Button>
             </Link>
-            <Button variant="outline" onClick={handleDownloadPdf} disabled={downloading} data-testid="button-download-pdf">
-              {isCapacitorNative() ? <Share2 className="w-4 h-4 mr-2" /> : <Download className="w-4 h-4 mr-2" />}
+            <Button variant="outline" size="sm" onClick={handleDownloadPdf} disabled={downloading} data-testid="button-download-pdf">
+              {isCapacitorNative() ? <Share2 className="w-4 h-4 mr-1" /> : <Download className="w-4 h-4 mr-1" />}
               {downloading ? "Generating..." : isCapacitorNative() ? "Share PDF" : "Download PDF"}
             </Button>
             {jobberConnected && (
-              <Button variant="outline" onClick={handleSharePdf} data-testid="button-send-jobber">
-                <Briefcase className="w-4 h-4 mr-2" />
+              <Button variant="outline" size="sm" onClick={handleSharePdf} data-testid="button-send-jobber">
+                <Briefcase className="w-4 h-4 mr-1" />
                 Send to Jobber
               </Button>
             )}
