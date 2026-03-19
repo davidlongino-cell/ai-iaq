@@ -62,4 +62,4 @@ Two firmware variants for customer-facing live HVAC status displays, both connec
 - **Touch**: Auto-detects FT6236 (addr 0x38) or GT911 (addr 0x5D/0x14) capacitive touch controllers via I2C. Falls back to I2C bus scan if neither found at default address.
 - **Setup**: On-screen keyboard for WiFi credentials, touch-based customer search/selection, credentials saved to flash (Preferences). Serial fallback: `reset` command clears config.
 - **TFT_eSPI pin config**: D0-D7=12,13,26,25,17,16,27,14, CS=33, DC=15, WR=4, RD=2, RST=32
-- **Touch I2C pins**: SDA=21, SCL=22, INT=34 (optional), RST=5 (optional)
+- **Touch I2C pins**: SDA=18, SCL=19, INT=34 (optional); avoids GPIO 21/22 which TFT_eSPI may use for backlight

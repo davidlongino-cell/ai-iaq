@@ -1,4 +1,4 @@
-/*
+no /*
  * AI IAQ - ESP32 + HiLetgo 3.5" TFT Customer Home Monitor
  * 
  * Customer-facing live HVAC status display — full-featured with capacitive
@@ -44,10 +44,10 @@
  *     #define SPI_FREQUENCY 40000000
  *
  * Capacitive touch wiring (I2C):
- *     Touch SDA → GPIO 21
- *     Touch SCL → GPIO 22
+ *     Touch SDA → GPIO 18
+ *     Touch SCL → GPIO 19
  *     Touch INT → GPIO 34 (optional, input-only pin)
- *     Touch RST → GPIO 5  (optional, can tie to 3.3V)
+ *     Touch RST → not used (tie to 3.3V if present)
  *
  * Auto-detects FT6236 (addr 0x38) or GT911 (addr 0x5D/0x14).
  *
@@ -71,10 +71,10 @@ int demoFilterStage      = 0;
 TFT_eSPI tft = TFT_eSPI();
 Preferences prefs;
 
-#define TOUCH_SDA  21
-#define TOUCH_SCL  22
+#define TOUCH_SDA  18
+#define TOUCH_SCL  19
 #define TOUCH_INT  34
-#define TOUCH_RST   5
+#define TOUCH_RST  -1
 
 #define FT6236_ADDR 0x38
 #define GT911_ADDR1 0x5D
@@ -256,30 +256,7 @@ void initTouch() {
     return;
   }
 
-  Serial.println("[Touch] Not found at defaults. Trying reset on GPIO 5...");
-  pinMode(TOUCH_RST, OUTPUT);
-  digitalWrite(TOUCH_RST, LOW);
-  delay(20);
-  digitalWrite(TOUCH_RST, HIGH);
-  delay(200);
-
-  Wire.beginTransmission(FT6236_ADDR);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_FT6236; touchAddr = FT6236_ADDR;
-    Serial.println("[Touch] FT6236 detected after reset"); return;
-  }
-  Wire.beginTransmission(GT911_ADDR1);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_GT911; touchAddr = GT911_ADDR1;
-    Serial.println("[Touch] GT911 detected after reset"); return;
-  }
-  Wire.beginTransmission(GT911_ADDR2);
-  if (Wire.endTransmission() == 0) {
-    touchChip = TOUCH_GT911; touchAddr = GT911_ADDR2;
-    Serial.println("[Touch] GT911 detected after reset"); return;
-  }
-
-  Serial.println("[Touch] Full I2C bus scan...");
+  Serial.println("[Touch] Not found at defaults. Full I2C bus scan...");
   for (uint8_t addr = 1; addr < 127; addr++) {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) {
