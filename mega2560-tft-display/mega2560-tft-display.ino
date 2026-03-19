@@ -65,6 +65,7 @@
 #define BACKLIGHT_PIN 27
 #define TOUCH_CS_PIN    33
 
+SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
@@ -215,10 +216,11 @@ float readRoomHumidity() {
 //  Resistive Touch — XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 (shared HSPI)...");
+  Serial.println("[Touch] Initializing XPT2046...");
   pinMode(TOUCH_CS_PIN, OUTPUT);
   digitalWrite(TOUCH_CS_PIN, HIGH);
-  ts.begin();
+  touchSPI.begin(14, 12, 13, TOUCH_CS_PIN);
+  ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
   Serial.println("[Touch] XPT2046 ready");
@@ -229,11 +231,6 @@ bool getTouchPoint(int &tx, int &ty) {
   if (!touchReady) return false;
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  static unsigned long lastPrint = 0;
-  if (millis() - lastPrint > 250) {
-    Serial.printf("[Touch] raw x=%d y=%d z=%d\n", p.x, p.y, p.z);
-    lastPrint = millis();
-  }
   if (p.z < 300) return false;
   if (p.x <= 0 || p.y <= 0) return false;
   if (millis() - lastValidTouch < 120) return false;
@@ -242,7 +239,7 @@ bool getTouchPoint(int &tx, int &ty) {
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] mapped tx=%d ty=%d\n", tx, ty);
+  Serial.printf("[Touch] raw x=%d y=%d z=%d -> tx=%d ty=%d\n", p.x, p.y, p.z, tx, ty);
   return true;
 }
 
@@ -1931,12 +1928,15 @@ void setup() {
   digitalWrite(BACKLIGHT_PIN, HIGH);
   Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
 
+  initTouch();
+
+  tft.init();
+  tft.setRotation(1);
+
   drawSplashScreen();
   tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TEXT_DIM, BG_COLOR);
-  tft.drawString("Detecting touch...", SCR_W / 2, SCR_H / 2 + 50);
-
-  initTouch();
+  tft.drawString("Touch ready", SCR_W / 2, SCR_H / 2 + 50);
 
   monitor.deviceCount = 0;
   monitor.overallStatus = "pass";
