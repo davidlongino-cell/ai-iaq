@@ -232,14 +232,14 @@ void initTouch() {
 
 bool getTouchPoint(int &tx, int &ty) {
   if (!touchReady) return false;
-  if (!ts.touched()) return false;
+  if (digitalRead(TOUCH_IRQ) == HIGH) return false;
   TS_Point p = ts.getPoint();
-  if (p.z < 300) return false;
+  if (p.x == 0 && p.y == 0) return false;
   tx = map(p.x, 200, 3800, 0, SCR_W);
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] screen(%d,%d) z=%d\n", tx, ty, p.z);
+  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
   return true;
 }
 
