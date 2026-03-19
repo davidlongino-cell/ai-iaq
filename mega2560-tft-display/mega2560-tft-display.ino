@@ -63,13 +63,9 @@
 #include <SPI.h>
 
 #define BACKLIGHT_PIN 27
-#define TOUCH_SPI_CLK   25
-#define TOUCH_SPI_MISO  39
-#define TOUCH_SPI_MOSI  32
 #define TOUCH_CS_PIN    33
 #define TOUCH_IRQ_PIN   36
 
-SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
@@ -220,12 +216,11 @@ float readRoomHumidity() {
 //  Resistive Touch — XPT2046 (same as CYD, VSPI bus)
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 (VSPI)...");
-  touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
-  ts.begin(touchSPI);
+  Serial.println("[Touch] Initializing XPT2046 (HSPI shared with display)...");
+  ts.begin();
   ts.setRotation(1);
   touchReady = true;
-  Serial.println("[Touch] XPT2046 ready");
+  Serial.printf("[Touch] XPT2046 ready — IRQ pin %d state: %d\n", TOUCH_IRQ_PIN, digitalRead(TOUCH_IRQ_PIN));
 }
 
 bool getTouchPoint(int &tx, int &ty) {
