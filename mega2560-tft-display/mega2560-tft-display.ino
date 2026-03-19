@@ -221,20 +221,16 @@ float readRoomHumidity() {
 //  Capacitive Touch — auto-detect FT6236 / GT911
 // ============================================================
 void initTouch() {
+  Serial.println("[Touch] Initializing I2C...");
   Wire.begin(TOUCH_SDA, TOUCH_SCL);
+  Wire.setClock(100000);
+  delay(50);
 
-  if (TOUCH_RST >= 0) {
-    pinMode(TOUCH_RST, OUTPUT);
-    digitalWrite(TOUCH_RST, LOW);
-    delay(50);
-    digitalWrite(TOUCH_RST, HIGH);
-    delay(100);
-  }
   if (TOUCH_INT >= 0) {
     pinMode(TOUCH_INT, INPUT);
   }
 
-  delay(100);
+  Serial.println("[Touch] Scanning for touch controller...");
 
   Wire.beginTransmission(FT6236_ADDR);
   if (Wire.endTransmission() == 0) {
@@ -260,25 +256,44 @@ void initTouch() {
     return;
   }
 
-  Serial.println("[Touch] WARNING: No touch controller found! Scanning I2C bus...");
+  Serial.println("[Touch] Not found at defaults. Trying reset on GPIO 5...");
+  pinMode(TOUCH_RST, OUTPUT);
+  digitalWrite(TOUCH_RST, LOW);
+  delay(20);
+  digitalWrite(TOUCH_RST, HIGH);
+  delay(200);
+
+  Wire.beginTransmission(FT6236_ADDR);
+  if (Wire.endTransmission() == 0) {
+    touchChip = TOUCH_FT6236; touchAddr = FT6236_ADDR;
+    Serial.println("[Touch] FT6236 detected after reset"); return;
+  }
+  Wire.beginTransmission(GT911_ADDR1);
+  if (Wire.endTransmission() == 0) {
+    touchChip = TOUCH_GT911; touchAddr = GT911_ADDR1;
+    Serial.println("[Touch] GT911 detected after reset"); return;
+  }
+  Wire.beginTransmission(GT911_ADDR2);
+  if (Wire.endTransmission() == 0) {
+    touchChip = TOUCH_GT911; touchAddr = GT911_ADDR2;
+    Serial.println("[Touch] GT911 detected after reset"); return;
+  }
+
+  Serial.println("[Touch] Full I2C bus scan...");
   for (uint8_t addr = 1; addr < 127; addr++) {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) {
-      Serial.printf("[I2C] Device found at 0x%02X\n", addr);
+      Serial.printf("[I2C] Device at 0x%02X\n", addr);
       if (addr == 0x38 || addr == 0x48) {
-        touchChip = TOUCH_FT6236;
-        touchAddr = addr;
-        Serial.printf("[Touch] Using FT6236 mode at 0x%02X\n", addr);
-        return;
+        touchChip = TOUCH_FT6236; touchAddr = addr;
+        Serial.printf("[Touch] Using FT6236 mode at 0x%02X\n", addr); return;
       } else if (addr == 0x5D || addr == 0x14) {
-        touchChip = TOUCH_GT911;
-        touchAddr = addr;
-        Serial.printf("[Touch] Using GT911 mode at 0x%02X\n", addr);
-        return;
+        touchChip = TOUCH_GT911; touchAddr = addr;
+        Serial.printf("[Touch] Using GT911 mode at 0x%02X\n", addr); return;
       }
     }
   }
-  Serial.println("[Touch] No compatible touch controller found. Touch disabled.");
+  Serial.println("[Touch] No touch controller found. Touch disabled — setup via Serial.");
 }
 
 bool readFT6236(int &tx, int &ty) {
@@ -2022,7 +2037,12 @@ void setup() {
 
   tft.init();
   tft.setRotation(1);
-  tft.fillScreen(BG_COLOR);
+  Serial.println("[Display] TFT initialized, rotation=1 (landscape 480x320)");
+
+  drawSplashScreen();
+  tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TEXT_DIM, BG_COLOR);
+  tft.drawString("Detecting touch...", SCR_W / 2, SCR_H / 2 + 50);
 
   initTouch();
 
@@ -2048,6 +2068,7 @@ void setup() {
     setupStep = SETUP_WIFI_SSID;
     customerSearchMode = true;
     inputBuf[0] = 0; inputLen = 0;
+    tft.fillScreen(BG_COLOR);
     drawSetupHeader();
     drawInputField("WiFi Network Name (SSID)");
     drawKeyboard();
