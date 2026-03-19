@@ -40,6 +40,7 @@ interface EffectiveReference {
   seer_rating: string | null;
   refrigerant_type: string | null;
   operating_mode: string | null;
+  compressor_type: string | null;
   reference_source: string;
   reference_date: string;
 }
@@ -145,6 +146,7 @@ function buildEffectiveReferenceFromBaseline(baseline: any): EffectiveReference 
     seer_rating: baseline.seerRating,
     refrigerant_type: baseline.refrigerantType,
     operating_mode: baseline.operatingMode,
+    compressor_type: baseline.compressorType ?? "standard",
     reference_source: "original_baseline",
     reference_date: baseline.createdAt?.toISOString?.() ?? new Date().toISOString(),
   };
@@ -294,6 +296,14 @@ function predictIssues(
   const problems: CommissioningProblem[] = [];
   let healthScore = 100;
 
+  const isInverter = (effective.compressor_type ?? "standard").toLowerCase() === "inverter";
+
+  const INV_PCT_RELAX = isInverter ? 1.5 : 1.0;
+  const INV_ABS_RELAX = isInverter ? 1.4 : 1.0;
+  const INV_DELTA_T_MIN = isInverter ? 8 : 12;
+  const INV_DISCHARGE_OFFSET = isInverter ? -15 : 0;
+  const INV_AMP_FLOOR = isInverter ? 0.4 : 1.0;
+
   const comparisons = buildComparisons(live, effective);
 
   const meanOfRecent = (key: string, count = 10): number | null => {
@@ -340,26 +350,26 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (tspPct != null && tspPct > 15) {
+    if (tspPct != null && tspPct > 15 * INV_PCT_RELAX) {
       score += 0.35;
       evidence.push(`Total static is ${tspPct.toFixed(1)}% above reference`);
     }
-    if (dtPct != null && dtPct < -10) {
+    if (dtPct != null && dtPct < -10 * INV_PCT_RELAX) {
       score += 0.20;
-      evidence.push(`Delta-T is ${Math.abs(dtPct).toFixed(1)}% below reference`);
+      evidence.push(`Delta-T is ${Math.abs(dtPct).toFixed(1)}% below reference${isInverter ? " (inverter — part-load expected)" : ""}`);
     }
-    if (rhPct != null && rhPct > 10) {
+    if (rhPct != null && rhPct > 10 * INV_PCT_RELAX) {
       score += 0.15;
       evidence.push(`Return humidity is ${rhPct.toFixed(1)}% above reference`);
     }
     if (runtime != null && recentRuntime != null && runtime > recentRuntime * 1.15) {
-      score += 0.15;
+      score += isInverter ? 0.05 : 0.15;
       evidence.push("Last cycle runtime is elevated versus recent average");
     }
     if (live.outdoor_unit_running && live.supply_air_f != null && live.return_air_f != null) {
-      if (live.return_air_f - live.supply_air_f < 12) {
+      if (live.return_air_f - live.supply_air_f < INV_DELTA_T_MIN) {
         score += 0.10;
-        evidence.push("Delivered cooling split appears weak");
+        evidence.push(`Delivered cooling split appears weak${isInverter ? " (inverter may be at part load)" : ""}`);
       }
     }
 
@@ -402,15 +412,15 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (ampsPct != null && ampsPct > 10) {
+    if (ampsPct != null && ampsPct > 10 * INV_PCT_RELAX) {
       score += 0.20;
-      evidence.push(`Outdoor amps are ${ampsPct.toFixed(1)}% above reference`);
+      evidence.push(`Outdoor amps are ${ampsPct.toFixed(1)}% above reference${isInverter ? " (inverter — amps vary with speed)" : ""}`);
     }
-    if (liquidPct != null && liquidPct > 8) {
+    if (liquidPct != null && liquidPct > 8 * INV_PCT_RELAX) {
       score += 0.20;
       evidence.push(`Liquid line temp is ${liquidPct.toFixed(1)}% above reference`);
     }
-    if (dischargePct != null && dischargePct > 8) {
+    if (dischargePct != null && dischargePct > 8 * INV_PCT_RELAX) {
       score += 0.20;
       evidence.push(`Discharge temp is ${dischargePct.toFixed(1)}% above reference`);
     }
@@ -500,17 +510,17 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (suctionPct != null && Math.abs(suctionPct) > 10) {
+    if (suctionPct != null && Math.abs(suctionPct) > 10 * INV_PCT_RELAX) {
       score += 0.20;
-      evidence.push(`Suction line temp has drifted ${suctionPct.toFixed(1)}% from reference`);
+      evidence.push(`Suction line temp has drifted ${suctionPct.toFixed(1)}% from reference${isInverter ? " (inverter — expect wider range at part load)" : ""}`);
     }
-    if (liquidPct != null && Math.abs(liquidPct) > 10) {
+    if (liquidPct != null && Math.abs(liquidPct) > 10 * INV_PCT_RELAX) {
       score += 0.20;
       evidence.push(`Liquid line temp has drifted ${liquidPct.toFixed(1)}% from reference`);
     }
     if (estimatedSuperheat_f != null && estimatedSuperheatRef != null) {
       const shDrift = estimatedSuperheat_f - estimatedSuperheatRef;
-      if (Math.abs(shDrift) > 5) {
+      if (Math.abs(shDrift) > 5 * INV_ABS_RELAX) {
         score += 0.20;
         evidence.push(`Estimated superheat proxy is ${estimatedSuperheat_f.toFixed(1)}°F (was ${estimatedSuperheatRef.toFixed(1)}°F at baseline) — ${shDrift > 0 ? "rising" : "falling"} indicates charge or metering shift`);
       }
@@ -518,16 +528,16 @@ function predictIssues(
       score += 0.10;
       evidence.push(`Estimated superheat proxy is ${estimatedSuperheat_f.toFixed(1)}°F — outside normal range`);
     }
-    if (deltaTTrend != null && deltaTTrend < -3) {
+    if (deltaTTrend != null && deltaTTrend < -3 * INV_ABS_RELAX) {
       score += 0.20;
-      evidence.push(`Delta-T trend is declining: recent avg ${recentDeltaT!.toFixed(1)}°F vs baseline ${effective.delta_t_f!.toFixed(1)}°F (${deltaTTrend.toFixed(1)}°F drift)`);
-    } else if (dtPct != null && dtPct < -12) {
+      evidence.push(`Delta-T trend is declining: recent avg ${recentDeltaT!.toFixed(1)}°F vs baseline ${effective.delta_t_f!.toFixed(1)}°F (${deltaTTrend.toFixed(1)}°F drift)${isInverter ? " (inverter — part-load reduces split)" : ""}`);
+    } else if (dtPct != null && dtPct < -12 * INV_PCT_RELAX) {
       score += 0.15;
       evidence.push("Cooling split is below expected reference");
     }
-    if (ampsPct != null && Math.abs(ampsPct) > 8) {
-      score += 0.10;
-      evidence.push("Outdoor electrical loading has shifted from reference");
+    if (ampsPct != null && Math.abs(ampsPct) > 8 * INV_PCT_RELAX) {
+      score += isInverter ? 0.05 : 0.10;
+      evidence.push(`Outdoor electrical loading has shifted from reference${isInverter ? " (inverter — normal speed variation)" : ""}`);
     }
     if (effective.superheat_f != null || effective.subcooling_f != null) {
       score += 0.05;
@@ -559,24 +569,25 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (live.compressor_discharge_temp_f != null && live.compressor_discharge_temp_f > dischargeThreshold) {
+    const adjDischargeThreshold = dischargeThreshold + INV_DISCHARGE_OFFSET;
+    if (live.compressor_discharge_temp_f != null && live.compressor_discharge_temp_f > adjDischargeThreshold) {
       score += 0.35;
-      evidence.push(`Discharge temp ${live.compressor_discharge_temp_f.toFixed(0)}°F exceeds ${refType} threshold of ${dischargeThreshold}°F`);
-    } else if (dischargePct != null && dischargePct > 10) {
+      evidence.push(`Discharge temp ${live.compressor_discharge_temp_f.toFixed(0)}°F exceeds ${refType} threshold of ${adjDischargeThreshold}°F${isInverter ? " (inverter-adjusted)" : ""}`);
+    } else if (dischargePct != null && dischargePct > 10 * INV_PCT_RELAX) {
       score += 0.25;
       evidence.push(`Discharge temperature is ${dischargePct.toFixed(1)}% above reference`);
     }
-    if (ampsPct != null && ampsPct > 12) {
+    if (ampsPct != null && ampsPct > 12 * INV_PCT_RELAX) {
       score += 0.20;
-      evidence.push(`Compressor/outdoor loading appears ${ampsPct.toFixed(1)}% high`);
+      evidence.push(`Compressor/outdoor loading appears ${ampsPct.toFixed(1)}% high${isInverter ? " (inverter — amps scale with speed)" : ""}`);
     }
-    if (live.cycle_count_today != null && live.cycle_count_today > 10) {
-      score += 0.10;
-      evidence.push("Short cycling trend is elevated");
+    if (live.cycle_count_today != null && live.cycle_count_today > (isInverter ? 6 : 10)) {
+      score += isInverter ? 0.20 : 0.10;
+      evidence.push(`Short cycling trend is elevated${isInverter ? " — inverter systems should run long continuous cycles" : ""}`);
     }
-    if (runtime != null && runtime < 5 && (live.cycle_count_today ?? 0) > 8) {
-      score += 0.15;
-      evidence.push("Frequent short cycles may be stressing compressor");
+    if (runtime != null && runtime < 5 && (live.cycle_count_today ?? 0) > (isInverter ? 5 : 8)) {
+      score += isInverter ? 0.25 : 0.15;
+      evidence.push(`Frequent short cycles may be stressing compressor${isInverter ? " — inverter should modulate, not cycle" : ""}`);
     }
 
     if (score >= 0.45) {
@@ -603,13 +614,13 @@ function predictIssues(
     const evidence: string[] = [];
     let score = 0;
 
-    if (rhPct != null && rhPct > 12) {
+    if (rhPct != null && rhPct > 12 * INV_PCT_RELAX) {
       score += 0.30;
       evidence.push(`Return humidity is ${rhPct.toFixed(1)}% above reference`);
     }
-    if (dtPct != null && dtPct < -8) {
+    if (dtPct != null && dtPct < -8 * INV_PCT_RELAX) {
       score += 0.10;
-      evidence.push("Cooling split is weaker than reference");
+      evidence.push(`Cooling split is weaker than reference${isInverter ? " (inverter at part load)" : ""}`);
     }
     if (runtime != null && recentRuntime != null && runtime > recentRuntime * 1.15) {
       score += 0.15;
@@ -695,6 +706,8 @@ function predictIssues(
       delta_t_baseline: effective.delta_t_f,
       discharge_threshold_f: dischargeThreshold,
       refrigerant_type: refType,
+      compressor_type: effective.compressor_type ?? "standard",
+      is_inverter: isInverter,
     },
     reference_source: effective.reference_source,
     reference_date: effective.reference_date,
