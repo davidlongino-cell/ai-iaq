@@ -2013,13 +2013,16 @@ void setup() {
   Serial.println("\n[AI IAQ] ESP32 + HiLetgo 3.5\" TFT (Resistive Touch) Starting...");
 
   pinMode(BACKLIGHT_PIN, OUTPUT);
-  digitalWrite(BACKLIGHT_PIN, HIGH);
+  digitalWrite(BACKLIGHT_PIN, LOW);
   tft.init();
   tft.setRotation(1);
-  Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
+  tft.fillScreen(BG_COLOR);
+  Serial.println("[Display] TFT initialized, rotation=1 (landscape 480x320)");
 
   drawSplashScreen();
   splashStatus("Initializing...", TEXT_DIM);
+  digitalWrite(BACKLIGHT_PIN, HIGH);
+  Serial.println("[Display] Backlight ON — splash visible");
   delay(300);
 
   initTouch();
