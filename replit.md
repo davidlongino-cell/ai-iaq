@@ -47,3 +47,17 @@ The application follows a client-server architecture.
 - **STUN Server**: `stun.l.google.com:19302` for WebRTC live camera functionality.
 - **recharts**: React charting library for monitoring trend charts.
 - **Jobber GraphQL API**: Used for job search and note creation within the Jobber platform.
+
+## ESP32 Customer Display Firmwares
+Two firmware variants for customer-facing live HVAC status displays, both connecting to the server's shared monitoring API and WebSocket feed:
+
+### ESP32 CYD (Cheap Yellow Display) — `esp32-gauge-display/esp32-gauge-display.ino`
+- **Hardware**: ESP32 + ILI9341 2.8" TFT (320x240, SPI, resistive touch via XPT2046)
+- **Features**: Touch-based WiFi setup + customer search, auto-cycling monitor pages (Home Overview, Device Details, Weather, Filter Status), thermostat page with mode/fan/setpoint controls, animated screensaver, WebSocket live feed, filter order submission via touch, demo filter alert mode
+- **Setup**: On-screen keyboard for WiFi credentials, touch-based customer search/selection, credentials saved to flash (Preferences)
+
+### ESP32 + HiLetgo 3.5" TFT — `mega2560-tft-display/mega2560-tft-display.ino`
+- **Hardware**: ESP32-WROOM-32E + HiLetgo ILI9486/ILI9488 3.5" TFT (480x320, 8-bit parallel, no touch)
+- **Features**: Same monitoring pages as CYD but laid out for the larger 480x320 screen, auto-cycling pages, WebSocket live feed, weather, filter status, animated screensaver, Serial commands (`reset`, `status`, `help`)
+- **Setup**: Via Serial Monitor (115200 baud) — prompted for WiFi SSID, password, then auto-fetches customer list for selection. Credentials saved to flash (Preferences). No thermostat page (no touch input).
+- **TFT_eSPI pin config**: D0-D7=12,13,26,25,17,16,27,14, CS=33, DC=15, WR=4, RD=2, RST=32
