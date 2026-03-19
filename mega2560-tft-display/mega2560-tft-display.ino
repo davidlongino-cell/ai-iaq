@@ -63,9 +63,12 @@
 #include <SPI.h>
 
 #define BACKLIGHT_PIN 27
+#define TOUCH_SPI_CLK   25
+#define TOUCH_SPI_MISO  39
+#define TOUCH_SPI_MOSI  32
 #define TOUCH_CS_PIN    33
-#define TOUCH_IRQ_PIN   36
 
+SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
@@ -216,8 +219,9 @@ float readRoomHumidity() {
 //  Resistive Touch — XPT2046
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046...");
-  ts.begin();
+  Serial.println("[Touch] Initializing XPT2046 (VSPI)...");
+  touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
+  ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
   Serial.println("[Touch] XPT2046 ready");
@@ -225,8 +229,13 @@ void initTouch() {
 
 bool getTouchPoint(int &tx, int &ty) {
   static unsigned long lastValidTouch = 0;
+  static unsigned long lastLog = 0;
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
+  if (millis() - lastLog > 1000) {
+    Serial.printf("[Touch] RAW x=%d y=%d z=%d\n", p.x, p.y, p.z);
+    lastLog = millis();
+  }
   if (p.z < 500) return false;
   if (p.x < 150 || p.x > 3950 || p.y < 150 || p.y > 3950) return false;
   if (millis() - lastValidTouch < 120) return false;
@@ -235,7 +244,7 @@ bool getTouchPoint(int &tx, int &ty) {
   ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
+  Serial.printf("[Touch] -> screen(%d,%d)\n", tx, ty);
   return true;
 }
 
