@@ -84,10 +84,14 @@
 #define SMOOTH_FONT
 
 #include <TFT_eSPI.h>
+#include <XPT2046_Touchscreen.h>
 #include <Preferences.h>
 #include <SPI.h>
 
 #define BACKLIGHT_PIN 27
+#define TOUCH_CS_PIN 33
+
+XPT2046_Touchscreen ts(TOUCH_CS_PIN);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
@@ -234,23 +238,24 @@ float readRoomHumidity() {
 }
 
 // ============================================================
-//  Resistive Touch — TFT_eSPI built-in XPT2046
+//  Resistive Touch — XPT2046 on HSPI (shared with display)
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing built-in touch (TFT_eSPI)...");
-  uint16_t calData[5] = { 300, 3600, 300, 3600, 1 };
-  tft.setTouch(calData);
-  Serial.println("[Touch] Ready (built-in TFT_eSPI touch)");
+  Serial.println("[Touch] Initializing XPT2046 on HSPI...");
+  ts.begin();
+  ts.setRotation(1);
+  Serial.println("[Touch] XPT2046 ready (HSPI shared bus)");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
-  uint16_t ux, uy;
-  if (!tft.getTouch(&ux, &uy, 600)) return false;
-  tx = (int)ux;
-  ty = (int)uy;
+  if (!ts.touched()) return false;
+  TS_Point p = ts.getPoint();
+  if (p.z < 300) return false;
+  tx = map(p.x, 200, 3800, 0, SCR_W);
+  ty = map(p.y, 200, 3800, 0, SCR_H);
   tx = constrain(tx, 0, SCR_W - 1);
   ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] screen(%d,%d)\n", tx, ty);
+  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
   return true;
 }
 
