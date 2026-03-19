@@ -238,25 +238,35 @@ float readRoomHumidity() {
 }
 
 // ============================================================
-//  Resistive Touch — XPT2046 on HSPI (shared with display)
+//  Resistive Touch — disabled until correct pins identified
 // ============================================================
 void initTouch() {
-  Serial.println("[Touch] Initializing XPT2046 on HSPI...");
-  ts.begin();
-  ts.setRotation(1);
-  Serial.println("[Touch] XPT2046 ready (HSPI shared bus)");
+  Serial.println("[Touch] Touch disabled — use serial commands for setup");
+  Serial.println("[Touch] Type 'touchtest' to scan for XPT2046");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
-  if (!ts.touched()) return false;
-  TS_Point p = ts.getPoint();
-  if (p.z < 300) return false;
-  tx = map(p.x, 200, 3800, 0, SCR_W);
-  ty = map(p.y, 200, 3800, 0, SCR_H);
-  tx = constrain(tx, 0, SCR_W - 1);
-  ty = constrain(ty, 0, SCR_H - 1);
-  Serial.printf("[Touch] raw(%d,%d,z=%d) -> screen(%d,%d)\n", p.x, p.y, p.z, tx, ty);
-  return true;
+  return false;
+}
+
+void touchPinScan() {
+  Serial.println("[Touch] Scanning for XPT2046 on common CS pins...");
+  int testPins[] = {4, 5, 16, 17, 21, 22, 25, 26, 27, 32, 33};
+  for (int i = 0; i < 11; i++) {
+    int csPin = testPins[i];
+    pinMode(csPin, OUTPUT);
+    digitalWrite(csPin, LOW);
+    SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
+    SPI.transfer(0x90);
+    uint8_t hi = SPI.transfer(0);
+    uint8_t lo = SPI.transfer(0);
+    SPI.endTransaction();
+    digitalWrite(csPin, HIGH);
+    int val = (hi << 8) | lo;
+    Serial.printf("[Touch] CS=%d -> response: %d (0x%04X) %s\n", csPin, val, val,
+      (val > 0 && val < 0xFFF0) ? "<-- POSSIBLE MATCH" : "");
+  }
+  Serial.println("[Touch] Scan done. Look for pins with values between 1-4000.");
 }
 
 bool waitForRelease() {
@@ -1904,8 +1914,10 @@ void checkSerialCommands() {
       WiFi.status() == WL_CONNECTED ? "yes" : "no", wsConnected ? "yes" : "no",
       touchReady ? "XPT2046" : "NONE",
       savedCustName, monitor.deviceCount);
+  } else if (cmd == "touchtest") {
+    touchPinScan();
   } else if (cmd == "help") {
-    Serial.println("[Commands] reset — clear config | status — show state | help");
+    Serial.println("[Commands] reset — clear config | status — show state | touchtest — scan touch pins | help");
   }
 }
 
