@@ -72,7 +72,7 @@
 #define TOUCH_CLK  25
 
 SPIClass touchSPI(VSPI);
-XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
+XPT2046_Touchscreen ts(TOUCH_CS);
 
 const char* SERVER_HOST = "hvacpro.replit.app";
 const char* WS_URL      = "wss://hvacpro.replit.app/ws";
@@ -223,10 +223,11 @@ float readRoomHumidity() {
 // ============================================================
 void initTouch() {
   Serial.println("[Touch] Initializing XPT2046 resistive touch...");
-  ts.begin();
+  touchSPI.begin(TOUCH_CLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
+  ts.begin(touchSPI);
   ts.setRotation(1);
   touchReady = true;
-  Serial.println("[Touch] XPT2046 ready (shared SPI)");
+  Serial.println("[Touch] XPT2046 ready");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
