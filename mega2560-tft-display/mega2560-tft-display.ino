@@ -1,4 +1,4 @@
-no /*
+/*
  * AI IAQ - ESP32 + HiLetgo 3.5" TFT Customer Home Monitor
  * 
  * Customer-facing live HVAC status display — full-featured with capacitive
