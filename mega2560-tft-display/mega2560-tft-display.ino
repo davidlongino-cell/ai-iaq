@@ -228,8 +228,17 @@ void initTouch() {
 
 bool getTouchPoint(int &tx, int &ty) {
   static unsigned long lastValidTouch = 0;
+  static unsigned long lastDbg = 0;
   if (!touchReady) return false;
-  if (!ts.touched()) return false;
+
+  bool touched = ts.touched();
+  if (millis() - lastDbg > 2000) {
+    TS_Point dbg = ts.getPoint();
+    Serial.printf("[Touch-DBG] touched=%d raw x=%d y=%d z=%d\n", touched, dbg.x, dbg.y, dbg.z);
+    lastDbg = millis();
+  }
+
+  if (!touched) return false;
   TS_Point p = ts.getPoint();
   if (p.z < 300) return false;
   if (p.x <= 0 || p.y <= 0) return false;
