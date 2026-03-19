@@ -223,11 +223,10 @@ float readRoomHumidity() {
 // ============================================================
 void initTouch() {
   Serial.println("[Touch] Initializing XPT2046 resistive touch...");
-  touchSPI.begin(TOUCH_CLK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
-  ts.begin(touchSPI);
+  ts.begin();
   ts.setRotation(1);
   touchReady = true;
-  Serial.println("[Touch] XPT2046 ready");
+  Serial.println("[Touch] XPT2046 ready (shared SPI)");
 }
 
 bool getTouchPoint(int &tx, int &ty) {
