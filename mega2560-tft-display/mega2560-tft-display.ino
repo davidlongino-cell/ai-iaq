@@ -63,13 +63,13 @@
 #define ST7796_DRIVER
 #define TFT_WIDTH  320
 #define TFT_HEIGHT 480
-#define TFT_MISO   12
+#define TFT_MISO   -1
 #define TFT_MOSI   13
 #define TFT_SCLK   14
 #define TFT_CS     15
 #define TFT_DC      2
-#define TFT_RST    -1
-#define TFT_BL     21
+#define TFT_RST    12
+#define TFT_BL     27
 #define TFT_BACKLIGHT_ON HIGH
 #define SPI_FREQUENCY 40000000
 #define SPI_READ_FREQUENCY 20000000
@@ -88,7 +88,7 @@
 #include <Preferences.h>
 #include <SPI.h>
 
-#define BACKLIGHT_PIN 21
+#define BACKLIGHT_PIN 27
 #define TOUCH_CS  33
 #define TOUCH_IRQ 36
 
@@ -1924,6 +1924,16 @@ void setup() {
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, HIGH);
   Serial.println("[Display] TFT initialized, backlight ON, rotation=1 (landscape 480x320)");
+
+  tft.fillScreen(TFT_RED);
+  Serial.println("[TEST] Screen should be RED now");
+  delay(3000);
+  tft.fillScreen(TFT_GREEN);
+  Serial.println("[TEST] Screen should be GREEN now");
+  delay(3000);
+  tft.fillScreen(TFT_WHITE);
+  Serial.println("[TEST] Screen should be WHITE now");
+  delay(3000);
 
   drawSplashScreen();
   tft.setFreeFont(&FreeSans9pt7b); tft.setTextDatum(MC_DATUM);
