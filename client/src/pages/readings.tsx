@@ -99,6 +99,12 @@ export default function Readings() {
   const [supplyHygroLocked, setSupplyHygroLocked] = useState(false);
   const [bleConnected, setBleConnected] = useState<TestoProbe[]>([]);
   const [bleError, setBleError] = useState("");
+  const [sauermannScanning, setSauermannScanning] = useState(false);
+  const [sauermannDevices, setSauermannDevices] = useState<Array<{ deviceId: string; name: string; rssi: number }>>([]);
+  const [sauermannConnecting, setSauermannConnecting] = useState<string | null>(null);
+  const [sauermannConnected, setSauermannConnected] = useState(false);
+  const [sauermannStreaming, setSauermannStreaming] = useState(false);
+  const sauermannIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [dimDialogOpen, setDimDialogOpen] = useState(false);
   const [dimReturnW, setDimReturnW] = useState("");
   const [dimReturnH, setDimReturnH] = useState("");
@@ -2439,9 +2445,142 @@ export default function Readings() {
               <Alert className="border-orange-200 bg-orange-50 dark:bg-orange-950/20">
                 <Info className="h-4 w-4 text-orange-500" />
                 <AlertDescription className="text-xs text-orange-700 dark:text-orange-300">
-                  Enter readings from your combustion analyzer. All fields are optional — fill in what your instrument measures.
+                  Enter readings from your combustion analyzer or connect via BLE to auto-fill.
                 </AlertDescription>
               </Alert>
+
+              <div className="rounded-md border border-orange-500/30 bg-orange-50/50 dark:bg-orange-950/20 p-3 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Bluetooth className="w-4 h-4 text-orange-600" />
+                  <p className="text-xs font-semibold">Sauermann BLE Auto-Fill</p>
+                  {sauermannConnected && (
+                    <Badge variant="outline" className="text-[9px] h-4 border-green-500 text-green-600">Connected</Badge>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  {!sauermannConnected ? (
+                    <Button
+                      type="button"
+                      variant={sauermannScanning ? "destructive" : "default"}
+                      size="sm"
+                      className={`flex-1 ${!sauermannScanning ? "bg-orange-600 hover:bg-orange-700 text-white" : ""}`}
+                      onClick={async () => {
+                        if (sauermannScanning) {
+                          const { stopScan } = await import("@/lib/sauermann-ble");
+                          await stopScan();
+                          setSauermannScanning(false);
+                          return;
+                        }
+                        setSauermannScanning(true);
+                        setSauermannDevices([]);
+                        try {
+                          const { scanForSauermannDevices } = await import("@/lib/sauermann-ble");
+                          await scanForSauermannDevices((device) => {
+                            setSauermannDevices(prev => {
+                              if (prev.some(d => d.deviceId === device.deviceId)) return prev;
+                              return [...prev, { deviceId: device.deviceId, name: device.name, rssi: device.rssi }];
+                            });
+                          });
+                        } catch (err: any) {
+                          toast({ title: "BLE Scan Error", description: err.message, variant: "destructive" });
+                        } finally {
+                          setSauermannScanning(false);
+                        }
+                      }}
+                      data-testid="button-sauermann-scan"
+                    >
+                      {sauermannScanning ? (
+                        <><BluetoothSearching className="w-3 h-3 mr-1 animate-pulse" /> Scanning...</>
+                      ) : (
+                        <><BluetoothSearching className="w-3 h-3 mr-1" /> Scan for Analyzer</>
+                      )}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="flex-1"
+                      onClick={async () => {
+                        if (sauermannIntervalRef.current) {
+                          clearInterval(sauermannIntervalRef.current);
+                          sauermannIntervalRef.current = null;
+                        }
+                        try {
+                          const { getConnectedDevices, disconnectProbe } = await import("@/lib/sauermann-ble");
+                          for (const d of getConnectedDevices()) {
+                            await disconnectProbe(d.deviceId);
+                          }
+                        } catch {}
+                        setSauermannConnected(false);
+                        setSauermannStreaming(false);
+                        toast({ title: "Disconnected", description: "Sauermann analyzer disconnected" });
+                      }}
+                      data-testid="button-sauermann-disconnect"
+                    >
+                      <BluetoothOff className="w-3 h-3 mr-1" /> Disconnect
+                    </Button>
+                  )}
+                </div>
+
+                {sauermannDevices.length > 0 && !sauermannConnected && (
+                  <div className="space-y-1">
+                    {sauermannDevices.map((device) => (
+                      <div key={device.deviceId} className="rounded border bg-white dark:bg-black/20 p-2 flex items-center justify-between">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold truncate">{device.name}</p>
+                          <p className="text-[9px] text-muted-foreground">{device.rssi}dBm</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 text-[10px] shrink-0 ml-2"
+                          disabled={sauermannConnecting === device.deviceId}
+                          onClick={async () => {
+                            setSauermannConnecting(device.deviceId);
+                            try {
+                              const { connectAndSubscribe, getConnectedDevices } = await import("@/lib/sauermann-ble");
+                              await connectAndSubscribe(device.deviceId, device.name, (readings) => {
+                                if (readings.flueTemp != null) form.setValue("flueTemp", readings.flueTemp);
+                                if (readings.ambientCOTemp != null) form.setValue("ambientCOTemp", readings.ambientCOTemp);
+                                if (readings.o2Percent != null) form.setValue("o2Percent", readings.o2Percent);
+                                if (readings.co2Percent != null) form.setValue("co2Percent", readings.co2Percent);
+                                if (readings.coPpm != null) form.setValue("coPpm", readings.coPpm);
+                                if (readings.coAdjusted != null) form.setValue("coAdjusted", readings.coAdjusted);
+                                if (readings.noxPpm != null) form.setValue("noxPpm", readings.noxPpm);
+                                if (readings.soPpm != null) form.setValue("soPpm", readings.soPpm);
+                                if (readings.combustionEfficiency != null) form.setValue("combustionEfficiency", readings.combustionEfficiency);
+                                if (readings.excessAir != null) form.setValue("excessAir", readings.excessAir);
+                                if (readings.stackDraft != null) form.setValue("stackDraft", readings.stackDraft);
+                                if (readings.overFireDraft != null) form.setValue("overFireDraft", readings.overFireDraft);
+                              });
+                              setSauermannConnected(true);
+                              setSauermannStreaming(true);
+                              toast({ title: "Connected", description: `Streaming from ${device.name}` });
+                            } catch (err: any) {
+                              toast({ title: "Connection Failed", description: err.message, variant: "destructive" });
+                            } finally {
+                              setSauermannConnecting(null);
+                            }
+                          }}
+                          data-testid={`button-sauermann-connect-${device.deviceId}`}
+                        >
+                          {sauermannConnecting === device.deviceId ? <Loader2 className="w-3 h-3 animate-spin" /> : "Connect"}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {sauermannStreaming && (
+                  <div className="flex items-center gap-2 text-[10px] text-green-600 dark:text-green-400">
+                    <Signal className="w-3 h-3 animate-pulse" />
+                    <span>Live data streaming — fields auto-updating</span>
+                  </div>
+                )}
+              </div>
 
               <div>
                 <p className="text-xs font-semibold text-muted-foreground mb-3">Flue Gas:</p>
