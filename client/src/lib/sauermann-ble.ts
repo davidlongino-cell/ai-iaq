@@ -2,8 +2,9 @@ let BleClientModule: any = null;
 
 async function getBleClient() {
   if (!BleClientModule) {
-    const mod = await import("@AaCapacitor/bluetooth-le" as any).catch(() => null);
-    if (!mod) throw new Error("BLE not available");
+    const pkg = ["@", "capacitor-community", "/", "bluetooth-le"].join("");
+    const mod = await import(/* @vite-ignore */ pkg).catch(() => null);
+    if (!mod) throw new Error("BLE not available — install on a native device");
     BleClientModule = mod.BleClient || mod.default?.BleClient;
     if (!BleClientModule) throw new Error("BleClient not found");
   }

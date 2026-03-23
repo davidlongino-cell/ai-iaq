@@ -60,8 +60,9 @@ const GENERIC_SERVICES = [
 ];
 
 async function getBleClient() {
-  const { BleClient } = await import("@capacitor-community/bluetooth-le");
-  return BleClient;
+  const pkg = ["@", "capacitor-community", "/", "bluetooth-le"].join("");
+  const mod = await import(/* @vite-ignore */ pkg);
+  return mod.BleClient || mod.default?.BleClient;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
