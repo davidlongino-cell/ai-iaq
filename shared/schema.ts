@@ -164,6 +164,19 @@ export const readings = pgTable("readings", {
   weatherTemp: real("weather_temp"),
   weatherHumidity: real("weather_humidity"),
   dewPoint: real("dew_point"),
+  flueTemp: real("flue_temp"),
+  ambientCOTemp: real("ambient_co_temp"),
+  o2Percent: real("o2_percent"),
+  co2Percent: real("co2_percent"),
+  coPpm: real("co_ppm"),
+  coAdjusted: real("co_adjusted"),
+  noxPpm: real("nox_ppm"),
+  soPpm: real("so_ppm"),
+  combustionEfficiency: real("combustion_efficiency"),
+  excessAir: real("excess_air"),
+  stackDraft: real("stack_draft"),
+  overFireDraft: real("over_fire_draft"),
+  combustionFuelType: text("combustion_fuel_type"),
 });
 
 export const insertReadingSchema = createInsertSchema(readings).omit({
@@ -291,6 +304,17 @@ export const REFRIGERANT_TYPES = [
   "R-1234yf",
   "R-1234ze",
   "R-744 (CO2)",
+] as const;
+
+export const COMBUSTION_FUEL_TYPES = [
+  "Natural Gas",
+  "Propane (LP)",
+  "Oil (#2 Fuel Oil)",
+  "Oil (#4 Fuel Oil)",
+  "Oil (#6 Fuel Oil)",
+  "Kerosene",
+  "Wood / Pellet",
+  "Coal",
 ] as const;
 
 export const METERING_DEVICES = [

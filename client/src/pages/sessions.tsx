@@ -32,9 +32,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Link, useLocation } from "wouter";
-import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp, RefreshCw, Trash2, CheckCircle } from "lucide-react";
+import { Plus, ClipboardList, ArrowRight, Calendar, Thermometer, Wind, Zap, Gauge, ArrowDownUp, RefreshCw, Trash2, CheckCircle, Flame } from "lucide-react";
 import { useState, useRef, useCallback } from "react";
-import { insertTestSessionSchema, SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS } from "@shared/schema";
+import { insertTestSessionSchema, SYSTEM_TYPES, INDOOR_UNIT_TYPES, REFRIGERANT_TYPES, METERING_DEVICES, NOMINAL_TONNAGES, AIRFLOW_PER_TON, SEER_RATINGS, COMBUSTION_FUEL_TYPES } from "@shared/schema";
 import type { TestSession, InsertTestSession, Customer } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -46,6 +46,7 @@ const TEST_TYPE_OPTIONS = [
   { value: "airflow", label: "Airflow", icon: Wind, description: "CFM per register, air velocity" },
   { value: "static_pressure", label: "Static Pressure", icon: ArrowDownUp, description: "Supply/return static, total" },
   { value: "electrical", label: "Electrical", icon: Zap, description: "Voltage, amperage, power" },
+  { value: "combustion", label: "Combustion Analysis", icon: Flame, description: "Flue gas, CO, efficiency, draft" },
 ] as const;
 
 type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
@@ -119,7 +120,8 @@ export default function Sessions() {
     });
   };
 
-  const selectAllTypes = () => setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical"]);
+  const needsCombustion = hasType("combustion");
+  const selectAllTypes = () => setSelectedTestTypes(["refrigeration", "temperature", "airflow", "static_pressure", "electrical", "combustion"]);
   const { user: authUser } = useAuth();
 
   const form = useForm<InsertTestSession>({
@@ -484,6 +486,28 @@ export default function Sessions() {
                     />
                   </div>
                   )}
+                  {needsCombustion && (
+                  <div className="rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20 p-3">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Flame className="w-4 h-4 text-orange-500" />
+                      <label className="text-sm font-medium text-orange-700 dark:text-orange-400">Combustion Analysis Setup</label>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mb-2">Select the fuel type for accurate combustion thresholds and diagnostics</p>
+                    <select
+                      className="w-full border rounded-md px-3 py-2 text-sm"
+                      defaultValue="Natural Gas"
+                      onChange={(e) => {
+                        form.setValue("notes", (form.getValues("notes") || "") + (form.getValues("notes") ? "\n" : "") + `[Combustion Fuel: ${e.target.value}]`);
+                      }}
+                      data-testid="select-combustion-fuel"
+                    >
+                      {COMBUSTION_FUEL_TYPES.map(f => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-muted-foreground mt-2">Connect your Sauermann analyzer via Bluetooth in the gauges screen to stream live readings</p>
+                  </div>
+                  )}
                   {customers && customers.length > 0 && (
                     <div>
                       <label className="text-sm font-medium">Link to Existing Customer</label>
@@ -670,7 +694,7 @@ export default function Sessions() {
                               <div className="flex gap-1 mt-1 flex-wrap">
                                 {session.testTypes.map(t => (
                                   <span key={t} className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary/10 text-primary">
-                                    {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : "Elec"}
+                                    {t === "refrigeration" ? "Refrig" : t === "temperature" ? "Temp" : t === "static_pressure" ? "Static" : t === "airflow" ? "Airflow" : t === "combustion" ? "Combust" : "Elec"}
                                   </span>
                                 ))}
                               </div>

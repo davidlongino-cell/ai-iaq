@@ -38,6 +38,7 @@ import {
   ShieldX,
   ShieldQuestion,
   Clock,
+  ChevronDown,
 } from "lucide-react";
 import {
   AlertDialog,
@@ -63,6 +64,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { fetchTestoLiveData, parseTestoLiveReadings, mapTestoReadingsToFields, isCapacitorNative, PROBE_ASSIGNMENT_LABELS, type ProbeAssignment } from "@/lib/testo-ble";
 import { scanForFieldpieceDevices, stopScan as fpStopScan, connectAndSubscribe as fpConnectAndSubscribe, disconnectProbe as fpDisconnect, identifyFieldpieceModel, FP_ASSIGNMENT_LABELS, getAssignmentOptionsForCategory, mapFieldpieceReadingsToFields, FIELDPIECE_MODEL_PATTERNS, getRawDataLog, clearRawDataLog, type FieldpieceProbe, type FieldpieceAssignment } from "@/lib/fieldpiece-ble";
+import { scanForSauermannDevices, stopScan as saueStopScan, connectAndSubscribe as saueConnectAndSubscribe, disconnectProbe as saueDisconnect, runCombustionDiagnostics, COMBUSTION_FIELD_LABELS, COMBUSTION_FIELD_UNITS, COMBUSTION_FIELD_DESCRIPTIONS, getRawDataLog as saueGetRawDataLog, clearRawDataLog as saueClearRawDataLog, type SauermannProbe, type CombustionReading, type CombustionDiagResult } from "@/lib/sauermann-ble";
 import { Wifi, WifiOff, Smartphone, Bluetooth } from "lucide-react";
 
 function AnalogGauge({
@@ -502,6 +504,15 @@ export default function Gauges() {
   const [showFpConfig, setShowFpConfig] = useState(false);
   const fpActiveRef = useRef(false);
 
+  const [saueActive, setSaueActive] = useState(false);
+  const [saueStatus, setSaueStatus] = useState<"idle" | "scanning" | "connected" | "unavailable">("idle");
+  const [saueProbes, setSaueProbes] = useState<SauermannProbe[]>([]);
+  const [combustionLive, setCombustionLive] = useState<CombustionReading>({});
+  const [combustionDiag, setCombustionDiag] = useState<CombustionDiagResult[]>([]);
+  const [showCombustionPanel, setShowCombustionPanel] = useState(false);
+  const [expandedCombField, setExpandedCombField] = useState<string | null>(null);
+  const saueActiveRef = useRef(false);
+
   const checkWarranty = async (unitType: "outdoor" | "indoor") => {
     if (!session) return;
     const make = unitType === "outdoor" ? session.outdoorUnitMake : session.indoorUnitMake;
@@ -935,9 +946,70 @@ export default function Gauges() {
     fpAssignmentsRef.current = {};
   }, [fpProbes]);
 
+  const startSauermannScan = useCallback(async () => {
+    saueActiveRef.current = true;
+    setSaueActive(true);
+    setSaueStatus("scanning");
+    setShowCombustionPanel(true);
+
+    const fuelType = session?.notes?.match(/\[Combustion Fuel: ([^\]]+)\]/)?.[1] || "Natural Gas";
+
+    try {
+      await scanForSauermannDevices(async (probe) => {
+        if (!saueActiveRef.current) return;
+        setSaueProbes(prev => {
+          if (prev.some(p => p.deviceId === probe.deviceId)) return prev;
+          return [...prev, probe];
+        });
+        setSaueStatus("connected");
+
+        const ok = await saueConnectAndSubscribe(probe, (readings) => {
+          if (!saueActiveRef.current) return;
+          setCombustionLive(prev => {
+            const merged = { ...prev, ...readings };
+            const diag = runCombustionDiagnostics(merged, fuelType);
+            setCombustionDiag(diag);
+            return merged;
+          });
+          setSaueProbes(prev => prev.map(p => p.deviceId === probe.deviceId ? { ...p, connected: true, readings: { ...p.readings, ...readings } } : p));
+        });
+
+        if (!ok) {
+          setTimeout(() => { if (!saueActiveRef.current) setSaueStatus("idle"); }, 3000);
+        }
+      }, 15000);
+
+      setTimeout(() => {
+        if (saueActiveRef.current && saueStatus === "scanning") {
+          setSaueStatus(prev => prev === "scanning" ? "idle" : prev);
+        }
+      }, 16000);
+    } catch (err) {
+      console.error("[Sauermann] Scan error:", err);
+      setSaueStatus("unavailable");
+    }
+  }, [session]);
+
+  const stopSauermannLive = useCallback(async () => {
+    saueActiveRef.current = false;
+    setSaueActive(false);
+    setSaueStatus("idle");
+    setShowCombustionPanel(false);
+    try { await saueStopScan(); } catch {}
+    for (const probe of saueProbes) {
+      if (probe.connected) {
+        try { await saueDisconnect(probe.deviceId); } catch {}
+      }
+    }
+    setSaueProbes([]);
+    setCombustionLive({});
+    setCombustionDiag([]);
+  }, [saueProbes]);
+
   useEffect(() => {
     return () => {
       fpActiveRef.current = false;
+      saueActiveRef.current = false;
     };
   }, []);
 
@@ -1118,6 +1190,9 @@ export default function Gauges() {
     ) : {}),
     ...(fpActive ? Object.fromEntries(
       Object.entries(fpLive).filter(([, v]) => v != null).map(([k, v]) => [k, v])
+    ) : {}),
+    ...(saueActive ? Object.fromEntries(
+      Object.entries(combustionLive).filter(([, v]) => v != null).map(([k, v]) => [k, v])
     ) : {}),
   };
   const hasInstrumentData = Object.keys(instrumentLive).length > 0;
@@ -1848,6 +1923,12 @@ export default function Gauges() {
                   FIELDPIECE
                 </span>
               )}
+              {saueActive && saueStatus === "connected" && (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-medium text-red-600">
+                  <Bluetooth className="w-3 h-3" />
+                  COMBUSTION
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap justify-center gap-1 mb-1">
@@ -1913,6 +1994,40 @@ export default function Gauges() {
                 >
                   <Settings2 className="w-3 h-3" />
                   {showFpConfig ? "Hide" : "Assign"} FP ({fpProbes.filter(p => p.connected).length})
+                </Button>
+              )}
+              {session?.testTypes?.includes("combustion") && (
+                <Button
+                  type="button"
+                  variant={saueActive ? "destructive" : "outline"}
+                  size="sm"
+                  className="h-7 text-[10px] gap-1"
+                  onClick={saueActive ? stopSauermannLive : startSauermannScan}
+                  disabled={saueStatus === "scanning"}
+                  data-testid="button-gauges-sauermann-live"
+                >
+                  {saueStatus === "scanning" ? (
+                    <><Loader2 className="w-3 h-3 animate-spin" /> Scanning...</>
+                  ) : saueActive ? (
+                    <><WifiOff className="w-3 h-3" /> Stop Combustion</>
+                  ) : saueStatus === "unavailable" ? (
+                    <><Bluetooth className="w-3 h-3" /> No Analyzer Found</>
+                  ) : (
+                    <><Bluetooth className="w-3 h-3" /> Combustion Live</>
+                  )}
+                </Button>
+              )}
+              {saueActive && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-[10px] gap-1"
+                  onClick={() => setShowCombustionPanel(!showCombustionPanel)}
+                  data-testid="button-combustion-panel"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  {showCombustionPanel ? "Hide" : "Show"} Results
                 </Button>
               )}
             </div>
@@ -2070,6 +2185,158 @@ export default function Gauges() {
                       Clear
                     </Button>
                   </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {showCombustionPanel && (
+              <Card className="mx-2 mb-2" data-testid="combustion-analysis-panel">
+                <CardContent className="p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-medium text-orange-600 dark:text-orange-400 uppercase tracking-wider">Combustion Analysis</p>
+                      {saueActive && saueStatus === "connected" && <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Fuel: {session?.notes?.match(/\[Combustion Fuel: ([^\]]+)\]/)?.[1] || "Natural Gas"}
+                    </p>
+                  </div>
+
+                  {!saueActive && Object.keys(combustionLive).length === 0 && (
+                    <div className="text-center py-4">
+                      <p className="text-sm text-muted-foreground">Connect your Sauermann analyzer to see live combustion data</p>
+                      <p className="text-[10px] text-muted-foreground mt-1">You can also enter readings manually below</p>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    {(combustionDiag.length > 0 ? combustionDiag : [
+                      { parameter: "o2Percent", label: "Oxygen (O\u2082)", value: null, unit: "%", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["o2Percent"] },
+                      { parameter: "co2Percent", label: "Carbon Dioxide (CO\u2082)", value: null, unit: "%", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["co2Percent"] },
+                      { parameter: "coPpm", label: "Carbon Monoxide (CO)", value: null, unit: "ppm", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["coPpm"] },
+                      { parameter: "coAdjusted", label: "CO Air-Free", value: null, unit: "ppm", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["coAdjusted"] },
+                      { parameter: "flueTemp", label: "Flue Temperature", value: null, unit: "\u00b0F", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["flueTemp"] },
+                      { parameter: "combustionEfficiency", label: "Combustion Efficiency", value: null, unit: "%", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["combustionEfficiency"] },
+                      { parameter: "excessAir", label: "Excess Air", value: null, unit: "%", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["excessAir"] },
+                      { parameter: "stackDraft", label: "Stack Draft", value: null, unit: "inWC", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["stackDraft"] },
+                      { parameter: "noxPpm", label: "NOx", value: null, unit: "ppm", status: "no_data" as const, message: "No data", description: COMBUSTION_FIELD_DESCRIPTIONS["noxPpm"] },
+                    ]).map((diag) => {
+                      const isExpanded = expandedCombField === diag.parameter;
+                      const statusColor = diag.status === "pass" ? "text-green-600 bg-green-100 dark:bg-green-900/30" :
+                        diag.status === "warning" ? "text-yellow-600 bg-yellow-100 dark:bg-yellow-900/30" :
+                        diag.status === "fail" ? "text-red-600 bg-red-100 dark:bg-red-900/30" :
+                        diag.status === "critical" ? "text-red-700 bg-red-200 dark:bg-red-900/50 animate-pulse" :
+                        "text-muted-foreground bg-muted/50";
+                      const statusIcon = diag.status === "pass" ? "\u2705" : diag.status === "warning" ? "\u26a0\ufe0f" :
+                        diag.status === "fail" ? "\u274c" : diag.status === "critical" ? "\ud83d\udea8" : "\u2b1c";
+
+                      return (
+                        <div key={diag.parameter} className="border rounded-lg overflow-hidden" data-testid={`combustion-row-${diag.parameter}`}>
+                          <div
+                            className={`flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-muted/30 ${statusColor.split(" ").slice(1).join(" ")}`}
+                            onClick={() => setExpandedCombField(isExpanded ? null : diag.parameter)}
+                            data-testid={`combustion-toggle-${diag.parameter}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-sm">{statusIcon}</span>
+                              <div className="min-w-0">
+                                <p className={`text-xs font-medium ${statusColor.split(" ")[0]}`}>{diag.label}</p>
+                                <p className="text-[10px] text-muted-foreground truncate">{diag.message}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {diag.value !== null ? (
+                                <span className={`text-sm font-bold tabular-nums ${statusColor.split(" ")[0]}`}>
+                                  {diag.value} {diag.unit}
+                                </span>
+                              ) : (
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  placeholder="--"
+                                  className="w-20 h-7 text-xs text-right"
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value);
+                                    if (!isNaN(val)) {
+                                      const fuelType = session?.notes?.match(/\[Combustion Fuel: ([^\]]+)\]/)?.[1] || "Natural Gas";
+                                      setCombustionLive(prev => {
+                                        const merged = { ...prev, [diag.parameter]: val };
+                                        setCombustionDiag(runCombustionDiagnostics(merged, fuelType));
+                                        return merged;
+                                      });
+                                    }
+                                  }}
+                                  data-testid={`combustion-input-${diag.parameter}`}
+                                />
+                              )}
+                              <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                            </div>
+                          </div>
+
+                          {isExpanded && diag.description && (
+                            <div className="px-3 py-2 bg-muted/20 border-t space-y-2" data-testid={`combustion-info-${diag.parameter}`}>
+                              <div>
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">What it is</p>
+                                <p className="text-xs text-foreground">{diag.description.what}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Why it matters</p>
+                                <p className="text-xs text-foreground">{diag.description.why}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Target ranges</p>
+                                <p className="text-xs text-blue-700 dark:text-blue-300">{diag.description.ideal}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 uppercase tracking-wider">Danger zone</p>
+                                <p className="text-xs text-red-700 dark:text-red-300">{diag.description.danger}</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {saueActive && saueProbes.length > 0 && (
+                    <div className="mt-3 pt-2 border-t">
+                      <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Connected Analyzers</p>
+                      {saueProbes.map(p => (
+                        <div key={p.deviceId} className="flex items-center gap-2 text-xs" data-testid={`saue-probe-${p.deviceId}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${p.connected ? "bg-green-500" : "bg-yellow-500"}`} />
+                          <span className="font-medium">{p.label}</span>
+                          <span className="text-muted-foreground">{p.connected ? "Connected" : "Connecting..."}</span>
+                        </div>
+                      ))}
+                      <div className="flex gap-2 mt-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-[10px] h-7"
+                          data-testid="btn-saue-dump-log"
+                          onClick={() => {
+                            const log = saueGetRawDataLog();
+                            if (log.length === 0) { alert("No raw data captured yet."); return; }
+                            const dump = log.map(e =>
+                              `[${new Date(e.timestamp).toISOString()}] ${e.deviceName} | svc=${e.service} | char=${e.characteristic} | ${e.byteLength}B\n  HEX: ${e.hex}\n  ASCII: "${e.ascii}"\n  INTERP: ${JSON.stringify(e.interpretations)}`
+                            ).join("\n\n");
+                            if (navigator.clipboard) {
+                              navigator.clipboard.writeText(dump).then(() => alert(`Copied ${log.length} packets to clipboard`));
+                            } else {
+                              console.log(dump);
+                              alert(`Logged ${log.length} packets to console`);
+                            }
+                          }}
+                        >
+                          Copy Raw Log ({saueGetRawDataLog().length})
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-[10px] h-7" onClick={() => { saueClearRawDataLog(); alert("Cleared."); }}>
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             )}
