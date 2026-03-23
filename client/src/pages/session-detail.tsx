@@ -16,6 +16,7 @@ import { useState, useCallback, useMemo, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { REFRIGERANT_TYPES } from "@shared/schema";
 import type { Customer } from "@shared/schema";
 import {
   ArrowLeft,
@@ -307,7 +308,27 @@ export default function SessionDetail() {
               <div className="flex items-center gap-2 mt-0.5 text-sm text-muted-foreground flex-wrap">
                 <span>{session.systemType}</span>
                 <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
-                <span>{session.refrigerantType}</span>
+                <Select
+                  value={session.refrigerantType || ""}
+                  onValueChange={async (val) => {
+                    try {
+                      await apiRequest("PATCH", `/api/sessions/${id}`, { refrigerantType: val });
+                      queryClient.invalidateQueries({ queryKey: ["/api/sessions", id] });
+                      toast({ title: "Refrigerant Updated", description: `Changed to ${val}` });
+                    } catch (err: any) {
+                      toast({ title: "Update Failed", description: err.message, variant: "destructive" });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-6 w-auto min-w-[90px] border-dashed text-xs px-2 py-0" data-testid="select-refrigerant-inline">
+                    <SelectValue placeholder="Refrigerant" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REFRIGERANT_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>{type}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {session.meteringDevice && (
                   <>
                     <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
