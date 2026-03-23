@@ -54,7 +54,7 @@ type TestType = typeof TEST_TYPE_OPTIONS[number]["value"];
 export default function Sessions() {
   const [, navigate] = useLocation();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [sessionPreset, setSessionPreset] = useState<"full" | "quick">("full");
+  const [sessionPreset, setSessionPreset] = useState<"full" | "quick" | "combustion">("full");
   const { toast } = useToast();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const pullStartY = useRef(0);
@@ -214,7 +214,7 @@ export default function Sessions() {
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
-                  <div className="grid grid-cols-2 gap-2" data-testid="session-preset-selector">
+                  <div className="grid grid-cols-3 gap-2" data-testid="session-preset-selector">
                     <button
                       type="button"
                       className={`flex flex-col items-center gap-1 rounded-lg border-2 px-3 py-3 text-sm font-medium transition-colors cursor-pointer ${sessionPreset === "full" ? "border-primary bg-primary/10 text-primary" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
@@ -225,7 +225,7 @@ export default function Sessions() {
                       data-testid="button-preset-full"
                     >
                       <ClipboardList className="w-5 h-5" />
-                      Full Test
+                      <span className="text-xs">Full Test</span>
                     </button>
                     <button
                       type="button"
@@ -237,7 +237,19 @@ export default function Sessions() {
                       data-testid="button-preset-quick"
                     >
                       <Thermometer className="w-5 h-5" />
-                      Quick Check
+                      <span className="text-xs">Quick Check</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`flex flex-col items-center gap-1 rounded-lg border-2 px-3 py-3 text-sm font-medium transition-colors cursor-pointer ${sessionPreset === "combustion" ? "border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400" : "border-muted bg-muted/30 text-muted-foreground hover:border-muted-foreground/30"}`}
+                      onClick={() => {
+                        setSessionPreset("combustion");
+                        setSelectedTestTypes(["combustion", "temperature", "electrical"]);
+                      }}
+                      data-testid="button-preset-combustion"
+                    >
+                      <Flame className="w-5 h-5" />
+                      <span className="text-xs">Combustion</span>
                     </button>
                   </div>
 
@@ -305,6 +317,9 @@ export default function Sessions() {
                     </div>
                     {sessionMode === "quick_check" && (
                       <p className="text-xs text-blue-600 dark:text-blue-400 mt-1.5">Quick Check mode — temps only, no gauges</p>
+                    )}
+                    {sessionPreset === "combustion" && (
+                      <p className="text-xs text-orange-600 dark:text-orange-400 mt-1.5">Combustion Analysis — flue gas, CO, efficiency + temps & electrical</p>
                     )}
                   </div>
                   <FormField
