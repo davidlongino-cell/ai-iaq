@@ -36,7 +36,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2, Bluetooth, BluetoothSearching, BluetoothConnected, BluetoothOff, Signal, X } from "lucide-react";
+import { Gauge, Thermometer, Wind, Zap, Cloud, Upload, Save, FileUp, Info, CheckCircle2, Wifi, WifiOff, RefreshCw, Search, Smartphone, ExternalLink, ArrowLeftRight, MapPin, Loader2, Bluetooth, BluetoothSearching, BluetoothConnected, BluetoothOff, Signal, X, Flame } from "lucide-react";
 import { getLocationWeather, getWeatherByAddress } from "@/lib/weather";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -85,7 +85,7 @@ export default function Readings() {
   const [a2aStatus, setA2aStatus] = useState<"idle" | "launched" | "fetching" | "success" | "needs-export">("idle");
   const [pendingImage, setPendingImage] = useState<{ fileName: string; fileType: string; imageData: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
-  const [readingMode, setReadingMode] = useState<"full" | "quick_check">("full");
+  const [readingMode, setReadingMode] = useState<"full" | "quick_check" | "combustion">("full");
   const sessionModeAutoRef = useRef(false);
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [bleScanning, setBleScanning] = useState(false);
@@ -125,6 +125,9 @@ export default function Readings() {
     const s = sessions.find(ss => ss.id === sessionId);
     if (s?.sessionMode === "quick_check") {
       setReadingMode("quick_check");
+      sessionModeAutoRef.current = true;
+    } else if (s?.testTypes?.includes("combustion") && !s?.testTypes?.includes("refrigeration")) {
+      setReadingMode("combustion");
       sessionModeAutoRef.current = true;
     }
   }, [sessions, preselectedSession]);
@@ -316,6 +319,18 @@ export default function Readings() {
       weatherTemp: undefined,
       weatherHumidity: undefined,
       dewPoint: undefined,
+      flueTemp: undefined,
+      ambientCOTemp: undefined,
+      o2Percent: undefined,
+      co2Percent: undefined,
+      coPpm: undefined,
+      coAdjusted: undefined,
+      noxPpm: undefined,
+      soPpm: undefined,
+      combustionEfficiency: undefined,
+      excessAir: undefined,
+      stackDraft: undefined,
+      overFireDraft: undefined,
     },
   });
 
@@ -329,6 +344,7 @@ export default function Readings() {
   const hasElectrical = selectedTestTypes.includes("electrical");
   const hasTemperature = selectedTestTypes.includes("temperature");
   const hasStaticPressure = selectedTestTypes.includes("static_pressure");
+  const hasCombustion = selectedTestTypes.includes("combustion");
 
   const weatherAutoRef = useRef<string | null>(null);
   useEffect(() => {
@@ -371,6 +387,8 @@ export default function Readings() {
         "contactorVoltageDrop", "indoorBlowerAmps", "filterPressureDrop",
         "ahuVoltage", "ahuAmperage", "ahuPowerFactor", "ahuPower",
         "atmosphericPressure", "elevation", "weatherTemp", "weatherHumidity", "dewPoint",
+        "flueTemp", "ambientCOTemp", "o2Percent", "co2Percent", "coPpm", "coAdjusted",
+        "noxPpm", "soPpm", "combustionEfficiency", "excessAir", "stackDraft", "overFireDraft",
       ];
       for (const f of fields) {
         const val = (editReading as any)[f];
@@ -1374,10 +1392,12 @@ export default function Readings() {
       <div className="p-6 max-w-4xl mx-auto space-y-6">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight" data-testid="text-readings-title">
-            {readingMode === "quick_check" ? "Quick Check" : "Live Readings"}
+            {readingMode === "combustion" ? "Combustion Analysis" : readingMode === "quick_check" ? "Quick Check" : "Live Readings"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {readingMode === "quick_check"
+            {readingMode === "combustion"
+              ? "Flue gas, CO, efficiency & draft measurements"
+              : readingMode === "quick_check"
               ? "Non-invasive diagnostics — no gauge hookup required"
               : "Enter measurement data manually or import from Testo Smart"}
           </p>
@@ -1403,6 +1423,17 @@ export default function Readings() {
           >
             <Thermometer className="w-3.5 h-3.5 mr-1.5" />
             Quick Check
+          </Button>
+          <Button
+            type="button"
+            variant={readingMode === "combustion" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setReadingMode("combustion")}
+            data-testid="button-mode-combustion"
+            className={readingMode === "combustion" ? "bg-orange-600 hover:bg-orange-700 text-white" : ""}
+          >
+            <Flame className="w-3.5 h-3.5 mr-1.5" />
+            Combustion
           </Button>
         </div>
 
@@ -1948,12 +1979,12 @@ export default function Readings() {
                 {hasRefrigeration && (
                 <>
                 <div className="grid grid-cols-2 gap-3">
-                  {numField("lowPressure", "Low Side (PSIG)", "127", "PSIG")}
-                  {numField("highPressure", "High Side (PSIG)", "310", "PSIG")}
-                  {numField("suctionLineTemp", "Suction Line (°F)", "58", "°F")}
-                  {numField("liquidLineTemp", "Liquid Line (°F)", "90", "°F")}
-                  {numField("outdoorAirTemp", "Outdoor Temp (°F)", "80", "°F")}
-                  {numField("dischargeLineTemp", "Discharge (°F)", "175", "°F")}
+                  {numField("lowPressure", "Low Side (PSIG)", "", "PSIG")}
+                  {numField("highPressure", "High Side (PSIG)", "", "PSIG")}
+                  {numField("suctionLineTemp", "Suction Line (°F)", "", "°F")}
+                  {numField("liquidLineTemp", "Liquid Line (°F)", "", "°F")}
+                  {numField("outdoorAirTemp", "Outdoor Temp (°F)", "", "°F")}
+                  {numField("dischargeLineTemp", "Discharge (°F)", "", "°F")}
                 </div>
                 </>
                 )}
@@ -1962,11 +1993,11 @@ export default function Readings() {
                 {hasRefrigeration && <Separator />}
                 <p className="text-xs text-muted-foreground">Indoor readings{hasRefrigeration ? " (if available)" : ""}:</p>
                 <div className="grid grid-cols-2 gap-3">
-                  {numField("returnTemp", "Return Temp (°F)", "77", "°F")}
-                  {numField("returnRh", "Return %RH", "50", "%")}
-                  {numField("supplyTemp", "Supply Temp (°F)", "57", "°F")}
-                  {numField("supplyRh", "Supply %RH", "90", "%")}
-                  {!hasRefrigeration && numField("outdoorAirTemp", "Outdoor Temp (°F)", "80", "°F")}
+                  {numField("returnTemp", "Return Temp (°F)", "", "°F")}
+                  {numField("returnRh", "Return %RH", "", "%")}
+                  {numField("supplyTemp", "Supply Temp (°F)", "", "°F")}
+                  {numField("supplyRh", "Supply %RH", "", "%")}
+                  {!hasRefrigeration && numField("outdoorAirTemp", "Outdoor Temp (°F)", "", "°F")}
                 </div>
                 </>
                 )}
@@ -2269,8 +2300,8 @@ export default function Readings() {
                         Return Air
                       </p>
                       <div className="grid grid-cols-2 gap-3">
-                        {numField("returnTemp", "Temp (°F)", "77", "°F")}
-                        {numField("returnRh", "%RH", "50", "%")}
+                        {numField("returnTemp", "Temp (°F)", "", "°F")}
+                        {numField("returnRh", "%RH", "", "%")}
                       </div>
                       {returnPsych && psychBox("Return", returnPsych, "border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30")}
                     </div>
@@ -2281,8 +2312,8 @@ export default function Readings() {
                         Supply Air
                       </p>
                       <div className="grid grid-cols-2 gap-3">
-                        {numField("supplyTemp", "Temp (°F)", "57", "°F")}
-                        {numField("supplyRh", "%RH", "90", "%")}
+                        {numField("supplyTemp", "Temp (°F)", "", "°F")}
+                        {numField("supplyRh", "%RH", "", "%")}
                       </div>
                       {supplyPsych && psychBox("Supply", supplyPsych, "border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/30")}
                     </div>
@@ -2351,8 +2382,8 @@ export default function Readings() {
               <Separator />
               <p className="text-xs font-semibold text-muted-foreground">Line Temps (clamp-on, no gauges)</p>
               <div className="grid grid-cols-2 gap-3">
-                {numField("suctionLineTemp", "Suction Line (°F)", "52", "°F")}
-                {numField("liquidLineTemp", "Liquid Line (°F)", "95", "°F")}
+                {numField("suctionLineTemp", "Suction Line (°F)", "", "°F")}
+                {numField("liquidLineTemp", "Liquid Line (°F)", "", "°F")}
               </div>
               <Separator />
               <p className="text-xs font-semibold text-muted-foreground">Outdoor / Environment</p>
@@ -2385,12 +2416,65 @@ export default function Readings() {
                 {fetchingWeather ? "Getting Weather..." : "Get Weather Data (GPS)"}
               </Button>
               <div className="grid grid-cols-2 gap-3">
-                {numField("outdoorAirTemp", "Outdoor Temp (°F)", "85", "°F")}
-                {numField("weatherHumidity", "Outdoor %RH", "50", "%")}
-                {numField("atmosphericPressure", "Barometric (PSIA)", "14.696", "PSIA")}
-                {numField("elevation", "Elevation (ft)", "0", "ft")}
-                {numField("dewPoint", "Dew Point (°F)", "60", "°F")}
-                {numField("weatherTemp", "Weather Temp (°F)", "85", "°F")}
+                {numField("outdoorAirTemp", "Outdoor Temp (°F)", "", "°F")}
+                {numField("weatherHumidity", "Outdoor %RH", "", "%")}
+                {numField("atmosphericPressure", "Barometric (PSIA)", "", "PSIA")}
+                {numField("elevation", "Elevation (ft)", "", "ft")}
+                {numField("dewPoint", "Dew Point (°F)", "", "°F")}
+                {numField("weatherTemp", "Weather Temp (°F)", "", "°F")}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {readingMode === "combustion" && (
+          <Card className="border-orange-200 dark:border-orange-800">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Flame className="w-4 h-4 text-orange-500" />
+                Combustion Analysis — Flue Gas Readings
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Alert className="border-orange-200 bg-orange-50 dark:bg-orange-950/20">
+                <Info className="h-4 w-4 text-orange-500" />
+                <AlertDescription className="text-xs text-orange-700 dark:text-orange-300">
+                  Enter readings from your combustion analyzer. All fields are optional — fill in what your instrument measures.
+                </AlertDescription>
+              </Alert>
+
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground mb-3">Flue Gas:</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {numField("flueTemp", "Flue Temp", "", "°F")}
+                  {numField("ambientCOTemp", "Ambient CO Temp", "", "°F")}
+                  {numField("o2Percent", "O₂", "", "%")}
+                  {numField("co2Percent", "CO₂", "", "%")}
+                  {numField("coPpm", "CO", "", "ppm")}
+                  {numField("coAdjusted", "CO Air-Free", "", "ppm")}
+                </div>
+              </div>
+
+              <Separator />
+
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground mb-3">Efficiency & Draft:</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {numField("combustionEfficiency", "Efficiency", "", "%")}
+                  {numField("excessAir", "Excess Air", "", "%")}
+                  {numField("stackDraft", "Stack Draft", "", "inWC")}
+                  {numField("overFireDraft", "Over-Fire Draft", "", "inWC")}
+                </div>
+              </div>
+
+              <Separator />
+
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground mb-3">Emissions (if available):</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {numField("noxPpm", "NOx", "", "ppm")}
+                  {numField("soPpm", "SO₂", "", "ppm")}
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -2430,7 +2514,7 @@ export default function Readings() {
             </Card>
 
             {readingMode === "full" && (
-            <Accordion type="multiple" defaultValue={["outdoor", "indoor"]} className="space-y-3">
+            <Accordion type="multiple" defaultValue={["outdoor", "indoor", "combustion"]} className="space-y-3">
               {(hasRefrigeration || hasElectrical || hasTemperature) && (
               <AccordionItem value="outdoor" className="border rounded-md bg-card px-4">
                 <AccordionTrigger className="py-3 hover:no-underline">
@@ -2443,12 +2527,12 @@ export default function Readings() {
                   {hasRefrigeration && (
                   <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {numField("lowPressure", "Low Pressure", "127.0", "PSIG")}
-                    {numField("highPressure", "High Pressure", "310.0", "PSIG")}
-                    {numField("suctionLineTemp", "Suction Line Temp", "58.3", "°F")}
-                    {numField("liquidLineTemp", "Liquid Line Temp", "89.5", "°F")}
+                    {numField("lowPressure", "Low Pressure", "", "PSIG")}
+                    {numField("highPressure", "High Pressure", "", "PSIG")}
+                    {numField("suctionLineTemp", "Suction Line Temp", "", "°F")}
+                    {numField("liquidLineTemp", "Liquid Line Temp", "", "°F")}
                     {numField("dischargeLineTemp", "Discharge Line Temp", "", "°F")}
-                    {(hasTemperature || hasRefrigeration) && numField("outdoorAirTemp", "Outdoor Air Temp", "80.0", "°F")}
+                    {(hasTemperature || hasRefrigeration) && numField("outdoorAirTemp", "Outdoor Air Temp", "", "°F")}
                   </div>
                   <Separator className="my-4" />
                   <p className="text-xs text-muted-foreground mb-3">
@@ -2463,7 +2547,7 @@ export default function Readings() {
                   )}
                   {!hasRefrigeration && hasTemperature && (
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {numField("outdoorAirTemp", "Outdoor Air Temp", "80.0", "°F")}
+                    {numField("outdoorAirTemp", "Outdoor Air Temp", "", "°F")}
                   </div>
                   )}
                   {hasElectrical && (
@@ -2473,7 +2557,7 @@ export default function Readings() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {numField("condenserVoltage", "Voltage", "", "V")}
                     {numField("condenserAmperage", "Amperage", "", "A")}
-                    {numField("condenserPowerFactor", "Power Factor", "0.95", "")}
+                    {numField("condenserPowerFactor", "Power Factor", "", "")}
                     {numField("condenserPower", "Power", "", "W")}
                   </div>
                   <Separator className="my-4" />
@@ -2529,10 +2613,10 @@ export default function Readings() {
                   {hasTemperature && (
                   <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {numField("returnTemp", "Return Temp", "77.0", "°F")}
+                    {numField("returnTemp", "Return Temp", "", "°F")}
                     {numField("returnRh", "Return %RH", "", "%")}
                     {numField("returnWetBulb", "Return Wet Bulb", "", "°F")}
-                    {numField("supplyTemp", "Supply Temp", "57.0", "°F")}
+                    {numField("supplyTemp", "Supply Temp", "", "°F")}
                     {numField("supplyRh", "Supply %RH", "", "%")}
                     {numField("supplyWetBulb", "Supply Wet Bulb", "", "°F")}
                   </div>
@@ -2587,7 +2671,7 @@ export default function Readings() {
                     }} data-testid="button-avg-cfm-full">
                       Set Estimated Airflow (avg of Return + Supply CFM)
                     </Button>
-                    {numField("airflowEstimated", "Estimated Airflow", "1169", "SCFM")}
+                    {numField("airflowEstimated", "Estimated Airflow", "", "SCFM")}
                   </div>
                   </>
                   )}
@@ -2638,11 +2722,47 @@ export default function Readings() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {numField("ahuVoltage", "Voltage", "", "V")}
                     {numField("ahuAmperage", "Amperage", "", "A")}
-                    {numField("ahuPowerFactor", "Power Factor", "0.95", "")}
+                    {numField("ahuPowerFactor", "Power Factor", "", "")}
                     {numField("ahuPower", "Power", "", "W")}
                   </div>
                   </>
                   )}
+                </AccordionContent>
+              </AccordionItem>
+              )}
+
+              {hasCombustion && (
+              <AccordionItem value="combustion" className="border rounded-md bg-card px-4">
+                <AccordionTrigger className="py-3 hover:no-underline">
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-orange-500" />
+                    <span className="text-sm font-semibold">Combustion Analysis</span>
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent className="pb-4">
+                  <p className="text-xs text-muted-foreground mb-3">Flue Gas Readings:</p>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    {numField("flueTemp", "Flue Temp", "", "°F")}
+                    {numField("ambientCOTemp", "Ambient CO Temp", "", "°F")}
+                    {numField("o2Percent", "O₂", "", "%")}
+                    {numField("co2Percent", "CO₂", "", "%")}
+                    {numField("coPpm", "CO", "", "ppm")}
+                    {numField("coAdjusted", "CO Air-Free", "", "ppm")}
+                  </div>
+                  <Separator className="my-4" />
+                  <p className="text-xs text-muted-foreground mb-3">Efficiency & Draft:</p>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    {numField("combustionEfficiency", "Efficiency", "", "%")}
+                    {numField("excessAir", "Excess Air", "", "%")}
+                    {numField("stackDraft", "Stack Draft", "", "inWC")}
+                    {numField("overFireDraft", "Over-Fire Draft", "", "inWC")}
+                  </div>
+                  <Separator className="my-4" />
+                  <p className="text-xs text-muted-foreground mb-3">Emissions (if available):</p>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    {numField("noxPpm", "NOx", "", "ppm")}
+                    {numField("soPpm", "SO₂", "", "ppm")}
+                  </div>
                 </AccordionContent>
               </AccordionItem>
               )}
@@ -2683,11 +2803,11 @@ export default function Readings() {
                     {fetchingWeather ? "Getting Location..." : "Get Weather from Location"}
                   </Button>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {numField("atmosphericPressure", "Atmospheric Pressure", "14.241", "PSIA")}
-                    {numField("elevation", "Elevation", "867", "ft")}
-                    {numField("weatherTemp", "Temperature", "77.1", "°F")}
-                    {numField("weatherHumidity", "Humidity", "55.0", "%")}
-                    {numField("dewPoint", "Dew Point", "59.7", "°F")}
+                    {numField("atmosphericPressure", "Atmospheric Pressure", "", "PSIA")}
+                    {numField("elevation", "Elevation", "", "ft")}
+                    {numField("weatherTemp", "Temperature", "", "°F")}
+                    {numField("weatherHumidity", "Humidity", "", "%")}
+                    {numField("dewPoint", "Dew Point", "", "°F")}
                   </div>
                 </AccordionContent>
               </AccordionItem>
@@ -2697,7 +2817,7 @@ export default function Readings() {
             <div className="flex justify-end gap-2 pt-2">
               <Button type="submit" disabled={saveMutation.isPending} data-testid="button-save-reading">
                 <Save className="w-4 h-4 mr-2" />
-                {saveMutation.isPending ? "Saving..." : readingMode === "quick_check" ? "Save Quick Check" : "Save Reading & Run Diagnostics"}
+                {saveMutation.isPending ? "Saving..." : readingMode === "combustion" ? "Save Combustion Analysis" : readingMode === "quick_check" ? "Save Quick Check" : "Save Reading & Run Diagnostics"}
               </Button>
             </div>
           </form>
