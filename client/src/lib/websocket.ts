@@ -97,3 +97,30 @@ export function disconnectWs() {
   ws?.close();
   ws = null;
 }
+
+type PredictiveAlertHandler = (alert: {
+  deviceId: string;
+  customerId?: string | null;
+  severity: string;
+  category: string;
+  alertName: string;
+  title: string;
+  message: string;
+  timestamp: number;
+}) => void;
+
+const predictiveAlertHandlers = new Set<PredictiveAlertHandler>();
+
+export function onPredictiveAlert(handler: PredictiveAlertHandler) {
+  predictiveAlertHandlers.add(handler);
+  if (!ws) connect();
+  return () => {
+    predictiveAlertHandlers.delete(handler);
+  };
+}
+
+onSessionMessage((data) => {
+  if (data.type === "predictive_alert" && data.alert) {
+    predictiveAlertHandlers.forEach((h) => h({ ...data.alert, timestamp: data.timestamp }));
+  }
+});

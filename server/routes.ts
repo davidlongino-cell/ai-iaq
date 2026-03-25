@@ -13,7 +13,7 @@ import { ai } from "./replit_integrations/image/client";
 import {
   getSatTemp, getSatPressure, calculateSuperheat, calculateSubcooling,
   calcWetBulb, calcDewPoint, calcEnthalpy, calcHumidityRatio, calcSpecificVolume,
-  isPrivateIp, isPrivateSubnet, SUPPORTED_REFRIGERANTS,
+  isPrivateIp, isPrivateSubnet, SUPPORTED_REFRIGERANTS, PT_TABLES,
 } from "@shared/hvac-calculations";
 import { eq, and, desc, gte, sql, isNull } from "drizzle-orm";
 import { db } from "./db";
@@ -1078,17 +1078,38 @@ Example response:
     const session = await storage.getSession(body.sessionId);
     if (!session) return res.status(404).json({ message: "Session not found" });
 
+    if (body.lowPressure != null) body.lowPressure = Number(body.lowPressure);
+    if (body.highPressure != null) body.highPressure = Number(body.highPressure);
+    if (body.suctionLineTemp != null) body.suctionLineTemp = Number(body.suctionLineTemp);
+    if (body.liquidLineTemp != null) body.liquidLineTemp = Number(body.liquidLineTemp);
+
+    const refrigerant = session.refrigerantType;
+    const hasPTData = refrigerant in PT_TABLES;
+
+    const ptWarnings: string[] = [];
     if (body.lowPressure != null && body.suctionLineTemp != null && body.superheat == null) {
-      const sh = calculateSuperheat(body.lowPressure, body.suctionLineTemp, session.refrigerantType);
-      if (sh !== null) body.superheat = sh;
+      if (hasPTData) {
+        const sh = calculateSuperheat(body.lowPressure, body.suctionLineTemp, refrigerant);
+        if (sh !== null) body.superheat = sh;
+      } else {
+        ptWarnings.push(`Superheat not calculated: no PT data for refrigerant ${refrigerant}`);
+      }
     }
     if (body.highPressure != null && body.liquidLineTemp != null && body.subcooling == null) {
-      const sc = calculateSubcooling(body.highPressure, body.liquidLineTemp, session.refrigerantType);
-      if (sc !== null) body.subcooling = sc;
+      if (hasPTData) {
+        const sc = calculateSubcooling(body.highPressure, body.liquidLineTemp, refrigerant);
+        if (sc !== null) body.subcooling = sc;
+      } else {
+        ptWarnings.push(`Subcooling not calculated: no PT data for refrigerant ${refrigerant}`);
+      }
     }
     if (body.lowPressure != null && body.highPressure != null && body.compressionRatio == null) {
-      const atm = body.atmosphericPressure || 14.696;
-      body.compressionRatio = Math.round(((body.highPressure + atm) / (body.lowPressure + atm)) * 10) / 10;
+      const lp = Number(body.lowPressure);
+      const hp = Number(body.highPressure);
+      if (!isNaN(lp) && !isNaN(hp) && lp > 0) {
+        const atm = body.atmosphericPressure || 14.696;
+        body.compressionRatio = Math.round(((hp + atm) / (lp + atm)) * 10) / 10;
+      }
     }
 
     const parsed = insertReadingSchema.safeParse(body);
@@ -1128,7 +1149,11 @@ Example response:
       diagnostics: checks,
     });
 
-    res.status(201).json(reading);
+    const response: Record<string, unknown> = { ...reading };
+    if (ptWarnings.length > 0) {
+      response.warnings = ptWarnings;
+    }
+    res.status(201).json(response);
   });
 
   app.patch("/api/readings/:id", async (req, res) => {

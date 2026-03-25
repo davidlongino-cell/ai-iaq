@@ -48,7 +48,8 @@ export async function syncQueue(): Promise<{ synced: number; failed: number }> {
         if (res.ok) {
           await queueRemove(item.id!);
           synced++;
-          console.log(`[offline-sync] Synced: ${item.description}`);
+          const isReading = item.url.includes("/readings");
+          console.log(`[offline-sync] Synced: ${item.description}${isReading ? " (server diagnostics triggered)" : ""}`);
         } else if (res.status >= 400 && res.status < 500) {
           await queueRemove(item.id!);
           failed++;

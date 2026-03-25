@@ -204,3 +204,25 @@ export function broadcastToSession(sessionId: string, data: any, excludeWs?: Web
 export function getViewerCount(sessionId: string): number {
   return sessionViewers.get(sessionId)?.size ?? 0;
 }
+
+export function broadcastPredictiveAlert(alert: {
+  deviceId: string;
+  customerId?: string | null;
+  severity: string;
+  category: string;
+  alertName: string;
+  title: string;
+  message: string;
+}): void {
+  if (!wss) return;
+  const data = {
+    type: "predictive_alert",
+    alert,
+    timestamp: Date.now(),
+  };
+  sessionViewers.forEach((viewers, sessionId) => {
+    if (authorizedSessions.has(sessionId)) {
+      broadcastToSession(sessionId, data);
+    }
+  });
+}

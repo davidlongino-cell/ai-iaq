@@ -10,6 +10,7 @@ import {
 } from "@shared/schema";
 import { eq, and, desc, isNotNull } from "drizzle-orm";
 import { capturePredictiveAlertMemory } from "./brain";
+import { calculateSuperheat, calculateSubcooling, PT_TABLES } from "@shared/hvac-calculations";
 
 interface EffectiveReference {
   outdoor_total_amps: number | null;
@@ -400,12 +401,29 @@ function predictIssues(
     ? effective.liquid_line_temp_f - effective.outdoor_db_f
     : null;
 
-  const estimatedSuperheat_f = (live.suction_line_temp_f != null && live.return_air_f != null)
-    ? live.suction_line_temp_f - (live.return_air_f - 20)
-    : null;
-  const estimatedSuperheatRef = (effective.suction_line_temp_f != null && effective.return_air_f != null)
-    ? effective.suction_line_temp_f - (effective.return_air_f - 20)
-    : null;
+  let estimatedSuperheat_f: number | null = null;
+  if (effective.superheat_f != null) {
+    estimatedSuperheat_f = effective.superheat_f;
+  } else if (effective.suction_pressure_psig != null && live.suction_line_temp_f != null) {
+    if (refType in PT_TABLES) {
+      estimatedSuperheat_f = calculateSuperheat(effective.suction_pressure_psig, live.suction_line_temp_f, refType);
+    }
+  }
+  if (estimatedSuperheat_f == null && live.suction_line_temp_f != null && live.return_air_f != null) {
+    estimatedSuperheat_f = live.suction_line_temp_f - (live.return_air_f - 20);
+  }
+
+  let estimatedSuperheatRef: number | null = null;
+  if (effective.superheat_f != null) {
+    estimatedSuperheatRef = effective.superheat_f;
+  } else if (effective.suction_pressure_psig != null && effective.suction_line_temp_f != null) {
+    if (refType in PT_TABLES) {
+      estimatedSuperheatRef = calculateSuperheat(effective.suction_pressure_psig, effective.suction_line_temp_f, refType);
+    }
+  }
+  if (estimatedSuperheatRef == null && effective.suction_line_temp_f != null && effective.return_air_f != null) {
+    estimatedSuperheatRef = effective.suction_line_temp_f - (effective.return_air_f - 20);
+  }
 
   // ===== Issue 2: Condenser Fouling =====
   {

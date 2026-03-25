@@ -179,7 +179,82 @@ export const readings = pgTable("readings", {
   combustionFuelType: text("combustion_fuel_type"),
 });
 
-export const insertReadingSchema = createInsertSchema(readings).omit({
+const coerceOptionalNumber = z.preprocess(
+  (val) => {
+    if (val === null || val === undefined || val === "") return undefined;
+    if (typeof val === "number") return val;
+    if (typeof val === "string") {
+      const parsed = parseFloat(val);
+      return isNaN(parsed) ? undefined : parsed;
+    }
+    return undefined;
+  },
+  z.number().optional()
+);
+
+export const insertReadingSchema = createInsertSchema(readings, {
+  lowPressure: () => coerceOptionalNumber,
+  highPressure: () => coerceOptionalNumber,
+  suctionLineTemp: () => coerceOptionalNumber,
+  liquidLineTemp: () => coerceOptionalNumber,
+  dischargeLineTemp: () => coerceOptionalNumber,
+  outdoorAirTemp: () => coerceOptionalNumber,
+  returnTemp: () => coerceOptionalNumber,
+  returnRh: () => coerceOptionalNumber,
+  returnWetBulb: () => coerceOptionalNumber,
+  supplyTemp: () => coerceOptionalNumber,
+  supplyRh: () => coerceOptionalNumber,
+  supplyWetBulb: () => coerceOptionalNumber,
+  indoorHumidity: () => coerceOptionalNumber,
+  outdoorHumidity: () => coerceOptionalNumber,
+  superheat: () => coerceOptionalNumber,
+  subcooling: () => coerceOptionalNumber,
+  compressionRatio: () => coerceOptionalNumber,
+  supplyStaticPressure: () => coerceOptionalNumber,
+  returnStaticPressure: () => coerceOptionalNumber,
+  totalExternalStaticPressure: () => coerceOptionalNumber,
+  airflowEstimated: () => coerceOptionalNumber,
+  condenserVoltage: () => coerceOptionalNumber,
+  condenserAmperage: () => coerceOptionalNumber,
+  condenserPowerFactor: () => coerceOptionalNumber,
+  condenserPower: () => coerceOptionalNumber,
+  ahuVoltage: () => coerceOptionalNumber,
+  ahuAmperage: () => coerceOptionalNumber,
+  ahuPowerFactor: () => coerceOptionalNumber,
+  ahuPower: () => coerceOptionalNumber,
+  returnVelocityFpm: () => coerceOptionalNumber,
+  supplyVelocityFpm: () => coerceOptionalNumber,
+  returnOpeningWidth: () => coerceOptionalNumber,
+  returnOpeningHeight: () => coerceOptionalNumber,
+  supplyOpeningWidth: () => coerceOptionalNumber,
+  supplyOpeningHeight: () => coerceOptionalNumber,
+  returnCfm: () => coerceOptionalNumber,
+  supplyCfm: () => coerceOptionalNumber,
+  capacitorActualMfd: () => coerceOptionalNumber,
+  capacitorRatedMfd: () => coerceOptionalNumber,
+  contactorVoltageDrop: () => coerceOptionalNumber,
+  compressorAmps: () => coerceOptionalNumber,
+  condenserFanAmps: () => coerceOptionalNumber,
+  indoorBlowerAmps: () => coerceOptionalNumber,
+  filterPressureDrop: () => coerceOptionalNumber,
+  atmosphericPressure: () => coerceOptionalNumber,
+  elevation: () => coerceOptionalNumber,
+  weatherTemp: () => coerceOptionalNumber,
+  weatherHumidity: () => coerceOptionalNumber,
+  dewPoint: () => coerceOptionalNumber,
+  flueTemp: () => coerceOptionalNumber,
+  ambientCOTemp: () => coerceOptionalNumber,
+  o2Percent: () => coerceOptionalNumber,
+  co2Percent: () => coerceOptionalNumber,
+  coPpm: () => coerceOptionalNumber,
+  coAdjusted: () => coerceOptionalNumber,
+  noxPpm: () => coerceOptionalNumber,
+  soPpm: () => coerceOptionalNumber,
+  combustionEfficiency: () => coerceOptionalNumber,
+  excessAir: () => coerceOptionalNumber,
+  stackDraft: () => coerceOptionalNumber,
+  overFireDraft: () => coerceOptionalNumber,
+}).omit({
   id: true,
   timestamp: true,
 });
