@@ -1,0 +1,376 @@
+Got it—here’s a **clean, copy-ready spec** you can drop into Replit (or hand to a developer).
+This is structured, minimal, and production-ready.
+
+---
+
+# AI IAQ App – Multi-Tenant Architecture Spec
+
+## 1. CORE PRINCIPLE
+
+This app is **multi-tenant**.
+
+* Each HVAC company = ONE tenant (`company_id`)
+* All data MUST belong to a company
+* Users only access data within their company
+* Additional filtering is done by role and assignment
+
+---
+
+## 2. DATABASE SCHEMA
+
+### companies
+
+* id (uuid, pk)
+* name
+* status
+* created_at
+
+### users (employees)
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* first_name
+* last_name
+* email (unique)
+* auth_provider_id
+* role (owner, admin, manager, dispatcher, technician)
+* status
+* created_at
+
+### customers
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* name
+* email
+* phone
+* status
+* created_at
+
+### customer_users (homeowners logging in)
+
+* id (uuid, pk)
+* customer_id (uuid, fk)
+* company_id (uuid, fk)
+* first_name
+* last_name
+* email (unique)
+* auth_provider_id
+* role (customer_admin, customer_user)
+* status
+* created_at
+
+### locations
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* customer_id (uuid, fk)
+* name
+* address_line_1
+* city
+* state
+* postal_code
+* timezone
+* status
+* created_at
+
+### systems (HVAC units)
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* customer_id (uuid, fk)
+* location_id (uuid, fk)
+* name
+* system_type
+* manufacturer
+* model
+* serial_number
+* install_date
+* status
+* created_at
+
+### devices (sensors / ESP32 / Shelly)
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* customer_id (uuid, fk)
+* location_id (uuid, fk)
+* system_id (uuid, fk, nullable)
+* device_uid (unique)
+* device_type
+* firmware_version
+* claimed_by_user_id
+* assigned_at
+* status
+* created_at
+
+### device_readings
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* device_id (uuid, fk)
+* location_id (uuid, fk)
+* system_id (uuid, fk)
+* reading_type
+* reading_value
+* unit
+* recorded_at
+
+### alerts
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* customer_id (uuid, fk)
+* location_id (uuid, fk)
+* system_id (uuid, fk)
+* device_id (uuid, fk)
+* severity
+* alert_type
+* title
+* description
+* status
+* created_at
+* resolved_at
+* resolved_by_user_id
+
+### work_orders
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* customer_id (uuid, fk)
+* location_id (uuid, fk)
+* system_id (uuid, fk)
+* title
+* description
+* priority
+* status
+* scheduled_start
+* scheduled_end
+* created_by_user_id
+* created_at
+
+### work_order_assignments
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* work_order_id (uuid, fk)
+* user_id (uuid, fk)
+* assigned_at
+
+### user_location_access
+
+* id (uuid, pk)
+* company_id (uuid, fk)
+* user_id (uuid, fk)
+* location_id (uuid, fk)
+* access_level (view, edit, admin)
+* created_at
+
+---
+
+## 3. REQUIRED FIELDS (IMPORTANT)
+
+Almost every table MUST include:
+
+* company_id
+* created_at
+* status (if applicable)
+
+Most operational tables should also include:
+
+* customer_id
+* location_id
+* system_id
+
+---
+
+## 4. ACCESS CONTROL RULES
+
+### RULE 1 – COMPANY ISOLATION (MANDATORY)
+
+Every query MUST include:
+
+WHERE company_id = current_user.company_id
+
+No exceptions.
+
+---
+
+### RULE 2 – ROLE-BASED ACCESS
+
+Roles:
+
+* owner → full access
+* admin → full access (except billing optional)
+* manager → full operational access
+* dispatcher → work orders + customers + scheduling
+* technician → ONLY assigned data
+* customer_admin → only their property
+* customer_user → limited view of property
+
+---
+
+### RULE 3 – ASSIGNMENT FILTERING
+
+Technicians should ONLY see:
+
+* assigned locations
+* assigned work orders
+* systems/devices within those locations
+
+Use:
+
+user_location_access
+
+---
+
+## 5. BACKEND PERMISSION LOGIC (EXAMPLE)
+
+Pseudo-code:
+
+```
+if (record.company_id != currentUser.company_id) deny()
+
+if (currentUser.role == 'technician') {
+  if (!userHasLocationAccess(currentUser.id, record.location_id)) deny()
+}
+
+if (currentUser.role == 'customer') {
+  if (record.customer_id != currentCustomer.id) deny()
+}
+```
+
+---
+
+## 6. DEVICE CLAIMING FLOW
+
+1. Device has unique device_uid
+2. User scans QR code
+3. Backend checks device is unclaimed
+4. Assign:
+
+   * company_id
+   * customer_id
+   * location_id
+5. Lock device to that company
+
+IMPORTANT:
+
+* Device cannot belong to multiple companies
+* Must be unclaimed before reuse
+
+---
+
+## 7. API QUERY EXAMPLES
+
+### Get all locations (admin)
+
+SELECT * FROM locations
+WHERE company_id = :company_id
+
+---
+
+### Get locations (technician)
+
+SELECT l.*
+FROM locations l
+JOIN user_location_access ula ON ula.location_id = l.id
+WHERE l.company_id = :company_id
+AND ula.user_id = :user_id
+
+---
+
+### Get readings (technician)
+
+SELECT dr.*
+FROM device_readings dr
+JOIN devices d ON dr.device_id = d.id
+WHERE dr.company_id = :company_id
+AND d.location_id IN (
+SELECT location_id FROM user_location_access
+WHERE user_id = :user_id
+)
+
+---
+
+### Get readings (customer)
+
+SELECT dr.*
+FROM device_readings dr
+JOIN devices d ON dr.device_id = d.id
+JOIN locations l ON d.location_id = l.id
+WHERE dr.company_id = :company_id
+AND l.customer_id = :customer_id
+
+---
+
+## 8. USER EXPERIENCE FLOW
+
+### New Company
+
+* signs up
+* company created
+* first user = owner
+* sees EMPTY dashboard
+
+### Employee Login
+
+* sees company data based on role
+
+### Technician Login
+
+* sees only assigned jobs + systems
+
+### Customer Login
+
+* sees only their home/system data
+
+---
+
+## 9. CRITICAL RULES (DO NOT BREAK)
+
+* NEVER store data without company_id
+* NEVER allow cross-company queries
+* NEVER rely on frontend for security
+* ALWAYS validate access in backend
+* ALWAYS assign devices to a company
+* NEVER share global test/demo data in production
+
+---
+
+## 10. RECOMMENDED STACK
+
+Fastest setup:
+
+* Supabase (Auth + Database)
+* PostgreSQL
+* Replit backend (Node/Express)
+
+---
+
+## 11. FINAL ARCHITECTURE
+
+Company
+→ Users (employees)
+→ Customers
+→ Locations
+→ Systems
+→ Devices
+→ Readings
+→ Alerts
+→ Work Orders
+→ Assignments
+
+---
+
+END OF SPEC
+
+---
+
+If you want next step, I can:
+
+* turn this into **actual SQL CREATE TABLE scripts**
+* or wire it into **Supabase with row-level security already written**
+* or map it directly into your current Replit project structure
+
+Just tell me 👍
