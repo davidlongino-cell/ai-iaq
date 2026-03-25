@@ -829,11 +829,11 @@ void setup() {
   Serial.println("  MPXV7002DP Return: ENABLED (A1)");
 #endif
 #if ENABLE_CT_CLAMP
-  Serial.println("  CT Clamp: ENABLED (A0)");
+  Serial.println("  CT Clamp: ENABLED (A3) — 100A Split-Core CT");
 #endif
   Serial.println("--------------------------------\n");
 
-  analogReadResolution(12);
+  analogReadResolution(14);
 
 #if ENABLE_MPXV7002DP_SUPPLY || ENABLE_MPXV7002DP_RETURN
   calibrateStaticPressure();

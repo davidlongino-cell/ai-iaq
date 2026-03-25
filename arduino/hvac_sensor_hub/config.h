@@ -22,18 +22,22 @@
 // --- Pin assignments ---
 #define PIN_DS18B20       2
 #define PIN_DHT22         4
-#define PIN_CT_CLAMP      A0
+#define PIN_CT_CLAMP      A3
 #define PIN_PRESSURE_1    A1
 #define PIN_PRESSURE_2    A2
 
-// --- CT clamp calibration ---
-#define CT_RATIO          100.0
+// --- CT clamp calibration (100A split-core CT on compressor) ---
+//     UNO R4 WiFi: 14-bit ADC (0-16383), 5V reference
+//     100A CT with 33 ohm burden resistor
+//     At 100A primary: secondary = 100A/2000 = 50mA
+//     Across 33 ohm burden: 50mA * 33 = 1.65V peak
+#define CT_RATIO          2000.0
 #define CT_BURDEN_OHMS    33.0
-#define CT_SAMPLES        1000
-#define CT_VOLTAGE_REF    3.3
-#define CT_ADC_RESOLUTION 4096.0
-#define CT_ADC_MIDPOINT   2048.0
-#define MAINS_VOLTAGE     120.0
+#define CT_SAMPLES        1480
+#define CT_VOLTAGE_REF    5.0
+#define CT_ADC_RESOLUTION 16384.0
+#define CT_ADC_MIDPOINT   8192.0
+#define MAINS_VOLTAGE     240.0
 
 // --- Pressure transducer calibration (generic 0-500 PSI) ---
 #define PRESSURE_MIN_V    0.5
@@ -64,7 +68,7 @@
 
 // --- Enable/disable sensors ---
 // DS18B20, DHT22, BMP280 are auto-detected at startup (no enable flag needed)
-#define ENABLE_CT_CLAMP   false
+#define ENABLE_CT_CLAMP   true
 #define ENABLE_PRESSURE_1 false
 #define ENABLE_PRESSURE_2 false
 #define ENABLE_BLE        true
