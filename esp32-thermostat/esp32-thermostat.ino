@@ -1,10 +1,12 @@
 /*
- * AI IAQ - ESP32 CYD Smart Thermostat
+ * AI IAQ - ESP32 CYD Smart Thermostat + IAQ Monitor
  * 
  * Touchscreen thermostat with WiFi connectivity to the HVAC Pro server.
  * Supports heat/cool/auto/off modes, fan on/auto, and remote control.
+ * SDS011 PM2.5/PM10 air quality sensor via Serial2.
  * 
  * Hardware: ESP32-2432S028 (CYD) — ILI9341 + XPT2046
+ *           SDS011 PM2.5 sensor on Serial2 (GPIO 16 RX, GPIO 17 TX)
  * 
  * Libraries required:
  *   - TFT_eSPI by Bodmer
@@ -48,9 +50,9 @@ Preferences prefs;
 SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 
-// ============================================================
-//  Colors — dark theme matching the app
-// ============================================================
+#define SDS011_RX_PIN  16
+#define SDS011_TX_PIN  17
+
 #define BG_DARK       0x0861
 #define BG_CARD       0x1082
 #define CARD_BORDER   0x2104
@@ -67,18 +69,13 @@ XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 #define KEY_BG        0x2945
 #define KEY_PRESSED   0x4A69
 #define INPUT_BG      0x18E3
+#define PURPLE_AQI    0x780F
 
-// ============================================================
-//  Touch calibration for CYD in portrait rotation(0)
-// ============================================================
 #define TS_MINX  200
 #define TS_MAXX  3800
 #define TS_MINY  200
 #define TS_MAXY  3800
 
-// ============================================================
-//  Thermostat state
-// ============================================================
 enum SystemMode { MODE_OFF, MODE_HEAT, MODE_COOL, MODE_AUTO };
 enum FanMode    { FAN_AUTO, FAN_ON };
 enum RunState   { STATE_IDLE, STATE_HEATING, STATE_COOLING, STATE_FAN_ONLY };
@@ -96,8 +93,8 @@ struct ThermostatState {
   bool sensorOk        = true;
   float deadband       = 1.0;
   unsigned long lastRunChange = 0;
-  unsigned long minRunTime    = 300000;   // 5 min minimum run
-  unsigned long minOffTime    = 300000;   // 5 min minimum off
+  unsigned long minRunTime    = 300000;
+  unsigned long minOffTime    = 300000;
   bool outputHeat      = false;
   bool outputCool      = false;
   bool outputFan       = false;
@@ -108,9 +105,16 @@ struct ThermostatState {
 
 ThermostatState tstat;
 
-// ============================================================
-//  WiFi setup state
-// ============================================================
+struct IAQData {
+  float pm25       = -1.0;
+  float pm10       = -1.0;
+  bool  sensorOk   = false;
+  unsigned long lastRead = 0;
+  unsigned long lastSend = 0;
+};
+
+IAQData iaq;
+
 #define MAX_INPUT 64
 
 enum Screen { 
@@ -118,6 +122,7 @@ enum Screen {
   SCREEN_MAIN, 
   SCREEN_MODE_SELECT,
   SCREEN_FAN_SELECT,
+  SCREEN_IAQ,
   SCREEN_SCHEDULE,
   SCREEN_SETTINGS 
 };
@@ -125,15 +130,13 @@ Screen currentScreen = SCREEN_MAIN;
 
 char savedSSID[MAX_INPUT]     = "";
 char savedPassword[MAX_INPUT] = "";
+char savedDeviceId[MAX_INPUT] = "";
 char inputBuffer[MAX_INPUT]   = "";
 int  inputPos       = 0;
 bool enteringSSID   = true;
 bool shiftOn        = false;
 bool showingSymbols = false;
 
-// ============================================================
-//  Timing
-// ============================================================
 unsigned long lastTouchTime    = 0;
 unsigned long lastTempRead     = 0;
 unsigned long lastServerSync   = 0;
@@ -146,12 +149,7 @@ int prevSysMode                = -1;
 int prevFanMode                = -1;
 int prevRunState               = -1;
 
-// ============================================================
-//  Simulated sensor (replace with real DHT22 read later)
-// ============================================================
 float readRoomTemp() {
-  // TODO: Replace with real DHT22/SHT31 reading
-  // For now simulate slight fluctuation around 72
   static float simTemp = 72.0;
   simTemp += (random(-10, 11)) * 0.01;
   if (simTemp < 60) simTemp = 60;
@@ -160,7 +158,6 @@ float readRoomTemp() {
 }
 
 float readRoomHumidity() {
-  // TODO: Replace with real sensor reading
   static float simHum = 45.0;
   simHum += (random(-5, 6)) * 0.1;
   if (simHum < 20) simHum = 20;
@@ -168,13 +165,59 @@ float readRoomHumidity() {
   return simHum;
 }
 
-// ============================================================
-//  Touch helpers
-// ============================================================
+bool readSDS011() {
+  uint8_t buf[10];
+  int idx = 0;
+  unsigned long start = millis();
+  
+  while (Serial2.available()) Serial2.read();
+  
+  while (millis() - start < 2000) {
+    if (Serial2.available()) {
+      uint8_t b = Serial2.read();
+      if (idx == 0 && b != 0xAA) continue;
+      buf[idx++] = b;
+      if (idx == 10) {
+        if (buf[0] == 0xAA && buf[1] == 0xC0 && buf[9] == 0xAB) {
+          uint8_t checksum = 0;
+          for (int i = 2; i <= 7; i++) checksum += buf[i];
+          if (checksum == buf[8]) {
+            iaq.pm25 = ((buf[3] << 8) | buf[2]) / 10.0;
+            iaq.pm10 = ((buf[5] << 8) | buf[4]) / 10.0;
+            iaq.sensorOk = true;
+            iaq.lastRead = millis();
+            return true;
+          }
+        }
+        idx = 0;
+      }
+    }
+  }
+  return false;
+}
+
+const char* getAQILevel(float pm25) {
+  if (pm25 < 0) return "N/A";
+  if (pm25 <= 12.0) return "Good";
+  if (pm25 <= 35.4) return "Moderate";
+  if (pm25 <= 55.4) return "Unhealthy*";
+  if (pm25 <= 150.4) return "Unhealthy";
+  if (pm25 <= 250.4) return "Very Bad";
+  return "Hazardous";
+}
+
+uint16_t getAQIColor(float pm25) {
+  if (pm25 < 0) return TEXT_DIM;
+  if (pm25 <= 12.0) return GREEN_OK;
+  if (pm25 <= 35.4) return AMBER_WARN;
+  if (pm25 <= 55.4) return ORANGE_HEAT;
+  if (pm25 <= 150.4) return RED_ACCENT;
+  return PURPLE_AQI;
+}
+
 bool getTouchPoint(int &x, int &y) {
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  // CYD portrait mapping
   x = map(p.x, TS_MINX, TS_MAXX, 0, 240);
   y = map(p.y, TS_MINY, TS_MAXY, 0, 320);
   x = constrain(x, 0, 239);
@@ -186,9 +229,6 @@ bool inRect(int tx, int ty, int rx, int ry, int rw, int rh) {
   return tx >= rx && tx < rx + rw && ty >= ry && ty < ry + rh;
 }
 
-// ============================================================
-//  WiFi keyboard entry (reused from gauge display)
-// ============================================================
 void drawKey(int x, int y, int w, int h, const char* label, bool highlight = false) {
   tft.fillRoundRect(x, y, w, h, 4, highlight ? KEY_PRESSED : KEY_BG);
   tft.setTextColor(TEXT_WHITE);
@@ -245,7 +285,7 @@ void drawWiFiSetup() {
   tft.setTextColor(TEXT_WHITE);
   tft.setTextDatum(ML_DATUM);
   tft.setTextSize(2);
-  String display = enteringSSID ? String(inputBuffer) : String(inputBuffer);
+  String display = String(inputBuffer);
   if (display.length() > 16) display = display.substring(display.length() - 16);
   tft.drawString(display, 16, 75);
 
@@ -324,9 +364,6 @@ void handleWiFiTouch(int tx, int ty) {
   }
 }
 
-// ============================================================
-//  WiFi connection
-// ============================================================
 void connectWiFi() {
   if (strlen(savedSSID) == 0) return;
   
@@ -352,9 +389,6 @@ void connectWiFi() {
   tstat.wifiConnected = (WiFi.status() == WL_CONNECTED);
 }
 
-// ============================================================
-//  Draw the main thermostat screen
-// ============================================================
 void drawRoundedCard(int x, int y, int w, int h) {
   tft.fillRoundRect(x, y, w, h, 8, BG_CARD);
   tft.drawRoundRect(x, y, w, h, 8, CARD_BORDER);
@@ -363,8 +397,6 @@ void drawRoundedCard(int x, int y, int w, int h) {
 void drawMainScreen(bool fullRedraw) {
   if (fullRedraw) {
     tft.fillScreen(BG_DARK);
-    
-    // Top status bar
     tft.fillRect(0, 0, 240, 24, BG_CARD);
     tft.setTextColor(TEXT_DIM);
     tft.setTextDatum(ML_DATUM);
@@ -372,7 +404,6 @@ void drawMainScreen(bool fullRedraw) {
     tft.drawString("AI IAQ Thermostat", 8, 12);
   }
 
-  // WiFi indicator
   tft.fillRect(200, 2, 38, 20, BG_CARD);
   tft.setTextDatum(MR_DATUM);
   tft.setTextSize(1);
@@ -384,10 +415,8 @@ void drawMainScreen(bool fullRedraw) {
     tft.drawString("No WiFi", 235, 12);
   }
 
-  // Current temperature — big center display
-  drawRoundedCard(15, 32, 210, 120);
+  drawRoundedCard(15, 32, 210, 100);
   
-  // Mode indicator at top of card
   tft.setTextDatum(TC_DATUM);
   tft.setTextSize(1);
   const char* modeStr;
@@ -402,9 +431,8 @@ void drawMainScreen(bool fullRedraw) {
   tft.setTextColor(modeColor);
   tft.drawString(modeStr, 120, 44);
 
-  // Big current temperature
   tft.setTextDatum(MC_DATUM);
-  tft.fillRect(40, 52, 160, 55, BG_CARD);
+  tft.fillRect(40, 52, 160, 45, BG_CARD);
   
   if (tstat.sensorOk) {
     tft.setTextSize(1);
@@ -417,29 +445,27 @@ void drawMainScreen(bool fullRedraw) {
     tft.setTextColor(tempColor);
     char tempBuf[8];
     snprintf(tempBuf, sizeof(tempBuf), "%.0f", tstat.currentTemp);
-    tft.drawString(tempBuf, 110, 82);
+    tft.drawString(tempBuf, 110, 78);
     
     tft.setFreeFont(NULL);
     tft.setTextSize(1);
     tft.setTextColor(TEXT_DIM);
-    tft.drawString("\xB0""F", 155, 68);
+    tft.drawString("\xB0""F", 155, 64);
   } else {
     tft.setTextSize(3);
     tft.setTextColor(RED_ACCENT);
-    tft.drawString("ERR", 120, 80);
+    tft.drawString("ERR", 120, 76);
   }
 
-  // Humidity display
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(1);
-  tft.fillRect(40, 110, 160, 16, BG_CARD);
+  tft.fillRect(40, 100, 160, 14, BG_CARD);
   tft.setTextColor(TEXT_LABEL);
   char humBuf[16];
   snprintf(humBuf, sizeof(humBuf), "Humidity: %.0f%%", tstat.currentHumidity);
-  tft.drawString(humBuf, 120, 118);
+  tft.drawString(humBuf, 120, 107);
 
-  // Running state indicator
-  tft.fillRect(20, 130, 200, 16, BG_CARD);
+  tft.fillRect(20, 118, 200, 12, BG_CARD);
   if (tstat.runState != STATE_IDLE) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextSize(1);
@@ -452,25 +478,22 @@ void drawMainScreen(bool fullRedraw) {
       default:             runStr = "";                 runColor = TEXT_DIM; break;
     }
     tft.setTextColor(runColor);
-    tft.drawString(runStr, 120, 138);
+    tft.drawString(runStr, 120, 124);
   }
 
-  // Setpoint control area
-  drawRoundedCard(15, 160, 210, 60);
+  drawRoundedCard(15, 140, 210, 50);
 
-  // Down button
-  tft.fillRoundRect(22, 167, 50, 46, 6, BLUE_COOL);
+  tft.fillRoundRect(22, 146, 46, 38, 6, BLUE_COOL);
   tft.setTextColor(TEXT_WHITE);
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(3);
-  tft.drawString("-", 47, 188);
+  tft.drawString("-", 45, 163);
 
-  // Setpoint display
-  tft.fillRect(78, 165, 84, 50, BG_CARD);
+  tft.fillRect(74, 142, 92, 46, BG_CARD);
   tft.setTextDatum(TC_DATUM);
   tft.setTextSize(1);
   tft.setTextColor(TEXT_LABEL);
-  tft.drawString("SET TO", 120, 166);
+  tft.drawString("SET TO", 120, 143);
   
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(1);
@@ -494,23 +517,36 @@ void drawMainScreen(bool fullRedraw) {
   tft.setTextColor(setColor);
   char setBuf[8];
   snprintf(setBuf, sizeof(setBuf), "%.0f", displaySetpoint);
-  tft.drawString(setBuf, 120, 198);
+  tft.drawString(setBuf, 120, 170);
   tft.setFreeFont(NULL);
 
-  // Up button
-  tft.fillRoundRect(168, 167, 50, 46, 6, ORANGE_HEAT);
+  tft.fillRoundRect(172, 146, 46, 38, 6, ORANGE_HEAT);
   tft.setTextColor(TEXT_WHITE);
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(3);
-  tft.drawString("+", 193, 188);
+  tft.drawString("+", 195, 163);
 
-  // Bottom buttons row
-  int btnY = 230;
-  int btnH = 36;
-  int btnW = 108;
+  drawRoundedCard(15, 198, 210, 40);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextSize(1);
+  uint16_t aqColor = getAQIColor(iaq.pm25);
+  tft.setTextColor(aqColor);
+  if (iaq.sensorOk && iaq.pm25 >= 0) {
+    char aqBuf[32];
+    snprintf(aqBuf, sizeof(aqBuf), "PM2.5: %.1f  PM10: %.1f", iaq.pm25, iaq.pm10);
+    tft.drawString(aqBuf, 120, 210);
+    tft.setTextColor(aqColor);
+    tft.drawString(getAQILevel(iaq.pm25), 120, 226);
+  } else {
+    tft.setTextColor(TEXT_DIM);
+    tft.drawString("Air Quality: Waiting...", 120, 218);
+  }
 
-  // Mode button
-  drawRoundedCard(15, btnY, btnW, btnH);
+  int btnY = 246;
+  int btnH = 32;
+  int btnW = 68;
+
+  drawRoundedCard(8, btnY, btnW, btnH);
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(1);
   tft.setTextColor(modeColor);
@@ -521,41 +557,137 @@ void drawMainScreen(bool fullRedraw) {
     case MODE_AUTO: modeShort = "AUTO"; break;
     default:        modeShort = "OFF"; break;
   }
-  tft.drawString(modeShort, 15 + btnW/2, btnY + 10);
+  tft.drawString(modeShort, 8 + btnW/2, btnY + 10);
   tft.setTextColor(TEXT_LABEL);
-  tft.drawString("System", 15 + btnW/2, btnY + 24);
+  tft.drawString("System", 8 + btnW/2, btnY + 22);
 
-  // Fan button
-  drawRoundedCard(127, btnY, btnW, btnH);
+  drawRoundedCard(86, btnY, btnW, btnH);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM);
-  tft.drawString(tstat.fanMode == FAN_ON ? "ON" : "AUTO", 127 + btnW/2, btnY + 10);
+  tft.drawString(tstat.fanMode == FAN_ON ? "ON" : "AUTO", 86 + btnW/2, btnY + 10);
   tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Fan", 127 + btnW/2, btnY + 24);
+  tft.drawString("Fan", 86 + btnW/2, btnY + 22);
 
-  // Outdoor temp (if available)
+  drawRoundedCard(164, btnY, btnW, btnH);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(CYAN_ACCENT);
+  tft.drawString("IAQ", 164 + btnW/2, btnY + 10);
+  tft.setTextColor(TEXT_LABEL);
+  tft.drawString("Air", 164 + btnW/2, btnY + 22);
+
   if (tstat.hasOutdoorTemp) {
-    tft.fillRect(15, 274, 210, 16, BG_DARK);
+    tft.fillRect(15, 284, 210, 14, BG_DARK);
     tft.setTextDatum(MC_DATUM);
     tft.setTextSize(1);
     tft.setTextColor(TEXT_DIM);
     char outBuf[24];
     snprintf(outBuf, sizeof(outBuf), "Outside: %.0f\xB0""F", tstat.outdoorTemp);
-    tft.drawString(outBuf, 120, 282);
+    tft.drawString(outBuf, 120, 290);
   }
 
-  // WiFi settings button at bottom
-  tft.fillRoundRect(80, 296, 80, 20, 4, BG_CARD);
-  tft.drawRoundRect(80, 296, 80, 20, 4, CARD_BORDER);
+  tft.fillRoundRect(80, 302, 80, 16, 4, BG_CARD);
+  tft.drawRoundRect(80, 302, 80, 16, 4, CARD_BORDER);
   tft.setTextDatum(MC_DATUM);
   tft.setTextSize(1);
   tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Settings", 120, 306);
+  tft.drawString("Settings", 120, 310);
 }
 
-// ============================================================
-//  Mode select overlay
-// ============================================================
+void drawIAQScreen() {
+  tft.fillScreen(BG_DARK);
+
+  tft.fillRect(0, 0, 240, 24, BG_CARD);
+  tft.setTextColor(CYAN_ACCENT);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextSize(1);
+  tft.drawString("Indoor Air Quality", 120, 12);
+
+  drawRoundedCard(15, 32, 210, 80);
+  tft.setTextDatum(MC_DATUM);
+  
+  if (iaq.sensorOk && iaq.pm25 >= 0) {
+    uint16_t aqColor = getAQIColor(iaq.pm25);
+    tft.setTextSize(1);
+    tft.setFreeFont(&FreeSansBold24pt7b);
+    tft.setTextColor(aqColor);
+    char pm25Buf[8];
+    snprintf(pm25Buf, sizeof(pm25Buf), "%.1f", iaq.pm25);
+    tft.drawString(pm25Buf, 120, 65);
+    tft.setFreeFont(NULL);
+    
+    tft.setTextSize(1);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("PM2.5 ug/m3", 120, 88);
+    
+    tft.setTextColor(aqColor);
+    tft.setTextSize(2);
+    tft.drawString(getAQILevel(iaq.pm25), 120, 104);
+  } else {
+    tft.setTextSize(2);
+    tft.setTextColor(TEXT_DIM);
+    tft.drawString("Waiting...", 120, 65);
+    tft.setTextSize(1);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("SDS011 warming up", 120, 90);
+  }
+
+  drawRoundedCard(15, 122, 210, 50);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL);
+  tft.drawString("PM10 Coarse Particles", 120, 130);
+  if (iaq.sensorOk && iaq.pm10 >= 0) {
+    tft.setTextSize(2);
+    tft.setTextColor(getAQIColor(iaq.pm10));
+    char pm10Buf[12];
+    snprintf(pm10Buf, sizeof(pm10Buf), "%.1f ug/m3", iaq.pm10);
+    tft.drawString(pm10Buf, 120, 155);
+  } else {
+    tft.setTextSize(2);
+    tft.setTextColor(TEXT_DIM);
+    tft.drawString("--", 120, 155);
+  }
+
+  drawRoundedCard(15, 182, 210, 70);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL);
+  tft.drawString("AQI Scale:", 25, 190);
+
+  tft.setTextColor(GREEN_OK);
+  tft.drawString("0-12: Good", 25, 206);
+  tft.setTextColor(AMBER_WARN);
+  tft.drawString("12-35: Moderate", 125, 206);
+  tft.setTextColor(ORANGE_HEAT);
+  tft.drawString("35-55: Unhealthy*", 25, 222);
+  tft.setTextColor(RED_ACCENT);
+  tft.drawString("55-150: Unhealthy", 125, 222);
+  tft.setTextColor(PURPLE_AQI);
+  tft.drawString("150+: Very Bad", 25, 238);
+
+  drawRoundedCard(15, 262, 210, 30);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_DIM);
+  char envBuf[40];
+  snprintf(envBuf, sizeof(envBuf), "Temp: %.0fF  Humidity: %.0f%%", tstat.currentTemp, tstat.currentHumidity);
+  tft.drawString(envBuf, 120, 277);
+
+  tft.fillRoundRect(80, 298, 80, 20, 6, BG_CARD);
+  tft.drawRoundRect(80, 298, 80, 20, 6, CARD_BORDER);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL);
+  tft.drawString("Back", 120, 308);
+}
+
+void handleIAQTouch(int tx, int ty) {
+  if (inRect(tx, ty, 80, 298, 80, 20)) {
+    currentScreen = SCREEN_MAIN;
+    drawMainScreen(true);
+  }
+}
+
 void drawModeSelect() {
   tft.fillScreen(BG_DARK);
   tft.setTextColor(TEXT_WHITE);
@@ -565,7 +697,6 @@ void drawModeSelect() {
 
   int btnW = 180, btnH = 44, startY = 60, gap = 12;
 
-  // COOL
   tft.fillRoundRect(30, startY, btnW, btnH, 8, tstat.sysMode == MODE_COOL ? BLUE_COOL : BG_CARD);
   tft.drawRoundRect(30, startY, btnW, btnH, 8, BLUE_COOL);
   tft.setTextDatum(MC_DATUM);
@@ -573,28 +704,24 @@ void drawModeSelect() {
   tft.setTextSize(2);
   tft.drawString("COOL", 120, startY + btnH/2);
 
-  // HEAT
   startY += btnH + gap;
   tft.fillRoundRect(30, startY, btnW, btnH, 8, tstat.sysMode == MODE_HEAT ? ORANGE_HEAT : BG_CARD);
   tft.drawRoundRect(30, startY, btnW, btnH, 8, ORANGE_HEAT);
   tft.setTextColor(tstat.sysMode == MODE_HEAT ? TEXT_WHITE : ORANGE_HEAT);
   tft.drawString("HEAT", 120, startY + btnH/2);
 
-  // AUTO
   startY += btnH + gap;
   tft.fillRoundRect(30, startY, btnW, btnH, 8, tstat.sysMode == MODE_AUTO ? GREEN_OK : BG_CARD);
   tft.drawRoundRect(30, startY, btnW, btnH, 8, GREEN_OK);
   tft.setTextColor(tstat.sysMode == MODE_AUTO ? TEXT_WHITE : GREEN_OK);
   tft.drawString("AUTO", 120, startY + btnH/2);
 
-  // OFF
   startY += btnH + gap;
   tft.fillRoundRect(30, startY, btnW, btnH, 8, tstat.sysMode == MODE_OFF ? TEXT_DIM : BG_CARD);
   tft.drawRoundRect(30, startY, btnW, btnH, 8, TEXT_DIM);
   tft.setTextColor(TEXT_DIM);
   tft.drawString("OFF", 120, startY + btnH/2);
 
-  // Back button
   tft.fillRoundRect(80, 290, 80, 24, 6, BG_CARD);
   tft.drawRoundRect(80, 290, 80, 24, 6, CARD_BORDER);
   tft.setTextDatum(MC_DATUM);
@@ -631,9 +758,6 @@ void handleModeTouch(int tx, int ty) {
   drawMainScreen(true);
 }
 
-// ============================================================
-//  Fan select overlay
-// ============================================================
 void drawFanSelect() {
   tft.fillScreen(BG_DARK);
   tft.setTextColor(TEXT_WHITE);
@@ -687,12 +811,8 @@ void handleFanTouch(int tx, int ty) {
   drawMainScreen(true);
 }
 
-// ============================================================
-//  Main screen touch handling
-// ============================================================
 void handleMainTouch(int tx, int ty) {
-  // Down button (-)
-  if (inRect(tx, ty, 22, 167, 50, 46)) {
+  if (inRect(tx, ty, 22, 146, 46, 38)) {
     if (tstat.sysMode == MODE_HEAT) {
       tstat.setpointHeat = max(50.0f, tstat.setpointHeat - 1.0f);
       tstat.setpoint = tstat.setpointHeat;
@@ -707,8 +827,7 @@ void handleMainTouch(int tx, int ty) {
     return;
   }
 
-  // Up button (+)
-  if (inRect(tx, ty, 168, 167, 50, 46)) {
+  if (inRect(tx, ty, 172, 146, 46, 38)) {
     if (tstat.sysMode == MODE_HEAT) {
       tstat.setpointHeat = min(90.0f, tstat.setpointHeat + 1.0f);
       tstat.setpoint = tstat.setpointHeat;
@@ -723,22 +842,25 @@ void handleMainTouch(int tx, int ty) {
     return;
   }
 
-  // Mode button
-  if (inRect(tx, ty, 15, 230, 108, 36)) {
+  if (inRect(tx, ty, 8, 246, 68, 32)) {
     currentScreen = SCREEN_MODE_SELECT;
     drawModeSelect();
     return;
   }
 
-  // Fan button
-  if (inRect(tx, ty, 127, 230, 108, 36)) {
+  if (inRect(tx, ty, 86, 246, 68, 32)) {
     currentScreen = SCREEN_FAN_SELECT;
     drawFanSelect();
     return;
   }
 
-  // Settings button
-  if (inRect(tx, ty, 80, 296, 80, 20)) {
+  if (inRect(tx, ty, 164, 246, 68, 32)) {
+    currentScreen = SCREEN_IAQ;
+    drawIAQScreen();
+    return;
+  }
+
+  if (inRect(tx, ty, 80, 302, 80, 16)) {
     currentScreen = SCREEN_WIFI_SETUP;
     enteringSSID = true;
     inputBuffer[0] = 0;
@@ -760,8 +882,10 @@ void loadSettings() {
   prefs.begin("tstat", true);
   String ssid = prefs.getString("ssid", "");
   String pass = prefs.getString("pass", "");
+  String devId = prefs.getString("deviceId", "");
   ssid.toCharArray(savedSSID, MAX_INPUT);
   pass.toCharArray(savedPassword, MAX_INPUT);
+  devId.toCharArray(savedDeviceId, MAX_INPUT);
   tstat.setpointHeat = prefs.getFloat("spHeat", 70.0);
   tstat.setpointCool = prefs.getFloat("spCool", 75.0);
   tstat.setpoint     = prefs.getFloat("sp", 72.0);
@@ -770,9 +894,6 @@ void loadSettings() {
   prefs.end();
 }
 
-// ============================================================
-//  Thermostat control logic
-// ============================================================
 void runThermostatLogic() {
   unsigned long now = millis();
   bool timeSafe = (now - tstat.lastRunChange) > tstat.minRunTime;
@@ -845,16 +966,8 @@ void runThermostatLogic() {
     tstat.outputFan = true;
     if (tstat.runState == STATE_IDLE) tstat.runState = STATE_FAN_ONLY;
   }
-
-  // TODO: Write relay outputs here when hardware is connected
-  // digitalWrite(RELAY_HEAT, tstat.outputHeat ? HIGH : LOW);
-  // digitalWrite(RELAY_COOL, tstat.outputCool ? HIGH : LOW);
-  // digitalWrite(RELAY_FAN,  tstat.outputFan  ? HIGH : LOW);
 }
 
-// ============================================================
-//  Server sync — report status and get remote commands
-// ============================================================
 void syncWithServer() {
   if (!tstat.wifiConnected || WiFi.status() != WL_CONNECTED) {
     tstat.wifiConnected = false;
@@ -862,66 +975,77 @@ void syncWithServer() {
   }
   tstat.wifiConnected = true;
 
-  // TODO: POST thermostat state to server for remote monitoring
-  // TODO: GET remote setpoint/mode changes from server
-  // This will be implemented when we add thermostat API endpoints
+  if (iaq.sensorOk && iaq.pm25 >= 0 && (millis() - iaq.lastSend > 60000)) {
+    HTTPClient http;
+    String url = String("https://") + SERVER_HOST + "/api/arduino/readings";
+    http.begin(url);
+    http.addHeader("Content-Type", "application/json");
+
+    StaticJsonDocument<512> doc;
+    doc["deviceId"] = strlen(savedDeviceId) > 0 ? savedDeviceId : "cyd-thermostat";
+    doc["pm25"] = iaq.pm25;
+    doc["pm10"] = iaq.pm10;
+    doc["temperature"] = tstat.currentTemp;
+    doc["humidity"] = tstat.currentHumidity;
+    doc["thermostatMode"] = (int)tstat.sysMode;
+    doc["thermostatSetpoint"] = tstat.setpoint;
+    doc["thermostatRunState"] = (int)tstat.runState;
+
+    String payload;
+    serializeJson(doc, payload);
+    int httpCode = http.POST(payload);
+    
+    Serial.printf("[CYD] POST IAQ data: %d\n", httpCode);
+    iaq.lastSend = millis();
+    http.end();
+  }
 }
 
-// ============================================================
-//  Screen dimming for power saving
-// ============================================================
 void checkScreenDim() {
   unsigned long now = millis();
   if (!screenDimmed && (now - lastTouchTime > screenDimTime)) {
-    analogWrite(21, 30);  // Dim backlight (TFT_BL pin)
+    analogWrite(21, 10);
     screenDimmed = true;
   }
 }
 
 void wakeScreen() {
   if (screenDimmed) {
-    analogWrite(21, 255);  // Full brightness
+    analogWrite(21, 255);
     screenDimmed = false;
   }
   lastTouchTime = millis();
 }
 
-// ============================================================
-//  Setup
-// ============================================================
 void setup() {
   Serial.begin(115200);
-  Serial.println("[tstat] AI IAQ Thermostat starting...");
+  Serial.println("[CYD] AI IAQ Thermostat + IAQ starting...");
 
-  // Init display
+  Serial2.begin(9600, SERIAL_8N1, SDS011_RX_PIN, SDS011_TX_PIN);
+  Serial.println("[CYD] SDS011 serial initialized on GPIO16/17");
+
   tft.init();
-  tft.setRotation(0);  // Portrait for thermostat
+  tft.setRotation(0);
   tft.fillScreen(BG_DARK);
 
-  // Backlight
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  // Init touch
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
   ts.setRotation(0);
 
-  // Load saved settings
   loadSettings();
 
-  // Splash screen
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(CYAN_ACCENT);
   tft.setTextSize(2);
-  tft.drawString("AI IAQ", 120, 120);
+  tft.drawString("AI IAQ", 120, 130);
   tft.setTextSize(1);
   tft.setTextColor(TEXT_DIM);
-  tft.drawString("Smart Thermostat", 120, 150);
-  tft.drawString("v1.0", 120, 170);
+  tft.drawString("Thermostat + Air Quality", 120, 155);
   delay(1500);
 
-  // Connect WiFi if credentials exist
   if (strlen(savedSSID) > 0) {
     connectWiFi();
     currentScreen = SCREEN_MAIN;
@@ -932,16 +1056,12 @@ void setup() {
   }
 
   lastTouchTime = millis();
-  tstat.lastRunChange = millis() - tstat.minRunTime; // Allow immediate first run
+  tstat.lastRunChange = millis() - tstat.minRunTime;
 }
 
-// ============================================================
-//  Main loop
-// ============================================================
 void loop() {
   unsigned long now = millis();
 
-  // Read room sensor every 5 seconds
   if (now - lastTempRead > 5000) {
     lastTempRead = now;
     float newTemp = readRoomTemp();
@@ -958,12 +1078,23 @@ void loop() {
     }
   }
 
-  // Sync with server every 30 seconds
+  static unsigned long lastSDS011Read = 0;
+  if (now - lastSDS011Read > 3000) {
+    lastSDS011Read = now;
+    bool gotReading = readSDS011();
+    if (gotReading) {
+      Serial.printf("[CYD] PM2.5: %.1f  PM10: %.1f  (%s)\n", iaq.pm25, iaq.pm10, getAQILevel(iaq.pm25));
+      if (currentScreen == SCREEN_MAIN || currentScreen == SCREEN_IAQ) {
+        if (currentScreen == SCREEN_MAIN) drawMainScreen(false);
+        else drawIAQScreen();
+      }
+    }
+  }
+
   if (now - lastServerSync > 30000) {
     lastServerSync = now;
     syncWithServer();
     
-    // Reconnect WiFi if dropped
     if (WiFi.status() != WL_CONNECTED && strlen(savedSSID) > 0) {
       WiFi.reconnect();
       delay(2000);
@@ -972,10 +1103,9 @@ void loop() {
     }
   }
 
-  // Handle touch
   int tx, ty;
   if (getTouchPoint(tx, ty)) {
-    if (now - lastTouchTime > 200) {  // Debounce
+    if (now - lastTouchTime > 200) {
       wakeScreen();
       lastTouchTime = now;
 
@@ -984,12 +1114,12 @@ void loop() {
         case SCREEN_MAIN:       handleMainTouch(tx, ty); break;
         case SCREEN_MODE_SELECT: handleModeTouch(tx, ty); break;
         case SCREEN_FAN_SELECT:  handleFanTouch(tx, ty); break;
+        case SCREEN_IAQ:         handleIAQTouch(tx, ty); break;
         default: break;
       }
     }
   }
 
-  // Screen dim
   checkScreenDim();
 
   delay(20);
