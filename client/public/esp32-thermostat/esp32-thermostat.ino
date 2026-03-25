@@ -242,8 +242,8 @@ void drawKeyboard() {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 95;
-  int kw = 23, kh = 34, gap = 1;
+  int startY = 88;
+  int kw = 23, kh = 52, gap = 1;
 
   for (int i = 0; i < 10; i++) {
     char c[2] = { row1[i], 0 };
@@ -275,30 +275,30 @@ void drawWiFiSetup() {
   tft.setTextColor(CYAN_ACCENT);
   tft.setTextDatum(TC_DATUM);
   tft.setTextSize(2);
-  tft.drawString("WiFi Setup", 120, 10);
+  tft.drawString("WiFi Setup", 120, 4);
 
   tft.setTextSize(1);
   tft.setTextColor(TEXT_DIM);
-  tft.drawString(enteringSSID ? "Enter WiFi Network Name:" : "Enter WiFi Password:", 120, 40);
+  tft.drawString(enteringSSID ? "Enter WiFi Network Name:" : "Enter WiFi Password:", 120, 28);
 
-  tft.fillRoundRect(10, 60, 220, 30, 4, INPUT_BG);
+  tft.fillRoundRect(2, 42, 236, 30, 4, INPUT_BG);
   tft.setTextColor(TEXT_WHITE);
   tft.setTextDatum(ML_DATUM);
   tft.setTextSize(2);
   String display = String(inputBuffer);
   if (display.length() > 16) display = display.substring(display.length() - 16);
-  tft.drawString(display, 16, 75);
+  tft.drawString(display, 8, 57);
 
-  tft.drawFastHLine(16 + tft.textWidth(display), 65, 2, CYAN_ACCENT);
-
-  drawKeyboard();
+  tft.drawFastHLine(8 + tft.textWidth(display), 47, 2, CYAN_ACCENT);
 
   if (!enteringSSID) {
     tft.setTextColor(TEXT_DIM);
     tft.setTextDatum(TC_DATUM);
     tft.setTextSize(1);
-    tft.drawString("Network: " + String(savedSSID), 120, 100);
+    tft.drawString("Network: " + String(savedSSID), 120, 75);
   }
+
+  drawKeyboard();
 }
 
 void handleWiFiTouch(int tx, int ty) {
@@ -306,8 +306,8 @@ void handleWiFiTouch(int tx, int ty) {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 95;
-  int kw = 23, kh = 34, gap = 1;
+  int startY = 88;
+  int kw = 23, kh = 52, gap = 1;
 
   for (int i = 0; i < 10; i++) {
     if (inRect(tx, ty, 1 + i*(kw+gap), startY, kw, kh)) {
