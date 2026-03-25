@@ -1026,8 +1026,6 @@ void setup() {
 
   tft.init();
   tft.setRotation(0);
-  tft.writecommand(0x36);
-  tft.writedata(0x48);
   tft.fillScreen(BG_DARK);
 
   pinMode(21, OUTPUT);
