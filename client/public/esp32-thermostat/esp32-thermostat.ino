@@ -243,7 +243,7 @@ void drawKeyboard() {
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
   int startY = 88;
-  int kw = 23, kh = 45, gap = 2;
+  int kw = 23, kh = 56, gap = 2;
 
   for (int i = 0; i < 10; i++) {
     char c[2] = { row1[i], 0 };
@@ -307,7 +307,7 @@ void handleWiFiTouch(int tx, int ty) {
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
   int startY = 88;
-  int kw = 23, kh = 45, gap = 2;
+  int kw = 23, kh = 56, gap = 2;
 
   for (int i = 0; i < 10; i++) {
     if (inRect(tx, ty, 1 + i*(kw+gap), startY, kw, kh)) {
