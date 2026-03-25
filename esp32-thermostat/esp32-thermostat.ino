@@ -233,7 +233,7 @@ void drawKey(int x, int y, int w, int h, const char* label, bool highlight = fal
   tft.fillRoundRect(x, y, w, h, 4, highlight ? KEY_PRESSED : KEY_BG);
   tft.setTextColor(TEXT_WHITE);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   tft.drawString(label, x + w/2, y + h/2);
 }
 
@@ -242,12 +242,12 @@ void drawKeyboard() {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 140;
-  int kw = 22, kh = 28, gap = 1;
+  int startY = 110;
+  int kw = 23, kh = 38, gap = 1;
 
   for (int i = 0; i < 10; i++) {
     char c[2] = { row1[i], 0 };
-    drawKey(2 + i * (kw + gap), startY, kw, kh, c);
+    drawKey(1 + i * (kw + gap), startY, kw, kh, c);
   }
   int r2len = strlen(row2);
   int r2x = (240 - r2len * (kw + gap)) / 2;
@@ -263,11 +263,11 @@ void drawKeyboard() {
   }
 
   int bottomY = startY + 3 * (kh + gap);
-  drawKey(2, bottomY, 45, kh, shiftOn ? "shift" : "SHIFT", shiftOn);
-  drawKey(50, bottomY, 45, kh, showingSymbols ? "ABC" : "!@#");
-  drawKey(98, bottomY, 80, kh, "SPACE");
-  drawKey(181, bottomY, 28, kh, "<-");
-  drawKey(212, bottomY, 26, kh, "OK");
+  drawKey(1, bottomY, 46, kh, shiftOn ? "shft" : "SHFT", shiftOn);
+  drawKey(49, bottomY, 46, kh, showingSymbols ? "ABC" : "!@#");
+  drawKey(97, bottomY, 80, kh, "SPC");
+  drawKey(179, bottomY, 30, kh, "<-");
+  drawKey(211, bottomY, 28, kh, "OK");
 }
 
 void drawWiFiSetup() {
@@ -306,11 +306,11 @@ void handleWiFiTouch(int tx, int ty) {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 140;
-  int kw = 22, kh = 28, gap = 1;
+  int startY = 110;
+  int kw = 23, kh = 38, gap = 1;
 
   for (int i = 0; i < 10; i++) {
-    if (inRect(tx, ty, 2 + i*(kw+gap), startY, kw, kh)) {
+    if (inRect(tx, ty, 1 + i*(kw+gap), startY, kw, kh)) {
       if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = row1[i]; inputBuffer[inputPos] = 0; }
       drawWiFiSetup(); return;
     }
@@ -333,17 +333,17 @@ void handleWiFiTouch(int tx, int ty) {
   }
 
   int bottomY = startY + 3 * (kh + gap);
-  if (inRect(tx, ty, 2, bottomY, 45, kh)) { shiftOn = !shiftOn; drawWiFiSetup(); return; }
-  if (inRect(tx, ty, 50, bottomY, 45, kh)) { showingSymbols = !showingSymbols; drawWiFiSetup(); return; }
-  if (inRect(tx, ty, 98, bottomY, 80, kh)) {
+  if (inRect(tx, ty, 1, bottomY, 46, kh)) { shiftOn = !shiftOn; drawWiFiSetup(); return; }
+  if (inRect(tx, ty, 49, bottomY, 46, kh)) { showingSymbols = !showingSymbols; drawWiFiSetup(); return; }
+  if (inRect(tx, ty, 97, bottomY, 80, kh)) {
     if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = ' '; inputBuffer[inputPos] = 0; }
     drawWiFiSetup(); return;
   }
-  if (inRect(tx, ty, 181, bottomY, 28, kh)) {
+  if (inRect(tx, ty, 179, bottomY, 30, kh)) {
     if (inputPos > 0) { inputBuffer[--inputPos] = 0; }
     drawWiFiSetup(); return;
   }
-  if (inRect(tx, ty, 212, bottomY, 26, kh)) {
+  if (inRect(tx, ty, 211, bottomY, 28, kh)) {
     if (enteringSSID) {
       strncpy(savedSSID, inputBuffer, MAX_INPUT);
       inputBuffer[0] = 0; inputPos = 0;
