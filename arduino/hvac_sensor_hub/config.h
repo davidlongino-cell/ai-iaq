@@ -28,11 +28,11 @@
 
 // --- CT clamp calibration (100A split-core CT on compressor) ---
 //     UNO R4 WiFi: 14-bit ADC (0-16383), 5V reference
-//     100A CT with 33 ohm burden resistor
+//     100A CT with BUILT-IN 10 ohm burden resistor
 //     At 100A primary: secondary = 100A/2000 = 50mA
-//     Across 33 ohm burden: 50mA * 33 = 1.65V peak
+//     Across 10 ohm internal burden: 50mA * 10 = 0.5V peak
 #define CT_RATIO          2000.0
-#define CT_BURDEN_OHMS    33.0
+#define CT_BURDEN_OHMS    10.0
 #define CT_SAMPLES        1480
 #define CT_VOLTAGE_REF    5.0
 #define CT_ADC_RESOLUTION 16384.0
