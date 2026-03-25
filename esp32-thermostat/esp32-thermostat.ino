@@ -243,7 +243,7 @@ void drawKeyboard() {
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
   int startY = 88;
-  int kw = 23, kh = 52, gap = 1;
+  int kw = 23, kh = 45, gap = 2;
 
   for (int i = 0; i < 10; i++) {
     char c[2] = { row1[i], 0 };
@@ -307,7 +307,7 @@ void handleWiFiTouch(int tx, int ty) {
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
   int startY = 88;
-  int kw = 23, kh = 52, gap = 1;
+  int kw = 23, kh = 45, gap = 2;
 
   for (int i = 0; i < 10; i++) {
     if (inRect(tx, ty, 1 + i*(kw+gap), startY, kw, kh)) {
@@ -1025,7 +1025,7 @@ void setup() {
   Serial.println("[CYD] SDS011 serial initialized on GPIO16/17");
 
   tft.init();
-  tft.setRotation(0);
+  tft.setRotation(2);
   tft.fillScreen(BG_DARK);
 
   pinMode(21, OUTPUT);
@@ -1033,7 +1033,7 @@ void setup() {
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(0);
+  ts.setRotation(2);
 
   loadSettings();
 
