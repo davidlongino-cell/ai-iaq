@@ -1025,7 +1025,9 @@ void setup() {
   Serial.println("[CYD] SDS011 serial initialized on GPIO16/17");
 
   tft.init();
-  tft.setRotation(2);
+  tft.setRotation(0);
+  tft.writecommand(0x36);
+  tft.writedata(0x48);
   tft.fillScreen(BG_DARK);
 
   pinMode(21, OUTPUT);
@@ -1033,7 +1035,7 @@ void setup() {
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(2);
+  ts.setRotation(0);
 
   loadSettings();
 
