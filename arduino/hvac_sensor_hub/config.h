@@ -22,8 +22,8 @@
 // --- Pin assignments ---
 #define PIN_DS18B20       2
 #define PIN_DHT22         4
-#define PIN_CT_CLAMP      A3
-#define PIN_PRESSURE_1    A1
+#define PIN_CT_CLAMP      A1
+#define PIN_PRESSURE_1    A3
 #define PIN_PRESSURE_2    A2
 
 // --- CT clamp calibration (100A split-core CT on compressor) ---

@@ -829,7 +829,7 @@ void setup() {
   Serial.println("  MPXV7002DP Return: ENABLED (A1)");
 #endif
 #if ENABLE_CT_CLAMP
-  Serial.println("  CT Clamp: ENABLED (A3) — 100A Split-Core CT");
+  Serial.println("  CT Clamp: ENABLED (A1) — 100A Split-Core CT, 240V");
 #endif
   Serial.println("--------------------------------\n");
 
