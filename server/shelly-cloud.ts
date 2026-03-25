@@ -1,7 +1,8 @@
 import { db } from "./db";
-import { shellyDevices, customers, commissioningBaselines, equipment } from "@shared/schema";
+import { shellyDevices, shellyReadings, customers, commissioningBaselines, equipment } from "@shared/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { ai } from "./replit_integrations/image/client";
+import { runPredictiveAnalysis } from "./predictive-engine";
 
 const SHELLY_CLOUD_AUTH_KEY = process.env.SHELLY_CLOUD_AUTH_KEY || "";
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
@@ -519,6 +520,35 @@ export async function pollDeviceViaCloud(deviceDbId: string): Promise<ShellyClou
       })
       .catch(() => {});
 
+    const sensors = status.sensors || [];
+    db.insert(shellyReadings).values({
+      deviceId: deviceDbId,
+      customerId: device.customerId ?? null,
+      apower: status.apower ?? null,
+      voltage: status.voltage ?? null,
+      current: status.current ?? null,
+      energyTotal: status.energyTotal ?? null,
+      deviceTempC: status.deviceTempC ?? null,
+      sensorData: sensors.length > 0 ? sensors : null,
+      online: "true",
+    }).then(() => {
+      console.log(`[shelly-cloud] Saved reading for ${device.name}`);
+    }).catch((err) => {
+      console.error(`[shelly-cloud] Failed to save reading for ${device.name}:`, err.message);
+    });
+
+    runPredictiveAnalysis(
+      deviceDbId,
+      { ...lastStatus, sensors },
+      sensorRoles,
+      (device.equipmentConfig as any) ?? null,
+      device.customerId ?? null
+    ).then(() => {
+      console.log(`[predictive] Cloud analysis complete for ${device.name}`);
+    }).catch((err) => {
+      console.error(`[predictive] Cloud analysis error for ${device.name}:`, err.message);
+    });
+
     return status;
   } catch (err: any) {
     console.error(`[shelly-cloud] Poll failed for ${deviceDbId}:`, err.message);
@@ -707,6 +737,33 @@ export function startAutoCloudPolling(intervalMs = 60000) {
                     await db.update(shellyDevices)
                       .set({ lastStatus: sharedStatus })
                       .where(eq(shellyDevices.id, devices[i].id));
+
+                    const secondarySensors = status.sensors || [];
+                    db.insert(shellyReadings).values({
+                      deviceId: devices[i].id,
+                      customerId: devices[i].customerId ?? null,
+                      apower: status.apower ?? null,
+                      voltage: status.voltage ?? null,
+                      current: status.current ?? null,
+                      energyTotal: status.energyTotal ?? null,
+                      deviceTempC: status.deviceTempC ?? null,
+                      sensorData: secondarySensors.length > 0 ? secondarySensors : null,
+                      online: "true",
+                    }).then(() => {
+                      console.log(`[shelly-cloud] Saved reading for ${devices[i].name} (shared)`);
+                    }).catch(() => {});
+
+                    const secondaryRoles = (devices[i].sensorRoles as Record<string, string>) || {};
+                    runPredictiveAnalysis(
+                      devices[i].id,
+                      { ...sharedStatus, sensors: secondarySensors },
+                      secondaryRoles,
+                      (devices[i].equipmentConfig as any) ?? null,
+                      devices[i].customerId ?? null
+                    ).then(() => {
+                      console.log(`[predictive] Cloud analysis complete for ${devices[i].name} (shared)`);
+                    }).catch(() => {});
+
                     polled++;
                   }
                 }
