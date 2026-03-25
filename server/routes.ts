@@ -354,7 +354,7 @@ export async function registerRoutes(
 
   setupWebSocket(httpServer);
 
-  const publicPaths = ["/api/auth/", "/api/monitoring/", "/api/shelly/webhook", "/api/filter-orders", "/api/shared/", "/api/esp32/"];
+  const publicPaths = ["/api/auth/", "/api/monitoring/", "/api/shelly/webhook", "/api/filter-orders", "/api/shared/", "/api/esp32/", "/api/arduino/readings"];
   app.use("/api", (req: Request, res: Response, next: NextFunction) => {
     if (publicPaths.some(p => req.path.startsWith(p.replace("/api", "")))) return next();
     if (req.path.startsWith("/live/")) return next();
