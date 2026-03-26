@@ -16,7 +16,7 @@
  *
  * TFT_eSPI User_Setup.h — REPLACE ENTIRE FILE with this:
  *
- *     #define ILI9341_DRIVER
+ *     #define ST7789_DRIVER
  *     #define TFT_WIDTH  240
  *     #define TFT_HEIGHT 320
  *     #define TFT_MISO   12
@@ -27,8 +27,8 @@
  *     #define TFT_RST    -1
  *     #define TFT_BL     21
  *     #define TFT_BACKLIGHT_ON HIGH
- *     #define TFT_RGB_ORDER TFT_BGR
- *     #define SPI_FREQUENCY       40000000
+ *     #define TFT_INVERSION_ON
+ *     #define SPI_FREQUENCY       55000000
  *     #define SPI_READ_FREQUENCY  20000000
  *     #define SPI_TOUCH_FREQUENCY  2500000
  *     #define TOUCH_CS    33
@@ -1042,14 +1042,12 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  tft.setRotation(1);
-  tft.writecommand(0x36);
-  tft.writedata(0xE8);
+  tft.setRotation(3);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(1);
+  ts.setRotation(3);
 
   loadSettings();
 
