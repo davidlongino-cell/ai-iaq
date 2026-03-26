@@ -14,17 +14,32 @@
  *   - ArduinoJson by Benoit Blanchon
  *   - DHT sensor library by Adafruit (for DHT22 room sensor)
  *
- * TFT_eSPI User_Setup.h for CYD:
+ * TFT_eSPI User_Setup.h — REPLACE ENTIRE FILE with this:
+ *
  *     #define ILI9341_DRIVER
  *     #define TFT_WIDTH  240
  *     #define TFT_HEIGHT 320
+ *     #define TFT_MISO   12
  *     #define TFT_MOSI   13
  *     #define TFT_SCLK   14
  *     #define TFT_CS     15
  *     #define TFT_DC      2
  *     #define TFT_RST    -1
  *     #define TFT_BL     21
- *     #define SPI_FREQUENCY 40000000
+ *     #define TFT_BACKLIGHT_ON HIGH
+ *     #define TFT_RGB_ORDER TFT_BGR
+ *     #define SPI_FREQUENCY       40000000
+ *     #define SPI_READ_FREQUENCY  20000000
+ *     #define SPI_TOUCH_FREQUENCY  2500000
+ *     #define TOUCH_CS    33
+ *     #define LOAD_GLCD
+ *     #define LOAD_FONT2
+ *     #define LOAD_FONT4
+ *     #define LOAD_FONT6
+ *     #define LOAD_FONT7
+ *     #define LOAD_FONT8
+ *     #define LOAD_GFXFF
+ *     #define SMOOTH_FONT
  */
 
 #include <WiFi.h>
@@ -1027,96 +1042,12 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  tft.setRotation(1);
-  tft.writecommand(0x36);
-  tft.writedata(0x68);
-  tft._width = 320;
-  tft._height = 240;
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_YELLOW);
-  tft.setTextSize(3);
-  tft.drawString("TEST A", 160, 80);
-  tft.setTextSize(2);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("MADCTL 0x68", 160, 120);
-  tft.fillRect(0, 0, 30, 15, TFT_RED);
-  tft.setTextColor(TFT_RED);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextSize(1);
-  tft.drawString("TOP-LEFT", 35, 4);
-  tft.setTextDatum(BR_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("BOT-RIGHT", 315, 236);
-  delay(5000);
-
-  tft.writecommand(0x36);
-  tft.writedata(0xA8);
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_YELLOW);
-  tft.setTextSize(3);
-  tft.drawString("TEST B", 160, 80);
-  tft.setTextSize(2);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("MADCTL 0xA8", 160, 120);
-  tft.fillRect(0, 0, 30, 15, TFT_RED);
-  tft.setTextColor(TFT_RED);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextSize(1);
-  tft.drawString("TOP-LEFT", 35, 4);
-  tft.setTextDatum(BR_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("BOT-RIGHT", 315, 236);
-  delay(5000);
-
-  tft.writecommand(0x36);
-  tft.writedata(0x28);
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_YELLOW);
-  tft.setTextSize(3);
-  tft.drawString("TEST C", 160, 80);
-  tft.setTextSize(2);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("MADCTL 0x28", 160, 120);
-  tft.fillRect(0, 0, 30, 15, TFT_RED);
-  tft.setTextColor(TFT_RED);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextSize(1);
-  tft.drawString("TOP-LEFT", 35, 4);
-  tft.setTextDatum(BR_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("BOT-RIGHT", 315, 236);
-  delay(5000);
-
-  tft.writecommand(0x36);
-  tft.writedata(0xE8);
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_YELLOW);
-  tft.setTextSize(3);
-  tft.drawString("TEST D", 160, 80);
-  tft.setTextSize(2);
-  tft.setTextColor(TFT_WHITE);
-  tft.drawString("MADCTL 0xE8", 160, 120);
-  tft.fillRect(0, 0, 30, 15, TFT_RED);
-  tft.setTextColor(TFT_RED);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextSize(1);
-  tft.drawString("TOP-LEFT", 35, 4);
-  tft.setTextDatum(BR_DATUM);
-  tft.setTextColor(TFT_GREEN);
-  tft.drawString("BOT-RIGHT", 315, 236);
-  delay(5000);
-
-  tft.writecommand(0x36);
-  tft.writedata(0x28);
+  tft.setRotation(3);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(1);
+  ts.setRotation(3);
 
   loadSettings();
 
