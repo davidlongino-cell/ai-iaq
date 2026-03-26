@@ -6,7 +6,7 @@
  * SDS011 PM2.5/PM10 air quality sensor via Serial2.
  * 
  * Hardware: ESP32-2432S028 (CYD) — ILI9341 + XPT2046
- *           SDS011 PM2.5 sensor on Serial2 (GPIO 16 RX, GPIO 17 TX)
+ *           SDS011 PM2.5 sensor on Serial2 (GPIO 22 RX, GPIO 27 TX) via P3 connector
  * 
  * Libraries required:
  *   - TFT_eSPI by Bodmer
@@ -65,8 +65,8 @@ Preferences prefs;
 SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS_PIN, TOUCH_IRQ_PIN);
 
-#define SDS011_RX_PIN  16
-#define SDS011_TX_PIN  17
+#define SDS011_RX_PIN  22
+#define SDS011_TX_PIN  27
 
 #define BG_DARK       0x0861
 #define BG_CARD       0x1082
@@ -1053,7 +1053,7 @@ void setup() {
   Serial.println("[CYD] AI IAQ Thermostat + IAQ starting...");
 
   Serial2.begin(9600, SERIAL_8N1, SDS011_RX_PIN, SDS011_TX_PIN);
-  Serial.println("[CYD] SDS011 serial initialized on GPIO16/17");
+  Serial.println("[CYD] SDS011 serial initialized on GPIO22(RX)/GPIO27(TX)");
 
   tft.init();
   tft.fillScreen(TFT_BLACK);
