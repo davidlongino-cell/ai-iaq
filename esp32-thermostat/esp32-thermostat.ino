@@ -1042,12 +1042,14 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  tft.setRotation(3);
+  tft.setRotation(1);
+  tft.writecommand(0x36);
+  tft.writedata(0xA8);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(3);
+  ts.setRotation(1);
 
   loadSettings();
 
