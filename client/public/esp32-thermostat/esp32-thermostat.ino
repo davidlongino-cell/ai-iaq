@@ -14,10 +14,10 @@
  *   - ArduinoJson by Benoit Blanchon
  *   - DHT sensor library by Adafruit (for DHT22 room sensor)
  *
- * TFT_eSPI User_Setup.h for CYD:
+ * TFT_eSPI User_Setup.h for CYD (IMPORTANT: width/height swapped for this CYD panel):
  *     #define ILI9341_DRIVER
- *     #define TFT_WIDTH  240
- *     #define TFT_HEIGHT 320
+ *     #define TFT_WIDTH  320
+ *     #define TFT_HEIGHT 240
  *     #define TFT_MOSI   13
  *     #define TFT_SCLK   14
  *     #define TFT_CS     15
@@ -1027,36 +1027,12 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  for (int r = 0; r < 4; r++) {
-    tft.setRotation(r);
-    tft.fillScreen(TFT_BLACK);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(TFT_YELLOW);
-    tft.setTextSize(3);
-    char buf[20];
-    snprintf(buf, sizeof(buf), "ROT=%d", r);
-    tft.drawString(buf, tft.width()/2, tft.height()/2 - 20);
-    tft.setTextSize(2);
-    tft.setTextColor(TFT_WHITE);
-    snprintf(buf, sizeof(buf), "%dx%d", tft.width(), tft.height());
-    tft.drawString(buf, tft.width()/2, tft.height()/2 + 15);
-    tft.setTextSize(1);
-    tft.setTextColor(TFT_GREEN);
-    tft.drawString("USB should be LEFT", tft.width()/2, tft.height()/2 + 40);
-    tft.fillRect(0, 0, 20, 10, TFT_RED);
-    tft.setTextColor(TFT_RED);
-    tft.setTextDatum(TL_DATUM);
-    tft.setTextSize(1);
-    tft.drawString("TOP-LEFT", 25, 2);
-    delay(3000);
-  }
-
-  tft.setRotation(1);
+  tft.setRotation(0);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(1);
+  ts.setRotation(0);
 
   loadSettings();
 
