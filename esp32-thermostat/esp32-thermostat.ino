@@ -163,10 +163,28 @@ unsigned long lastDisplayUpdate = 0;
 unsigned long screenDimTime    = 30000;
 bool screenDimmed              = false;
 float prevDisplayTemp          = -999;
+float prevDisplayHumidity      = -999;
 float prevDisplaySetpoint      = -999;
+float prevDisplayPM25          = -999;
+float prevDisplayPM10          = -999;
+float prevDisplayOutdoor       = -999;
+float prevIAQPM25              = -999;
+float prevIAQPM10              = -999;
+bool  prevWifiConnected        = false;
+bool  prevSensorOk             = false;
+bool  prevIAQSensorOk          = false;
+bool  prevHasOutdoorTemp       = false;
+float prevIAQTemp              = -999;
+float prevIAQHumidity          = -999;
 int prevSysMode                = -1;
 int prevFanMode                = -1;
 int prevRunState               = -1;
+
+const int KB_START_Y = 84;
+const int KB_KEY_W   = 29;
+const int KB_KEY_H   = 34;
+const int KB_GAP     = 3;
+const int KB_BOTTOM_Y = KB_START_Y + 3 * (KB_KEY_H + KB_GAP);
 
 float readRoomTemp() {
   static float simTemp = 72.0;
@@ -251,19 +269,40 @@ bool inRect(int tx, int ty, int rx, int ry, int rw, int rh) {
 void drawKey(int x, int y, int w, int h, const char* label, bool highlight = false, uint16_t accentColor = 0) {
   uint16_t bgCol = highlight ? KEY_PRESSED : KEY_BG;
   uint16_t topCol = highlight ? KEY_PRESS_TOP : KEY_TOP;
+  uint16_t borderCol = accentColor != 0 ? accentColor : CARD_BORDER;
 
-  tft.fillRoundRect(x, y + 2, w, h, 5, KEY_SHADOW);
-  tft.fillRoundRect(x, y, w, h - 2, 5, bgCol);
-  tft.fillRoundRect(x + 1, y, w - 2, 2, 2, topCol);
-
-  if (accentColor != 0) {
-    tft.drawRoundRect(x, y, w, h - 2, 5, accentColor);
-  }
+  tft.fillRoundRect(x, y + 2, w, h, 6, KEY_SHADOW);
+  tft.fillRoundRect(x, y, w, h - 2, 6, bgCol);
+  tft.fillRoundRect(x + 1, y + 1, w - 2, 2, 4, topCol);
+  tft.drawRoundRect(x, y, w, h - 2, 6, borderCol);
 
   tft.setTextColor(accentColor != 0 ? accentColor : TEXT_WHITE);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(2);
+  tft.setTextSize(strlen(label) > 2 ? 1 : 2);
   tft.drawString(label, x + w/2, y + (h - 2)/2);
+}
+
+void drawWiFiInputField() {
+  tft.fillRoundRect(4, 40, 312, 24, 6, INPUT_BG);
+  tft.drawRoundRect(4, 40, 312, 24, 6, INPUT_BORDER);
+  tft.setTextColor(TEXT_WHITE);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextSize(2);
+  String display = String(inputBuffer);
+  if (display.length() > 23) display = display.substring(display.length() - 23);
+  tft.drawString(display, 10, 52);
+
+  int cursorX = 10 + tft.textWidth(display);
+  if (cursorX > 306) cursorX = 306;
+  tft.fillRect(cursorX, 44, 2, 16, CYAN_ACCENT);
+
+  tft.fillRect(0, 64, 320, 8, BG_DARK);
+  if (!enteringSSID) {
+    tft.setTextColor(TEXT_DIM);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextSize(1);
+    tft.drawString("Network: " + String(savedSSID), 160, 65);
+  }
 }
 
 void drawKeyboard() {
@@ -271,32 +310,38 @@ void drawKeyboard() {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 68;
-  int kw = 30, kh = 36, gap = 2;
+  tft.fillRoundRect(0, 70, 320, 170, 0, BG_CARD);
+  tft.drawFastHLine(0, 70, 320, CARD_BORDER);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextSize(1);
+  tft.setTextColor(TEXT_LABEL);
+  tft.fillRect(6, 72, 308, 10, BG_CARD);
+  tft.drawString(showingSymbols ? "Symbols keyboard" : "Letters keyboard", 8, 77);
+  tft.setTextDatum(MR_DATUM);
+  tft.drawString(shiftOn ? "Shift ON" : "Shift off", 312, 77);
 
   for (int i = 0; i < 10; i++) {
     char c[2] = { row1[i], 0 };
-    drawKey(1 + i * (kw + gap), startY, kw, kh, c);
+    drawKey(1 + i * (KB_KEY_W + KB_GAP), KB_START_Y, KB_KEY_W, KB_KEY_H, c);
   }
   int r2len = strlen(row2);
-  int r2x = (320 - r2len * (kw + gap)) / 2;
+  int r2x = (320 - (r2len * KB_KEY_W + (r2len - 1) * KB_GAP)) / 2;
   for (int i = 0; i < r2len; i++) {
     char c[2] = { row2[i], 0 };
-    drawKey(r2x + i * (kw + gap), startY + kh + gap, kw, kh, c);
+    drawKey(r2x + i * (KB_KEY_W + KB_GAP), KB_START_Y + KB_KEY_H + KB_GAP, KB_KEY_W, KB_KEY_H, c);
   }
   int r3len = strlen(row3);
-  int r3x = (320 - r3len * (kw + gap)) / 2;
+  int r3x = (320 - (r3len * KB_KEY_W + (r3len - 1) * KB_GAP)) / 2;
   for (int i = 0; i < r3len; i++) {
     char c[2] = { row3[i], 0 };
-    drawKey(r3x + i * (kw + gap), startY + 2*(kh + gap), kw, kh, c);
+    drawKey(r3x + i * (KB_KEY_W + KB_GAP), KB_START_Y + 2*(KB_KEY_H + KB_GAP), KB_KEY_W, KB_KEY_H, c);
   }
 
-  int bottomY = startY + 3 * (kh + gap);
-  drawKey(1, bottomY, 58, kh, shiftOn ? "shft" : "SHFT", shiftOn, shiftOn ? CYAN_ACCENT : 0);
-  drawKey(62, bottomY, 58, kh, showingSymbols ? "ABC" : "!@#", false, AMBER_WARN);
-  drawKey(123, bottomY, 100, kh, "SPACE");
-  drawKey(226, bottomY, 44, kh, "<-", false, RED_ACCENT);
-  drawKey(273, bottomY, 46, kh, "OK", false, GREEN_OK);
+  drawKey(1, KB_BOTTOM_Y, 58, KB_KEY_H, shiftOn ? "Shift" : "SHIFT", shiftOn, CYAN_ACCENT);
+  drawKey(62, KB_BOTTOM_Y, 58, KB_KEY_H, showingSymbols ? "ABC" : "!@#", false, AMBER_WARN);
+  drawKey(123, KB_BOTTOM_Y, 100, KB_KEY_H, "SPACE");
+  drawKey(226, KB_BOTTOM_Y, 44, KB_KEY_H, "<-", false, RED_ACCENT);
+  drawKey(273, KB_BOTTOM_Y, 46, KB_KEY_H, "OK", false, GREEN_OK);
 }
 
 void drawWiFiSetup() {
@@ -313,24 +358,7 @@ void drawWiFiSetup() {
   tft.setTextDatum(TC_DATUM);
   tft.drawString(enteringSSID ? "Enter WiFi Network Name:" : "Enter WiFi Password:", 160, 28);
 
-  tft.fillRoundRect(4, 40, 312, 22, 6, INPUT_BG);
-  tft.drawRoundRect(4, 40, 312, 22, 6, INPUT_BORDER);
-  tft.setTextColor(TEXT_WHITE);
-  tft.setTextDatum(ML_DATUM);
-  tft.setTextSize(2);
-  String display = String(inputBuffer);
-  if (display.length() > 24) display = display.substring(display.length() - 24);
-  tft.drawString(display, 10, 51);
-
-  int cursorX = 10 + tft.textWidth(display);
-  tft.fillRect(cursorX, 43, 2, 16, CYAN_ACCENT);
-
-  if (!enteringSSID) {
-    tft.setTextColor(TEXT_DIM);
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextSize(1);
-    tft.drawString("Network: " + String(savedSSID), 160, 63);
-  }
+  drawWiFiInputField();
 
   drawKeyboard();
 }
@@ -340,44 +368,40 @@ void handleWiFiTouch(int tx, int ty) {
   const char* row2 = showingSymbols ? "!@#$%^&*()" : (shiftOn ? "ASDFGHJKL"  : "asdfghjkl");
   const char* row3 = showingSymbols ? "-_=+[]{}\\|" : (shiftOn ? "ZXCVBNM"    : "zxcvbnm");
 
-  int startY = 68;
-  int kw = 30, kh = 36, gap = 2;
-
   for (int i = 0; i < 10; i++) {
-    if (inRect(tx, ty, 1 + i*(kw+gap), startY, kw, kh)) {
+    if (inRect(tx, ty, 1 + i*(KB_KEY_W + KB_GAP), KB_START_Y, KB_KEY_W, KB_KEY_H)) {
       if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = row1[i]; inputBuffer[inputPos] = 0; }
-      drawWiFiSetup(); return;
+      drawWiFiInputField(); return;
     }
   }
   int r2len = strlen(row2);
-  int r2x = (320 - r2len * (kw + gap)) / 2;
+  int r2x = (320 - (r2len * KB_KEY_W + (r2len - 1) * KB_GAP)) / 2;
   for (int i = 0; i < r2len; i++) {
-    if (inRect(tx, ty, r2x + i*(kw+gap), startY + kh + gap, kw, kh)) {
+    if (inRect(tx, ty, r2x + i*(KB_KEY_W + KB_GAP), KB_START_Y + KB_KEY_H + KB_GAP, KB_KEY_W, KB_KEY_H)) {
       if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = row2[i]; inputBuffer[inputPos] = 0; }
-      drawWiFiSetup(); return;
+      drawWiFiInputField(); return;
     }
   }
   int r3len = strlen(row3);
-  int r3x = (320 - r3len * (kw + gap)) / 2;
+  int r3x = (320 - (r3len * KB_KEY_W + (r3len - 1) * KB_GAP)) / 2;
   for (int i = 0; i < r3len; i++) {
-    if (inRect(tx, ty, r3x + i*(kw+gap), startY + 2*(kh+gap), kw, kh)) {
+    if (inRect(tx, ty, r3x + i*(KB_KEY_W + KB_GAP), KB_START_Y + 2*(KB_KEY_H + KB_GAP), KB_KEY_W, KB_KEY_H)) {
       if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = row3[i]; inputBuffer[inputPos] = 0; }
-      drawWiFiSetup(); return;
+      drawWiFiInputField(); return;
     }
   }
 
-  int bottomY = startY + 3 * (kh + gap);
-  if (inRect(tx, ty, 1, bottomY, 58, kh)) { shiftOn = !shiftOn; drawWiFiSetup(); return; }
-  if (inRect(tx, ty, 62, bottomY, 58, kh)) { showingSymbols = !showingSymbols; drawWiFiSetup(); return; }
-  if (inRect(tx, ty, 123, bottomY, 100, kh)) {
+  if (inRect(tx, ty, 1, KB_BOTTOM_Y, 58, KB_KEY_H)) { shiftOn = !shiftOn; drawKeyboard(); return; }
+  if (inRect(tx, ty, 62, KB_BOTTOM_Y, 58, KB_KEY_H)) { showingSymbols = !showingSymbols; drawKeyboard(); return; }
+  if (inRect(tx, ty, 123, KB_BOTTOM_Y, 100, KB_KEY_H)) {
     if (inputPos < MAX_INPUT - 1) { inputBuffer[inputPos++] = ' '; inputBuffer[inputPos] = 0; }
-    drawWiFiSetup(); return;
+    drawWiFiInputField(); return;
   }
-  if (inRect(tx, ty, 226, bottomY, 44, kh)) {
+  if (inRect(tx, ty, 226, KB_BOTTOM_Y, 44, KB_KEY_H)) {
     if (inputPos > 0) { inputBuffer[--inputPos] = 0; }
-    drawWiFiSetup(); return;
+    drawWiFiInputField(); return;
   }
-  if (inRect(tx, ty, 273, bottomY, 46, kh)) {
+  if (inRect(tx, ty, 273, KB_BOTTOM_Y, 46, KB_KEY_H)) {
     if (enteringSSID) {
       strncpy(savedSSID, inputBuffer, MAX_INPUT);
       inputBuffer[0] = 0; inputPos = 0;
@@ -426,27 +450,88 @@ void connectWiFi() {
 void drawRoundedCard(int x, int y, int w, int h) {
   tft.fillRoundRect(x, y, w, h, 8, BG_CARD);
   tft.drawRoundRect(x, y, w, h, 8, CARD_BORDER);
+  tft.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 8, KEY_TOP);
 }
 
 void drawMainScreen(bool fullRedraw) {
+  float displaySetpoint = tstat.setpoint;
+  if (tstat.sysMode == MODE_HEAT) displaySetpoint = tstat.setpointHeat;
+  else if (tstat.sysMode == MODE_COOL) displaySetpoint = tstat.setpointCool;
+
+  int displayTempI = (int)roundf(tstat.currentTemp);
+  int displayHumI = (int)roundf(tstat.currentHumidity);
+  int displaySetI = (int)roundf(displaySetpoint);
+  int displayPM25I = (iaq.sensorOk && iaq.pm25 >= 0) ? (int)roundf(iaq.pm25) : -1;
+  int displayPM10I = (iaq.sensorOk && iaq.pm10 >= 0) ? (int)roundf(iaq.pm10) : -1;
+  int displayOutI = tstat.hasOutdoorTemp ? (int)roundf(tstat.outdoorTemp) : -999;
+
+  bool modeChanged = prevSysMode != (int)tstat.sysMode;
+  bool fanChanged = prevFanMode != (int)tstat.fanMode;
+  bool runChanged = prevRunState != (int)tstat.runState;
+  bool wifiChanged = prevWifiConnected != tstat.wifiConnected;
+  bool tempChanged = ((int)prevDisplayTemp) != displayTempI;
+  bool humChanged = ((int)prevDisplayHumidity) != displayHumI;
+  bool setChanged = ((int)prevDisplaySetpoint) != displaySetI;
+  bool pm25Changed = ((int)prevDisplayPM25) != displayPM25I;
+  bool pm10Changed = ((int)prevDisplayPM10) != displayPM10I;
+  bool sensorChanged = prevSensorOk != tstat.sensorOk;
+  bool outChanged = prevHasOutdoorTemp != tstat.hasOutdoorTemp || ((int)prevDisplayOutdoor) != displayOutI;
+
   if (fullRedraw) {
     tft.fillScreen(BG_DARK);
     tft.fillRect(0, 0, 320, 20, BG_CARD);
+    tft.drawFastHLine(0, 20, 320, CARD_BORDER);
     tft.setTextColor(TEXT_DIM);
     tft.setTextDatum(ML_DATUM);
     tft.setTextSize(1);
     tft.drawString("AI IAQ Thermostat", 8, 10);
+
+    drawRoundedCard(5, 24, 155, 90);
+    drawRoundedCard(165, 24, 150, 90);
+
+    tft.fillRoundRect(172, 30, 40, 34, 6, BLUE_COOL);
+    tft.drawRoundRect(172, 30, 40, 34, 6, CARD_BORDER);
+    tft.setTextColor(TEXT_WHITE);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(3);
+    tft.drawString("-", 192, 45);
+
+    tft.fillRoundRect(276, 30, 40, 34, 6, ORANGE_HEAT);
+    tft.drawRoundRect(276, 30, 40, 34, 6, CARD_BORDER);
+    tft.setTextColor(TEXT_WHITE);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(3);
+    tft.drawString("+", 296, 45);
+
+    int btnY = 120;
+    int btnH = 28;
+    int btnW = 72;
+    int btnGap = 8;
+    int totalW = 4 * btnW + 3 * btnGap;
+    int btnX = (320 - totalW) / 2;
+    drawRoundedCard(btnX, btnY, btnW, btnH);
+    drawRoundedCard(btnX + btnW + btnGap, btnY, btnW, btnH);
+    drawRoundedCard(btnX + 2*(btnW + btnGap), btnY, btnW, btnH);
+    drawRoundedCard(btnX + 3*(btnW + btnGap), btnY, btnW, btnH);
+
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("Air", btnX + 2*(btnW + btnGap) + btnW/2, btnY + 20);
+    tft.drawString("Settings", btnX + 3*(btnW + btnGap) + btnW/2, btnY + 14);
   }
 
-  tft.fillRect(270, 2, 48, 16, BG_CARD);
-  tft.setTextDatum(MR_DATUM);
-  tft.setTextSize(1);
-  if (tstat.wifiConnected) {
-    tft.setTextColor(GREEN_OK);
-    tft.drawString("WiFi", 315, 10);
-  } else {
-    tft.setTextColor(RED_ACCENT);
-    tft.drawString("No WiFi", 315, 10);
+  if (fullRedraw || wifiChanged) {
+    tft.fillRect(252, 2, 66, 16, BG_CARD);
+    tft.setTextDatum(MR_DATUM);
+    tft.setTextSize(1);
+    if (tstat.wifiConnected) {
+      tft.setTextColor(GREEN_OK);
+      tft.drawString("WiFi", 315, 10);
+    } else {
+      tft.setTextColor(RED_ACCENT);
+      tft.drawString("No WiFi", 315, 10);
+    }
   }
 
   const char* modeStr;
@@ -458,128 +543,116 @@ void drawMainScreen(bool fullRedraw) {
     default:        modeStr = "SYSTEM OFF";   modeColor = TEXT_DIM; break;
   }
 
-  drawRoundedCard(5, 24, 155, 90);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextSize(1);
-  tft.fillRect(10, 27, 145, 12, BG_CARD);
-  tft.setTextColor(modeColor);
-  tft.drawString(modeStr, 82, 28);
-
-  tft.setTextDatum(MC_DATUM);
-  tft.fillRect(20, 40, 130, 40, BG_CARD);
-  if (tstat.sensorOk) {
+  if (fullRedraw || modeChanged) {
+    tft.setTextDatum(TC_DATUM);
     tft.setTextSize(1);
-    tft.setFreeFont(&FreeSansBold24pt7b);
-    uint16_t tempColor = TEXT_WHITE;
-    if (tstat.runState == STATE_HEATING) tempColor = ORANGE_HEAT;
-    else if (tstat.runState == STATE_COOLING) tempColor = BLUE_COOL;
-    tft.setTextColor(tempColor);
-    char tempBuf[8];
-    snprintf(tempBuf, sizeof(tempBuf), "%.0f", tstat.currentTemp);
-    tft.drawString(tempBuf, 72, 64);
-    tft.setFreeFont(NULL);
-    tft.setTextSize(1);
-    tft.setTextColor(TEXT_DIM);
-    tft.drawString("\xB0""F", 115, 50);
-  } else {
-    tft.setTextSize(3);
-    tft.setTextColor(RED_ACCENT);
-    tft.drawString("ERR", 82, 60);
+    tft.fillRect(10, 27, 145, 12, BG_CARD);
+    tft.setTextColor(modeColor);
+    tft.drawString(modeStr, 82, 28);
   }
 
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.fillRect(20, 82, 130, 12, BG_CARD);
-  tft.setTextColor(TEXT_LABEL);
-  char humBuf[16];
-  snprintf(humBuf, sizeof(humBuf), "Humidity: %.0f%%", tstat.currentHumidity);
-  tft.drawString(humBuf, 82, 88);
+  if (fullRedraw || tempChanged || runChanged || sensorChanged) {
+    tft.setTextDatum(MC_DATUM);
+    tft.fillRect(20, 40, 130, 40, BG_CARD);
+    if (tstat.sensorOk) {
+      tft.setTextSize(1);
+      tft.setFreeFont(&FreeSansBold24pt7b);
+      uint16_t tempColor = TEXT_WHITE;
+      if (tstat.runState == STATE_HEATING) tempColor = ORANGE_HEAT;
+      else if (tstat.runState == STATE_COOLING) tempColor = BLUE_COOL;
+      tft.setTextColor(tempColor);
+      char tempBuf[8];
+      snprintf(tempBuf, sizeof(tempBuf), "%d", displayTempI);
+      tft.drawString(tempBuf, 72, 64);
+      tft.setFreeFont(NULL);
+      tft.setTextSize(1);
+      tft.setTextColor(TEXT_DIM);
+      tft.drawString("\xB0""F", 115, 50);
+    } else {
+      tft.setTextSize(3);
+      tft.setTextColor(RED_ACCENT);
+      tft.drawString("ERR", 82, 60);
+    }
+  }
 
-  tft.fillRect(10, 96, 145, 12, BG_CARD);
-  if (tstat.runState != STATE_IDLE) {
+  if (fullRedraw || humChanged) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextSize(1);
-    const char* runStr;
-    uint16_t runColor;
-    switch (tstat.runState) {
-      case STATE_HEATING:  runStr = ">>> HEATING >>>"; runColor = ORANGE_HEAT; break;
-      case STATE_COOLING:  runStr = "<<< COOLING <<<"; runColor = BLUE_COOL; break;
-      case STATE_FAN_ONLY: runStr = "~ FAN RUNNING ~"; runColor = GREEN_OK; break;
-      default:             runStr = "";                 runColor = TEXT_DIM; break;
+    tft.fillRect(20, 82, 130, 12, BG_CARD);
+    tft.setTextColor(TEXT_LABEL);
+    char humBuf[20];
+    snprintf(humBuf, sizeof(humBuf), "Humidity: %d%%", displayHumI);
+    tft.drawString(humBuf, 82, 88);
+  }
+
+  if (fullRedraw || runChanged || modeChanged) {
+    tft.fillRect(10, 96, 145, 12, BG_CARD);
+    if (tstat.runState != STATE_IDLE) {
+      tft.setTextDatum(MC_DATUM);
+      tft.setTextSize(1);
+      const char* runStr;
+      uint16_t runColor;
+      switch (tstat.runState) {
+        case STATE_HEATING:  runStr = ">>> HEATING >>>"; runColor = ORANGE_HEAT; break;
+        case STATE_COOLING:  runStr = "<<< COOLING <<<"; runColor = BLUE_COOL; break;
+        case STATE_FAN_ONLY: runStr = "~ FAN RUNNING ~"; runColor = GREEN_OK; break;
+        default:             runStr = "";                 runColor = TEXT_DIM; break;
+      }
+      tft.setTextColor(runColor);
+      tft.drawString(runStr, 82, 102);
     }
-    tft.setTextColor(runColor);
-    tft.drawString(runStr, 82, 102);
   }
 
-  drawRoundedCard(165, 24, 150, 90);
+  if (fullRedraw || setChanged || modeChanged) {
+    tft.fillRect(216, 26, 56, 44, BG_CARD);
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextSize(1);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("SET TO", 244, 28);
 
-  tft.fillRoundRect(172, 30, 40, 34, 6, BLUE_COOL);
-  tft.setTextColor(TEXT_WHITE);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(3);
-  tft.drawString("-", 192, 45);
-
-  tft.fillRect(216, 26, 56, 44, BG_CARD);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("SET TO", 244, 28);
-
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.setFreeFont(&FreeSansBold18pt7b);
-  uint16_t setColor;
-  float displaySetpoint;
-  if (tstat.sysMode == MODE_HEAT) {
-    setColor = ORANGE_HEAT;
-    displaySetpoint = tstat.setpointHeat;
-  } else if (tstat.sysMode == MODE_COOL) {
-    setColor = BLUE_COOL;
-    displaySetpoint = tstat.setpointCool;
-  } else if (tstat.sysMode == MODE_AUTO) {
-    setColor = GREEN_OK;
-    displaySetpoint = tstat.setpoint;
-  } else {
-    setColor = TEXT_DIM;
-    displaySetpoint = tstat.setpoint;
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.setFreeFont(&FreeSansBold18pt7b);
+    uint16_t setColor;
+    if (tstat.sysMode == MODE_HEAT) setColor = ORANGE_HEAT;
+    else if (tstat.sysMode == MODE_COOL) setColor = BLUE_COOL;
+    else if (tstat.sysMode == MODE_AUTO) setColor = GREEN_OK;
+    else setColor = TEXT_DIM;
+    tft.setTextColor(setColor);
+    char setBuf[8];
+    snprintf(setBuf, sizeof(setBuf), "%d", displaySetI);
+    tft.drawString(setBuf, 244, 56);
+    tft.setFreeFont(NULL);
   }
-  tft.setTextColor(setColor);
-  char setBuf[8];
-  snprintf(setBuf, sizeof(setBuf), "%.0f", displaySetpoint);
-  tft.drawString(setBuf, 244, 56);
-  tft.setFreeFont(NULL);
 
-  tft.fillRoundRect(276, 30, 40, 34, 6, ORANGE_HEAT);
-  tft.setTextColor(TEXT_WHITE);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(3);
-  tft.drawString("+", 296, 45);
-
-  uint16_t aqColor = getAQIColor(iaq.pm25);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.fillRect(170, 70, 140, 12, BG_CARD);
-  tft.setTextColor(aqColor);
-  if (iaq.sensorOk && iaq.pm25 >= 0) {
-    char aqBuf[32];
-    snprintf(aqBuf, sizeof(aqBuf), "PM2.5:%.0f PM10:%.0f", iaq.pm25, iaq.pm10);
-    tft.drawString(aqBuf, 240, 76);
-    tft.fillRect(170, 84, 140, 12, BG_CARD);
+  if (fullRedraw || pm25Changed || pm10Changed || sensorChanged) {
+    uint16_t aqColor = getAQIColor(iaq.pm25);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.fillRect(170, 70, 140, 28, BG_CARD);
     tft.setTextColor(aqColor);
-    tft.drawString(getAQILevel(iaq.pm25), 240, 90);
-  } else {
-    tft.setTextColor(TEXT_DIM);
-    tft.drawString("AQ: Waiting...", 240, 82);
+    if (iaq.sensorOk && iaq.pm25 >= 0) {
+      char aqBuf[32];
+      snprintf(aqBuf, sizeof(aqBuf), "PM2.5:%d PM10:%d", displayPM25I, displayPM10I);
+      tft.drawString(aqBuf, 240, 76);
+      tft.setTextColor(aqColor);
+      tft.drawString(getAQILevel(iaq.pm25), 240, 90);
+    } else {
+      tft.setTextColor(TEXT_DIM);
+      tft.drawString("AQ: Waiting...", 240, 82);
+    }
   }
 
-  if (tstat.hasOutdoorTemp) {
+  if (fullRedraw || outChanged) {
     tft.fillRect(170, 98, 140, 12, BG_CARD);
     tft.setTextDatum(MC_DATUM);
     tft.setTextSize(1);
-    tft.setTextColor(TEXT_DIM);
-    char outBuf[24];
-    snprintf(outBuf, sizeof(outBuf), "Outside: %.0f\xB0""F", tstat.outdoorTemp);
-    tft.drawString(outBuf, 240, 104);
+    if (tstat.hasOutdoorTemp) {
+      tft.setTextColor(TEXT_DIM);
+      char outBuf[24];
+      snprintf(outBuf, sizeof(outBuf), "Outside: %d\xB0""F", displayOutI);
+      tft.drawString(outBuf, 240, 104);
+    }
   }
 
   int btnY = 120;
@@ -589,118 +662,152 @@ void drawMainScreen(bool fullRedraw) {
   int totalW = 4 * btnW + 3 * btnGap;
   int btnX = (320 - totalW) / 2;
 
-  drawRoundedCard(btnX, btnY, btnW, btnH);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.setTextColor(modeColor);
-  const char* modeShort;
-  switch (tstat.sysMode) {
-    case MODE_HEAT: modeShort = "HEAT"; break;
-    case MODE_COOL: modeShort = "COOL"; break;
-    case MODE_AUTO: modeShort = "AUTO"; break;
-    default:        modeShort = "OFF"; break;
+  if (fullRedraw || modeChanged) {
+    tft.fillRect(btnX + 6, btnY + 5, btnW - 12, 18, BG_CARD);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.setTextColor(modeColor);
+    const char* modeShort;
+    switch (tstat.sysMode) {
+      case MODE_HEAT: modeShort = "HEAT"; break;
+      case MODE_COOL: modeShort = "COOL"; break;
+      case MODE_AUTO: modeShort = "AUTO"; break;
+      default:        modeShort = "OFF"; break;
+    }
+    tft.drawString(modeShort, btnX + btnW/2, btnY + 9);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("System", btnX + btnW/2, btnY + 20);
   }
-  tft.drawString(modeShort, btnX + btnW/2, btnY + 9);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("System", btnX + btnW/2, btnY + 20);
 
-  drawRoundedCard(btnX + btnW + btnGap, btnY, btnW, btnH);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM);
-  tft.drawString(tstat.fanMode == FAN_ON ? "ON" : "AUTO", btnX + btnW + btnGap + btnW/2, btnY + 9);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Fan", btnX + btnW + btnGap + btnW/2, btnY + 20);
+  if (fullRedraw || fanChanged) {
+    tft.fillRect(btnX + btnW + btnGap + 6, btnY + 5, btnW - 12, 18, BG_CARD);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(tstat.fanMode == FAN_ON ? GREEN_OK : TEXT_DIM);
+    tft.drawString(tstat.fanMode == FAN_ON ? "ON" : "AUTO", btnX + btnW + btnGap + btnW/2, btnY + 9);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("Fan", btnX + btnW + btnGap + btnW/2, btnY + 20);
+  }
 
-  drawRoundedCard(btnX + 2*(btnW + btnGap), btnY, btnW, btnH);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(CYAN_ACCENT);
-  tft.drawString("IAQ", btnX + 2*(btnW + btnGap) + btnW/2, btnY + 9);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Air", btnX + 2*(btnW + btnGap) + btnW/2, btnY + 20);
+  if (fullRedraw) {
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(CYAN_ACCENT);
+    tft.drawString("IAQ", btnX + 2*(btnW + btnGap) + btnW/2, btnY + 9);
+  }
 
-  drawRoundedCard(btnX + 3*(btnW + btnGap), btnY, btnW, btnH);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Settings", btnX + 3*(btnW + btnGap) + btnW/2, btnY + 14);
+  prevDisplayTemp = displayTempI;
+  prevDisplayHumidity = displayHumI;
+  prevDisplaySetpoint = displaySetI;
+  prevDisplayPM25 = displayPM25I;
+  prevDisplayPM10 = displayPM10I;
+  prevDisplayOutdoor = displayOutI;
+  prevWifiConnected = tstat.wifiConnected;
+  prevSensorOk = tstat.sensorOk;
+  prevHasOutdoorTemp = tstat.hasOutdoorTemp;
+  prevSysMode = (int)tstat.sysMode;
+  prevFanMode = (int)tstat.fanMode;
+  prevRunState = (int)tstat.runState;
 }
 
-void drawIAQScreen() {
-  tft.fillScreen(BG_DARK);
+void drawIAQScreen(bool fullRedraw = true) {
+  int displayPM25I = (iaq.sensorOk && iaq.pm25 >= 0) ? (int)roundf(iaq.pm25 * 10.0f) : -1;
+  int displayPM10I = (iaq.sensorOk && iaq.pm10 >= 0) ? (int)roundf(iaq.pm10 * 10.0f) : -1;
+  int displayTempI = (int)roundf(tstat.currentTemp);
+  int displayHumI = (int)roundf(tstat.currentHumidity);
+  bool sensorChanged = prevIAQSensorOk != iaq.sensorOk;
+  bool pm25Changed = ((int)prevIAQPM25) != displayPM25I;
+  bool pm10Changed = ((int)prevIAQPM10) != displayPM10I;
+  bool envChanged = ((int)prevIAQTemp) != displayTempI || ((int)prevIAQHumidity) != displayHumI;
 
-  tft.fillRect(0, 0, 320, 20, BG_CARD);
-  tft.setTextColor(CYAN_ACCENT);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.drawString("Indoor Air Quality", 160, 10);
+  if (fullRedraw) {
+    tft.fillScreen(BG_DARK);
+    tft.fillRect(0, 0, 320, 20, BG_CARD);
+    tft.drawFastHLine(0, 20, 320, CARD_BORDER);
+    tft.setTextColor(CYAN_ACCENT);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.drawString("Indoor Air Quality", 160, 10);
 
-  drawRoundedCard(5, 24, 155, 80);
-  tft.setTextDatum(MC_DATUM);
-  if (iaq.sensorOk && iaq.pm25 >= 0) {
-    uint16_t aqColor = getAQIColor(iaq.pm25);
-    tft.setTextSize(1);
-    tft.setFreeFont(&FreeSansBold24pt7b);
-    tft.setTextColor(aqColor);
-    char pm25Buf[8];
-    snprintf(pm25Buf, sizeof(pm25Buf), "%.1f", iaq.pm25);
-    tft.drawString(pm25Buf, 82, 55);
-    tft.setFreeFont(NULL);
-    tft.setTextSize(1);
-    tft.setTextColor(TEXT_LABEL);
-    tft.drawString("PM2.5 ug/m3", 82, 76);
-    tft.setTextColor(aqColor);
-    tft.setTextSize(2);
-    tft.drawString(getAQILevel(iaq.pm25), 82, 94);
-  } else {
-    tft.setTextSize(2);
-    tft.setTextColor(TEXT_DIM);
-    tft.drawString("Waiting...", 82, 55);
+    drawRoundedCard(5, 24, 155, 80);
+    drawRoundedCard(165, 24, 150, 80);
+
+    drawRoundedCard(5, 110, 250, 50);
+    tft.setTextDatum(TL_DATUM);
     tft.setTextSize(1);
     tft.setTextColor(TEXT_LABEL);
-    tft.drawString("SDS011 warming up", 82, 76);
+    tft.drawString("AQI Scale:", 15, 115);
+    tft.setTextColor(GREEN_OK);
+    tft.drawString("0-12: Good", 15, 130);
+    tft.setTextColor(AMBER_WARN);
+    tft.drawString("12-35: Moderate", 100, 130);
+    tft.setTextColor(ORANGE_HEAT);
+    tft.drawString("35-55: Unhealthy*", 15, 145);
+    tft.setTextColor(RED_ACCENT);
+    tft.drawString("55-150: Unhealthy", 140, 145);
+
+    drawRoundedCard(260, 110, 55, 50);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(2);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("Back", 287, 135);
   }
 
-  drawRoundedCard(165, 24, 150, 80);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("PM10 Coarse", 240, 30);
-  if (iaq.sensorOk && iaq.pm10 >= 0) {
-    tft.setTextSize(2);
-    tft.setTextColor(getAQIColor(iaq.pm10));
-    char pm10Buf[12];
-    snprintf(pm10Buf, sizeof(pm10Buf), "%.1f ug/m3", iaq.pm10);
-    tft.drawString(pm10Buf, 240, 55);
-  } else {
-    tft.setTextSize(2);
+  if (fullRedraw || sensorChanged || pm25Changed) {
+    tft.fillRect(10, 28, 145, 72, BG_CARD);
+    tft.setTextDatum(MC_DATUM);
+    if (iaq.sensorOk && iaq.pm25 >= 0) {
+      uint16_t aqColor = getAQIColor(iaq.pm25);
+      tft.setTextSize(1);
+      tft.setFreeFont(&FreeSansBold24pt7b);
+      tft.setTextColor(aqColor);
+      char pm25Buf[8];
+      snprintf(pm25Buf, sizeof(pm25Buf), "%.1f", iaq.pm25);
+      tft.drawString(pm25Buf, 82, 55);
+      tft.setFreeFont(NULL);
+      tft.setTextSize(1);
+      tft.setTextColor(TEXT_LABEL);
+      tft.drawString("PM2.5 ug/m3", 82, 76);
+      tft.setTextColor(aqColor);
+      tft.setTextSize(2);
+      tft.drawString(getAQILevel(iaq.pm25), 82, 94);
+    } else {
+      tft.setTextSize(2);
+      tft.setTextColor(TEXT_DIM);
+      tft.drawString("Waiting...", 82, 55);
+      tft.setTextSize(1);
+      tft.setTextColor(TEXT_LABEL);
+      tft.drawString("SDS011 warming up", 82, 76);
+    }
+  }
+
+  if (fullRedraw || sensorChanged || pm10Changed || envChanged) {
+    tft.fillRect(170, 28, 140, 72, BG_CARD);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextSize(1);
+    tft.setTextColor(TEXT_LABEL);
+    tft.drawString("PM10 Coarse", 240, 30);
+    if (iaq.sensorOk && iaq.pm10 >= 0) {
+      tft.setTextSize(2);
+      tft.setTextColor(getAQIColor(iaq.pm10));
+      char pm10Buf[14];
+      snprintf(pm10Buf, sizeof(pm10Buf), "%.1f ug/m3", iaq.pm10);
+      tft.drawString(pm10Buf, 240, 55);
+    } else {
+      tft.setTextSize(2);
+      tft.setTextColor(TEXT_DIM);
+      tft.drawString("--", 240, 55);
+    }
+    tft.setTextSize(1);
     tft.setTextColor(TEXT_DIM);
-    tft.drawString("--", 240, 55);
+    char envBuf[40];
+    snprintf(envBuf, sizeof(envBuf), "%dF  %d%%RH", displayTempI, displayHumI);
+    tft.drawString(envBuf, 240, 76);
   }
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_DIM);
-  char envBuf[40];
-  snprintf(envBuf, sizeof(envBuf), "%.0fF  %.0f%%RH", tstat.currentTemp, tstat.currentHumidity);
-  tft.drawString(envBuf, 240, 76);
 
-  drawRoundedCard(5, 110, 250, 50);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextSize(1);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("AQI Scale:", 15, 115);
-  tft.setTextColor(GREEN_OK);
-  tft.drawString("0-12: Good", 15, 130);
-  tft.setTextColor(AMBER_WARN);
-  tft.drawString("12-35: Moderate", 100, 130);
-  tft.setTextColor(ORANGE_HEAT);
-  tft.drawString("35-55: Unhealthy*", 15, 145);
-  tft.setTextColor(RED_ACCENT);
-  tft.drawString("55-150: Unhealthy", 140, 145);
-
-  drawRoundedCard(260, 110, 55, 50);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextSize(2);
-  tft.setTextColor(TEXT_LABEL);
-  tft.drawString("Back", 287, 135);
+  prevIAQPM25 = displayPM25I;
+  prevIAQPM10 = displayPM10I;
+  prevIAQTemp = displayTempI;
+  prevIAQHumidity = displayHumI;
+  prevIAQSensorOk = iaq.sensorOk;
 }
 
 void handleIAQTouch(int tx, int ty) {
@@ -1119,7 +1226,7 @@ void loop() {
       Serial.printf("[CYD] PM2.5: %.1f  PM10: %.1f  (%s)\n", iaq.pm25, iaq.pm10, getAQILevel(iaq.pm25));
       if (currentScreen == SCREEN_MAIN || currentScreen == SCREEN_IAQ) {
         if (currentScreen == SCREEN_MAIN) drawMainScreen(false);
-        else drawIAQScreen();
+        else drawIAQScreen(false);
       }
     }
   }
