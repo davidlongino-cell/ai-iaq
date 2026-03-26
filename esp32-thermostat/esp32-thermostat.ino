@@ -1022,11 +1022,37 @@ void setup() {
   Serial.println("[CYD] SDS011 serial initialized on GPIO16/17");
 
   tft.init();
-  tft.setRotation(1);
-  tft.fillScreen(BG_DARK);
+  tft.fillScreen(TFT_BLACK);
 
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
+
+  for (int r = 0; r < 4; r++) {
+    tft.setRotation(r);
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_YELLOW);
+    tft.setTextSize(3);
+    char buf[20];
+    snprintf(buf, sizeof(buf), "ROT=%d", r);
+    tft.drawString(buf, tft.width()/2, tft.height()/2 - 20);
+    tft.setTextSize(2);
+    tft.setTextColor(TFT_WHITE);
+    snprintf(buf, sizeof(buf), "%dx%d", tft.width(), tft.height());
+    tft.drawString(buf, tft.width()/2, tft.height()/2 + 15);
+    tft.setTextSize(1);
+    tft.setTextColor(TFT_GREEN);
+    tft.drawString("USB should be LEFT", tft.width()/2, tft.height()/2 + 40);
+    tft.fillRect(0, 0, 20, 10, TFT_RED);
+    tft.setTextColor(TFT_RED);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextSize(1);
+    tft.drawString("TOP-LEFT", 25, 2);
+    delay(3000);
+  }
+
+  tft.setRotation(1);
+  tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
