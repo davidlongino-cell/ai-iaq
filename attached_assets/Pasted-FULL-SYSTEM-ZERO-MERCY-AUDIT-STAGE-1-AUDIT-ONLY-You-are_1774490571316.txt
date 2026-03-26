@@ -1,0 +1,235 @@
+FULL SYSTEM ZERO-MERCY AUDIT — STAGE 1 (AUDIT ONLY)
+
+You are in zero-mercy audit mode.
+
+This stage is AUDIT ONLY.
+Do not edit code.
+Do not patch.
+Do not refactor.
+Do not add features.
+Do not clean up style.
+Do not make speculative improvements.
+
+Your job is to deeply scan this entire codebase and runtime environment and identify every real failure, weak handoff, wrong source of truth, dead write, wrong read, timer/scheduler starvation issue, duplicate storage, dead code path, silent failure, race/lifecycle issue, test-only path, cosmetic subsystem, and integration gap.
+
+You must be brutally honest.
+Assume nothing.
+Trust nothing.
+Verify everything.
+
+==================================================
+CORE AUDIT RULES
+==================================================
+
+1. NO OPTIMISTIC INFERENCE
+Do not assume something works because:
+- it exists
+- it imports
+- it starts
+- it logs startup
+- it has a timer
+- it has data in a file
+- it has DB rows
+- it has a smoke test
+- both a writer and reader exist somewhere
+
+A loop only counts as WORKING if you can prove:
+- a real writer writes
+- to a real source of truth
+- a real reader reads
+- from that same source
+- and a downstream consumer actually uses it in live behavior
+
+2. NO CREDIT FOR COSMETIC WIRING
+A subsystem does NOT count as working if:
+- it writes to a file/table/collection nobody reads
+- it reads from an empty or wrong source
+- it creates output that is never consumed downstream
+- it only works in synthetic tests
+- it depends on seed/test rows
+- it is timer-based but never survives long enough to fire
+- it logs activity but has no effect
+- it “looks integrated” but has no behavioral consequence
+
+3. CLASSIFY HARSHLY
+Use only these labels:
+- WORKING
+- PARTIAL
+- BROKEN
+- UNUSED
+- REDUNDANT
+- STARVED
+- COSMETIC
+- TEST-ONLY
+
+Bias toward the harsher label when evidence is incomplete.
+
+4. FIND ROOT CAUSE, NOT SYMPTOM
+For every issue, identify the real cause:
+- wrong source of truth
+- wrong file / path / table / collection / key / field
+- duplicate stores diverged
+- writer goes one place, reader another
+- data written but never read
+- data read but never consumed
+- timer starvation
+- restart starvation
+- startup ordering bug
+- module-level init failure
+- partial rename
+- silent exception
+- dead branch
+- stale migration artifact
+- redundant architecture
+- missing validation
+
+==================================================
+REQUIRED AUDIT SCOPE
+==================================================
+
+Scan the entire system, including:
+- startup / boot path
+- environment loading / secrets / config
+- build and deploy scripts
+- runtime initialization
+- background jobs / workers / schedulers / cron-like loops
+- main request/response path
+- queues / task dispatch / async jobs
+- databases
+- files / JSON / logs / caches
+- API clients / integrations
+- retry logic
+- memory / state systems
+- feature flags / toggles
+- monitoring / watchdogs / health checks
+- all major modules and subsystems
+- any generated artifacts
+- any "v1/v2" or legacy leftovers
+- any code that appears functional
+- any outputs that may be written but not consumed
+
+==================================================
+REQUIRED PROCESS
+==================================================
+
+PHASE 1 — INVENTORY
+Identify every major:
+- module
+- service
+- scheduler / loop
+- storage system
+- DB / table / collection
+- file store
+- queue
+- integration
+- downstream consumer
+
+For each:
+- what it is supposed to do
+- where it writes
+- where it reads
+- what consumes its output
+- whether it is active in practice
+
+PHASE 2 — TRACE REAL LOOPS
+For every meaningful path, trace:
+- trigger
+- writer
+- current source of truth
+- reader
+- downstream consumer
+- proof of downstream consumption
+
+PHASE 3 — CLASSIFY
+Mark each subsystem and handoff as:
+- WORKING
+- PARTIAL
+- BROKEN
+- UNUSED
+- REDUNDANT
+- STARVED
+- COSMETIC
+- TEST-ONLY
+
+PHASE 4 — ROOT CAUSE REPORT
+For every non-WORKING item:
+- exact break point
+- exact wrong file/path/table/key/source if applicable
+- whether the issue is code, design, lifecycle, deploy, timing, or dead architecture
+
+==================================================
+REQUIRED OUTPUT FORMAT
+==================================================
+
+1. SYSTEM MAP
+Current end-to-end map of modules, loops, stores, and consumers
+
+2. HEALTH REPORT
+Every subsystem labeled with one of:
+- WORKING
+- PARTIAL
+- BROKEN
+- UNUSED
+- REDUNDANT
+- STARVED
+- COSMETIC
+- TEST-ONLY
+
+3. INTERCONNECTION REPORT
+Every major handoff marked:
+- SUCCEEDS
+- PARTIAL
+- FAILS
+- COSMETIC
+- TEST-ONLY
+- STARVED
+
+4. FAILURE REPORT
+For each confirmed issue:
+
+ISSUE
+- short name
+
+CLASSIFICATION
+- one label from above
+
+SEVERITY
+- HIGH / MEDIUM / LOW
+
+WHY THIS LABEL APPLIES
+- explain why it does not deserve a better label
+
+ROOT CAUSE
+- actual cause, not symptom
+
+OLD LOOP
+- trigger
+- writer
+- source
+- reader
+- consumer
+- failure point
+
+PROOF OF FAILURE
+- logs / DB rows / files / traces / runtime behavior
+
+5. SOURCE-OF-TRUTH REPORT
+Every overlapping store or duplicated state path
+For each:
+- writer
+- reader
+- mismatch
+- what should be canonical
+
+6. FIX PRIORITY LIST
+Rank by:
+- highest leverage
+- smallest durable change first
+
+7. FINAL VERDICT
+One paragraph only:
+Is this system actually coherent right now, or does it still contain partially connected, cosmetic, starved, redundant, or test-only systems?
+
+Do not fix anything in this stage.
+Audit only.
+Be ruthless.

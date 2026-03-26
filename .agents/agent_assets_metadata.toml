@@ -6,3 +6,9 @@ id = "stQGIbpblt00wCtZ1b-YJ"
 uri = "file://client/public/app-icon-1024.png"
 type = "image"
 title = "AI IAQ App Icon (1024x1024)"
+
+[[outputs]]
+id = "vQYtMSHIvC1VGZzxVcfjF"
+uri = "file://AUDIT_REPORT.md"
+type = "text"
+title = "Full System Zero-Mercy Audit Report"
