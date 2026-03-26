@@ -1044,7 +1044,7 @@ void setup() {
 
   tft.setRotation(1);
   tft.writecommand(0x36);
-  tft.writedata(0xA8);
+  tft.writedata(0x68);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
