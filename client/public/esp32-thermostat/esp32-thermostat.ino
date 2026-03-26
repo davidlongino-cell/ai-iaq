@@ -1027,12 +1027,96 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  tft.setRotation(3);
+  tft.setRotation(1);
+  tft.writecommand(0x36);
+  tft.writedata(0x68);
+  tft._width = 320;
+  tft._height = 240;
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_YELLOW);
+  tft.setTextSize(3);
+  tft.drawString("TEST A", 160, 80);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("MADCTL 0x68", 160, 120);
+  tft.fillRect(0, 0, 30, 15, TFT_RED);
+  tft.setTextColor(TFT_RED);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.drawString("TOP-LEFT", 35, 4);
+  tft.setTextDatum(BR_DATUM);
+  tft.setTextColor(TFT_GREEN);
+  tft.drawString("BOT-RIGHT", 315, 236);
+  delay(5000);
+
+  tft.writecommand(0x36);
+  tft.writedata(0xA8);
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_YELLOW);
+  tft.setTextSize(3);
+  tft.drawString("TEST B", 160, 80);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("MADCTL 0xA8", 160, 120);
+  tft.fillRect(0, 0, 30, 15, TFT_RED);
+  tft.setTextColor(TFT_RED);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.drawString("TOP-LEFT", 35, 4);
+  tft.setTextDatum(BR_DATUM);
+  tft.setTextColor(TFT_GREEN);
+  tft.drawString("BOT-RIGHT", 315, 236);
+  delay(5000);
+
+  tft.writecommand(0x36);
+  tft.writedata(0x28);
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_YELLOW);
+  tft.setTextSize(3);
+  tft.drawString("TEST C", 160, 80);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("MADCTL 0x28", 160, 120);
+  tft.fillRect(0, 0, 30, 15, TFT_RED);
+  tft.setTextColor(TFT_RED);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.drawString("TOP-LEFT", 35, 4);
+  tft.setTextDatum(BR_DATUM);
+  tft.setTextColor(TFT_GREEN);
+  tft.drawString("BOT-RIGHT", 315, 236);
+  delay(5000);
+
+  tft.writecommand(0x36);
+  tft.writedata(0xE8);
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_YELLOW);
+  tft.setTextSize(3);
+  tft.drawString("TEST D", 160, 80);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("MADCTL 0xE8", 160, 120);
+  tft.fillRect(0, 0, 30, 15, TFT_RED);
+  tft.setTextColor(TFT_RED);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.drawString("TOP-LEFT", 35, 4);
+  tft.setTextDatum(BR_DATUM);
+  tft.setTextColor(TFT_GREEN);
+  tft.drawString("BOT-RIGHT", 315, 236);
+  delay(5000);
+
+  tft.writecommand(0x36);
+  tft.writedata(0x28);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(3);
+  ts.setRotation(1);
 
   loadSettings();
 
