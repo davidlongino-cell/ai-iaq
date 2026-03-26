@@ -14,10 +14,10 @@
  *   - ArduinoJson by Benoit Blanchon
  *   - DHT sensor library by Adafruit (for DHT22 room sensor)
  *
- * TFT_eSPI User_Setup.h for CYD (IMPORTANT: width/height swapped for this CYD panel):
+ * TFT_eSPI User_Setup.h for CYD:
  *     #define ILI9341_DRIVER
- *     #define TFT_WIDTH  320
- *     #define TFT_HEIGHT 240
+ *     #define TFT_WIDTH  240
+ *     #define TFT_HEIGHT 320
  *     #define TFT_MOSI   13
  *     #define TFT_SCLK   14
  *     #define TFT_CS     15
@@ -1027,12 +1027,12 @@ void setup() {
   pinMode(21, OUTPUT);
   analogWrite(21, 255);
 
-  tft.setRotation(0);
+  tft.setRotation(3);
   tft.fillScreen(BG_DARK);
 
   touchSPI.begin(TOUCH_SPI_CLK, TOUCH_SPI_MISO, TOUCH_SPI_MOSI, TOUCH_CS_PIN);
   ts.begin(touchSPI);
-  ts.setRotation(0);
+  ts.setRotation(3);
 
   loadSettings();
 
