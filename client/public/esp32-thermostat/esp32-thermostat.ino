@@ -237,8 +237,8 @@ uint16_t getAQIColor(float pm25) {
 bool getTouchPoint(int &x, int &y) {
   if (!ts.touched()) return false;
   TS_Point p = ts.getPoint();
-  x = map(p.x, TS_MINX, TS_MAXX, 0, 320);
-  y = map(p.y, TS_MINY, TS_MAXY, 0, 240);
+  x = map(p.x, TS_MINX, TS_MAXX, 320, 0);
+  y = map(p.y, TS_MINY, TS_MAXY, 240, 0);
   x = constrain(x, 0, 319);
   y = constrain(y, 0, 239);
   return true;
